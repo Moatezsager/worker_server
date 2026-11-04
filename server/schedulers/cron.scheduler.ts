@@ -1,6 +1,7 @@
 import cron, { ScheduledTask } from "node-cron";
 import { broadcastWeeklyReport } from "../services/reporting.service";
 import { cleanupLocalDatabase } from "../services/maintenance.service";
+import { delay } from "../utils/helpers";
 
 let isCronInitialized = false;
 const activeCronTasks: ScheduledTask[] = [];
@@ -17,13 +18,17 @@ export function initCronSchedulers() {
 
   console.log("[Cron] Registering scheduled recurring tasks...");
 
-  // Prepare only after Friday closes; the existing queue respects publishing quiet hours.
+  // The completed weekly edition has its own delivery time, independent of price-post limits.
   const weeklyTask = cron.schedule('5 0 * * 6', async () => {
-    try {
-      console.log("[Cron] Triggering Weekly Harvest Report broadcast...");
-      await broadcastWeeklyReport();
-    } catch (err) {
-      console.error("[Cron] Error broadcasting weekly report:", err);
+    for (let attempt = 1; attempt <= 3 && isCronInitialized; attempt++) {
+      try {
+        console.log(`[Cron] Preparing and sending Weekly Harvest (attempt ${attempt}/3)...`);
+        await broadcastWeeklyReport();
+        break;
+      } catch (err) {
+        console.error(`[Cron] Weekly Harvest preparation failed (${attempt}/3):`, err);
+        if (attempt < 3) await delay(attempt * 15000);
+      }
     }
   }, {
     timezone: "Africa/Tripoli"

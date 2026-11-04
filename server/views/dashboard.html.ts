@@ -1175,6 +1175,7 @@ export function renderDashboardHtml(initialState?: any): string {
       <dl class="pipeline-strip" id="pipeline-status"></dl>
       <p id="pipeline-error" role="status" style="color:#fca5a5; font-size:13px; overflow-wrap:anywhere;"></p>
       <p id="weekly-report-status" role="status" style="color:#cbd5e1; font-size:13px; overflow-wrap:anywhere;"></p>
+      <p style="color:#cbd5e1; font-size:13px;">الحصاد الأسبوعي: السبت 00:05 بتوقيت طرابلس. صورة عالية الدقة وملخص بلا روابط على فيسبوك وتيليجرام، مستقل عن تفعيل وحدود نشر الأسعار وساعات الهدوء.</p>
       <details style="margin-bottom:18px;">
         <summary style="cursor:pointer; padding:12px 0; min-height:44px;">أسعار تحتاج مراجعة <span id="rejected-count">0</span></summary>
         <div id="rejected-rates"></div>
@@ -1757,7 +1758,7 @@ export function renderDashboardHtml(initialState?: any): string {
           <div style="font-size:12px; font-weight:700; color:#cbd5e1; margin-bottom:8px;">سياسة النشر لكل منصة</div>
           <section aria-labelledby="facebook-schedule-heading" style="border-bottom:1px solid #334155; padding-bottom:14px; margin-bottom:14px;">
             <h3 id="facebook-schedule-heading" style="font-size:14px; margin:0 0 8px; color:#e2e8f0;">نشرات فيسبوك · توقيت طرابلس</h3>
-            <p style="font-size:12px; color:#cbd5e1; line-height:1.8;">النشرة الرسمية صباح الأحد إلى الخميس مع تيليجرام. بقية النشرات تجمع أهم العملات والمعادن في المواعيد التالية، والحصاد الأسبوعي يأخذ مكان إحدى النشرات. الروابط في أول تعليق، ولا نكرر الأسعار دون تغيير.</p>
+            <p style="font-size:12px; color:#cbd5e1; line-height:1.8;">النشرة الرسمية صباح الأحد إلى الخميس مع تيليجرام. بقية المواعيد تنشر صورة حركة الكاش والصكوك واليورو وملخص العملات والمعادن التي ثبت تغيرها اليوم فقط؛ الأسعار القديمة أو مجهولة التاريخ لا تظهر. الروابط في أول تعليق، ولا نكرر الأسعار دون تغيير. الحصاد الأسبوعي منفصل: السبت 00:05 بتوقيت طرابلس، دون روابط أو انتظار هذه المواعيد.</p>
             <div style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;">
               <label class="form-label" style="font-size:12px;" for="setting-facebook-time-0">النشرة الأولى<input type="time" dir="ltr" id="setting-facebook-time-0" class="form-input font-num" value="14:00" oninput="this.dataset.dirty='true'"></label>
               <label class="form-label" style="font-size:12px;" for="setting-facebook-time-1">النشرة الثانية<input type="time" dir="ltr" id="setting-facebook-time-1" class="form-input font-num" value="18:00" oninput="this.dataset.dirty='true'"></label>
@@ -2568,7 +2569,7 @@ export function renderDashboardHtml(initialState?: any): string {
           p.lastWebSyncError, data.broadcastQueue?.checkpoint?.lastError, data.broadcastQueue?.weekly?.lastError].filter(Boolean).join(' | ');
         const weekly = data.broadcastQueue?.weekly;
         const reportState = platform => weekly?.delivered?.[platform] ? 'تم الإرسال' :
-          !data.broadcastConfig?.[platform + 'AutoPost'] ? 'غير مفعّل' : (weekly?.attempts?.[platform] || 0) > 3 ? 'يتطلب مراجعة' :
+          (weekly?.attempts?.[platform] || 0) > 3 ? 'يتطلب مراجعة' :
           platform === 'facebook' ? 'بانتظار موعد نشرة فيسبوك' : 'بانتظار المحاولة';
         document.getElementById('weekly-report-status').textContent = weekly?.date ?
           'الحصاد الأسبوعي ' + weekly.date + ' · Telegram: ' + reportState('telegram') + ' · Facebook: ' + reportState('facebook') : '';

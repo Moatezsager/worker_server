@@ -330,7 +330,7 @@ async function main() {
       './middleware/security': { ...security, apiStats: {} }, './routes/rates.routes': empty(),
       './routes/cron.routes': empty(), './routes/push.routes': { __esModule: true, default: empty(), handlePushSwRoute() {} },
       './routes/tracking.routes': { __esModule: true, default: empty(), handleTelegramPageRoute() {}, handleTelegramBannerRoute() {} },
-      './routes/system.routes': empty(), './routes/admin.routes': { createAdminRouter: empty },
+      './routes/system.routes': empty(), './routes/facebook-card.routes': empty(), './routes/admin.routes': { createAdminRouter: empty },
       './state': { rates: w.rates }, './services/maintenance.service': {},
       './services/weekly-harvest.service': {}, './services/weekly-harvest-image.service': {},
       '../shared/weeklyHarvest': {}, './utils/helpers': w.helper,

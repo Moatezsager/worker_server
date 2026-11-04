@@ -1,3 +1,4 @@
+import { requestFacebookMarketCard } from './facebook-card.service';
 import { TelegramManager, getTelegramManager } from '../../telegramClient';
 import { getTelegramCredentials } from './telegramSession.service';
 import { appConfig, telegramManager, setTelegramManager } from '../config';
@@ -1088,53 +1089,12 @@ export async function processFacebookSchedule(): Promise<boolean> {
     if (facebookSchedule.date !== local.dateStr) facebookSchedule = { date: local.dateStr, slots: {}, revision: facebookSchedule.revision, lastError: '' };
     if (facebookSchedule.slots[slot] || Object.values(facebookSchedule.slots).filter(status => status !== 'skipped').length >= 3) return false;
     if (!appConfig.facebookPageId || !appConfig.facebookAccessToken || !supabase) throw new Error('إعدادات صفحة فيسبوك أو قاعدة البيانات غير مكتملة.');
-    const weeklyAge = now.getTime() - Date.parse(weeklyDelivery.date + 'T23:59:59+02:00');
-    const weeklyPending = weeklyDelivery.message && !weeklyDelivery.delivered.facebook && weeklyAge >= 0 && weeklyAge < 7 * 86400000;
-    if (weeklyPending && weeklySending) return false;
-    let message = '', revision = facebookSchedule.revision;
-    if (!weeklyPending) {
-      const result = await supabase.from('parallel_rates').select('usd,rates,recorded_at')
-        .order('recorded_at', { ascending: false }).limit(1).abortSignal(AbortSignal.timeout(5000));
-      if (result.error) throw result.error;
-      const row = result.data?.[0], timestamp = Date.parse(row?.recorded_at || '');
-      const prices: Record<string, number> = { ...row?.rates, USD: row?.rates?.USD ?? row?.usd };
-      if (!Number.isFinite(timestamp) || timestamp > now.getTime() || now.getTime() - timestamp > 12 * 3600000 ||
-          !Number.isFinite(prices.USD) || prices.USD <= 0 || !Number.isFinite(prices.EUR) || prices.EUR <= 0) throw new Error('الأسعار المحفوظة غير مكتملة أو أقدم من 12 ساعة؛ لن تنشر نشرة قديمة.');
-      if (!await ensureWebRatesReady('parallel')) throw new Error(getWebRatesSyncError('parallel'));
-      if (prices.USD !== rates.parallel.USD || prices.EUR !== rates.parallel.EUR) throw new Error('تغيرت الأسعار أثناء تجهيز النشرة؛ إعادة التحقق في المحاولة القادمة.');
-      const currencies = [['USD', 'دولار كاش'], ['USD_CHECKS', 'دولار صكوك'], ['EUR', 'يورو'], ['GBP', 'جنيه إسترليني'], ['TND', 'دينار تونسي'], ['EGP', 'جنيه مصري']];
-      const metals = [['GOLD_SCRAP_18', 'ذهب كسر 18'], ['GOLD_SCRAP_21', 'ذهب كسر 21'], ['GOLD_CAST_24', 'ذهب مسبوك 24'], ['SILVER_CAST_1000', 'مسبوك فضة']];
-      const available = (items: string[][]) => items.filter(([id]) => Number.isFinite(prices[id]) && prices[id] > 0);
-      const shownCurrencies = available(currencies), shownMetals = available(metals);
-      revision = JSON.stringify([...shownCurrencies, ...shownMetals].map(([id]) => [id, prices[id]]));
-      if (revision === facebookSchedule.revision) {
-        facebookSchedule.slots[slot] = 'skipped';
-        addLog('info', 'نشرات فيسبوك', `تجاوز نشرة ${slot}: لا تغير في الأسعار منذ آخر نشرة.`, { stage: 'facebook-schedule', date: local.dateStr, slot });
-        persistBroadcastQueue(); await flushBroadcastQueueState(); return false;
-      }
-      const period = local.hour < 12 ? 'صباحًا' : local.hour < 16 ? 'ظهرًا' : 'مساءً';
-      const time = `${String(local.hour % 12 || 12).padStart(2, '0')}:${String(local.minute).padStart(2, '0')}`;
-      const title = `تحديث ${time} ${period} | سوق المشير`;
-      const previousPrices = new Map<string, number>();
-      try {
-        const saved = JSON.parse(facebookSchedule.revision || '[]');
-        if (Array.isArray(saved)) for (const entry of saved) {
-          if (Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'number' && Number.isFinite(entry[1]) && entry[1] > 0) previousPrices.set(entry[0], entry[1]);
-        }
-      } catch { /* An older checkpoint without prices cannot establish a comparison. */ }
-      const lines = (items: string[][]) => items.map(([id, name]) => {
-        const digits = id === 'EGP' ? 4 : 3;
-        const price = prices[id].toFixed(digits), previous = previousPrices.get(id);
-        const change = previous === undefined ? '' : Number(price) - Number(previous.toFixed(digits));
-        const direction = change === '' ? '' : change > 0 ? ' ↑' : change < 0 ? ' ↓' : ' ━';
-        return `${name}: ${price} د.ل${direction}`;
-      }).join('\n');
-      const comparison = [...shownCurrencies, ...shownMetals].some(([id]) => previousPrices.has(id))
-        ? '\n\nمقارنة بآخر نشرة فيسبوك: ↑ ارتفاع · ↓ انخفاض · ━ استقرار' : '';
-      const difference = prices.USD_CHECKS - prices.USD;
-      const gap = prices.USD_CHECKS > 0 ? Math.abs(difference) < 0.0005 ? '\nسعر الدولار بالكاش والصكوك متقارب؛ الفارق أقل من 0.001 د.ل.' :
-        `\nالدولار بالصكوك ${difference > 0 ? 'أعلى من' : 'أقل من'} الكاش بـ ${Math.abs(difference).toFixed(3)} د.ل لكل دولار.` : '';
-      message = `${title}\nمؤشر الدينار | العملات والمعادن\n\nالسوق الموازي · الأسعار المتاحة لكل وحدة عملة\n${lines(shownCurrencies)}${shownMetals.length ? '\n\nالمعادن · سعر الجرام\n' + lines(shownMetals) : ''}${comparison}\n${gap}\n\nالأسعار للاسترشاد وليست عروض تنفيذ ملزمة.`;
+    if (!await ensureWebRatesReady('parallel')) throw new Error(getWebRatesSyncError('parallel'));
+    const card = await requestFacebookMarketCard();
+    if (card.empty || card.revision === facebookSchedule.revision) {
+      facebookSchedule.slots[slot] = 'skipped';
+      addLog('info', 'نشرات فيسبوك', card.empty ? 'تجاوز الموعد: لا أسعار بتحديث مؤكد اليوم.' : 'تجاوز الموعد: الأسعار المنشورة لم تتغير.', { stage: 'facebook-schedule', date: local.dateStr, slot });
+      persistBroadcastQueue(); await flushBroadcastQueueState(); return false;
     }
     if (Date.now() >= Date.parse(`${local.dateStr}T${slot}:00+02:00`) + 30 * 60000) return false;
     // A crash after provider acceptance is ambiguous: never blindly replay this slot.
@@ -1143,16 +1103,21 @@ export async function processFacebookSchedule(): Promise<boolean> {
     if (queueCheckpointStatus.lastError || !ownsAccountLease() || publishingStopped) {
       delete facebookSchedule.slots[slot]; throw new Error(queueCheckpointStatus.lastError || 'توقفت ملكية النشر.');
     }
+    const form = new FormData();
+    form.set('source', new Blob([card.image], { type: 'image/png' }), `market-${local.dateStr}-${slot.replace(':', '')}.png`);
+    form.set('caption', facebookPostText(card.caption));
+    form.set('alt_text_custom', card.caption.slice(0, 1000));
     sending = true;
-    if (weeklyPending) {
-      await processWeeklyBroadcastQueue(true);
-      if (!weeklyDelivery.delivered.facebook) throw new Error(weeklyDelivery.lastError || 'تعذر نشر صورة الحصاد.');
-    } else {
-      const result = await broadcastToSocialMedia(message, false, 'facebook', false, 'parallel', true);
-      if (!result.sentTargets.includes('facebook')) throw new Error('لم تؤكد صفحة فيسبوك إرسال النشرة.');
-    }
-    facebookSchedule.slots[slot] = 'posted'; facebookSchedule.revision = revision;
-    addBroadcastLog({ platform: 'facebook', currency_ids: weeklyPending ? ['WEEKLY'] : ['MARKET_SNAPSHOT'], status: 'success', attempts: 1 });
+    const response = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(appConfig.facebookPageId)}/photos`, {
+      method: 'POST', headers: { Authorization: `Bearer ${appConfig.facebookAccessToken}` }, body: form, signal: AbortSignal.timeout(20000)
+    });
+    const result: any = await response.json();
+    if (!response.ok || result?.error || !result?.id) throw new Error(result?.error?.message || `Facebook photo upload failed (${response.status}).`);
+    facebookSchedule.slots[slot] = 'posted'; facebookSchedule.revision = card.revision;
+    facebookBroadcastStatus.status = 'ok'; facebookBroadcastStatus.lastError = ''; facebookBroadcastStatus.lastSuccessTime = new Date().toISOString();
+    persistBroadcastQueue(); await flushBroadcastQueueState();
+    await addFacebookLinksComment(result.post_id || result.id);
+    addBroadcastLog({ platform: 'facebook', currency_ids: ['MARKET_SNAPSHOT'], status: 'success', attempts: 1 });
     addLog('info', 'نشرات فيسبوك', `نُشرت نشرة ${slot}؛ الروابط في أول تعليق.`, { stage: 'facebook-schedule', date: local.dateStr, slot });
     persistBroadcastQueue(); await flushBroadcastQueueState();
     return true;
@@ -1168,9 +1133,9 @@ export async function processFacebookSchedule(): Promise<boolean> {
   } finally { facebookScheduleSending = false; }
 }
 
-export async function queueWeeklyReport(message: string, date: string, imageBase64?: string) {
+export async function queueWeeklyReport(message: string, date: string, imageBase64: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !message || message.length > 10000 ||
-      imageBase64 !== undefined && (!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(imageBase64) || imageBase64.length > 7 * 1024 * 1024)) throw new Error('Invalid weekly bulletin');
+      typeof imageBase64 !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(imageBase64) || imageBase64.length > 7 * 1024 * 1024) throw new Error('Invalid weekly bulletin');
   if (!await ensurePublishingOwnership()) throw new Error('بانتظار ملكية Worker لتجهيز النشرة الأسبوعية.');
   if (weeklyDelivery.date !== date) weeklyDelivery = { date, message, imageBase64, delivered: {}, attempts: {}, retryAt: {} };
   persistBroadcastQueue();
@@ -1178,16 +1143,19 @@ export async function queueWeeklyReport(message: string, date: string, imageBase
   return processWeeklyBroadcastQueue();
 }
 
-export async function processWeeklyBroadcastQueue(facebookSlot = false): Promise<boolean> {
+export async function processWeeklyBroadcastQueue(): Promise<boolean> {
   if (weeklySending || !weeklyDelivery.message || publishingStopped) return false;
-  const required = (['telegram', 'facebook'] as const).filter(platform =>
-    platform === 'telegram' ? appConfig.telegramAutoPost : appConfig.facebookAutoPost);
-  const pending = required.filter(platform => (facebookSlot ? platform === 'facebook' : platform === 'telegram') && !weeklyDelivery.delivered[platform] &&
-    (weeklyDelivery.attempts[platform] || 0) <= MAX_RETRY_ATTEMPTS && (weeklyDelivery.retryAt[platform] || 0) <= Date.now());
-  if (!pending.length || !facebookSlot && (isQuietHoursActive().isActive || !canBroadcastNow())) return false;
+  // Weekly editions bypass price-post settings, not ownership, validation or durable retry limits.
+  const required = ['telegram', 'facebook'] as const;
+  if (required.every(platform => weeklyDelivery.delivered[platform] || (weeklyDelivery.attempts[platform] || 0) > MAX_RETRY_ATTEMPTS || (weeklyDelivery.retryAt[platform] || 0) > Date.now())) return false;
   weeklySending = true;
   try {
     if (!await ensurePublishingOwnership()) return false;
+    const dueAt = Date.parse(`${weeklyDelivery.date}T00:00:00+02:00`) + 86400000 + 5 * 60000;
+    if (!Number.isFinite(dueAt) || Date.now() < dueAt || Date.now() >= dueAt + 7 * 86400000) return false;
+    const pending = required.filter(platform => !weeklyDelivery.delivered[platform] &&
+      (weeklyDelivery.attempts[platform] || 0) <= MAX_RETRY_ATTEMPTS && (weeklyDelivery.retryAt[platform] || 0) <= Date.now());
+    if (!pending.length) return false;
     for (const platform of pending) {
       if (weeklyDelivery.delivered[platform]) continue;
       await flushBroadcastQueueState();
@@ -1195,37 +1163,39 @@ export async function processWeeklyBroadcastQueue(facebookSlot = false): Promise
       if (publishingStopped || !ownsAccountLease()) return false;
       try {
         if (weeklyDelivery.imageBase64) {
+          const plainCaption = facebookPostText(weeklyDelivery.message, false);
+          if (!plainCaption || plainCaption.length > 1024) throw new Error('ملخص الحصاد فارغ أو أطول من الحد المسموح.');
           const image = Buffer.from(weeklyDelivery.imageBase64.slice('data:image/png;base64,'.length), 'base64');
           if (image.length < 24 || image.length > 5 * 1024 * 1024 || !image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error('صورة الحصاد المحفوظة غير صالحة.');
           if (platform === 'telegram') {
             const manager = getOrInitTelegramManager(), channel = (appConfig.telegramPostChannel || '').trim();
             if (!manager || !channel) throw new Error('إعدادات نشر صورة الحصاد في تيليجرام غير مكتملة.');
-            const caption = weeklyDelivery.message.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const caption = plainCaption.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
             if (!await manager.sendFile(channel, image, { caption, filename: `weekly-harvest-${weeklyDelivery.date}.png`, parseMode: 'html' })) throw new Error(manager.lastError || 'تعذر إرسال صورة الحصاد إلى تيليجرام.');
           } else {
             if (!appConfig.facebookPageId || !appConfig.facebookAccessToken) throw new Error('إعدادات صفحة فيسبوك غير مكتملة.');
             const form = new FormData();
             form.set('source', new Blob([image], { type: 'image/png' }), `weekly-harvest-${weeklyDelivery.date}.png`);
-            form.set('caption', facebookPostText(weeklyDelivery.message));
-            form.set('alt_text_custom', facebookPostText(weeklyDelivery.message).split('\n').slice(0, 6).join(' '));
+            form.set('caption', plainCaption);
+            form.set('alt_text_custom', plainCaption.split('\n').slice(0, 6).join(' '));
             const response = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(appConfig.facebookPageId)}/photos`, {
               method: 'POST', headers: { Authorization: `Bearer ${appConfig.facebookAccessToken}` }, body: form, signal: AbortSignal.timeout(20000)
             });
             const result: any = await response.json();
             if (!response.ok || result?.error || !result?.id) throw new Error(result?.error?.message || `Facebook photo upload failed (${response.status}).`);
             weeklyDelivery.delivered.facebook = true;
-            await addFacebookLinksComment(result.post_id || result.id);
           }
-        } else await broadcastToSocialMedia(weeklyDelivery.message, false, platform, false, undefined, facebookSlot);
+        } else throw new Error('صورة الحصاد غير موجودة؛ لن تُرسل نشرة نصية بدل الصورة.');
         weeklyDelivery.delivered[platform] = true;
-        if (platform === 'telegram') recentBroadcastTimestamps.push(Date.now());
         addBroadcastLog({ platform, currency_ids: ['WEEKLY'], status: 'success', attempts: (weeklyDelivery.attempts[platform] || 0) + 1 });
+        addLog('info', 'الحصاد الأسبوعي', `تم نشر صورة الحصاد على ${platform}.`, { stage: 'weekly-send', week: weeklyDelivery.date, platform });
       } catch (err) {
         const attempt = (weeklyDelivery.attempts[platform] || 0) + 1;
         weeklyDelivery.attempts[platform] = attempt;
         weeklyDelivery.retryAt[platform] = Date.now() + RETRY_BASE_DELAY_MS * 2 ** Math.min(attempt - 1, 3);
         weeklyDelivery.lastError = sanitizeErrorMessage(err) || 'فشل إرسال الحصاد الأسبوعي';
         addBroadcastLog({ platform, currency_ids: ['WEEKLY'], status: 'failed', attempts: attempt, error_message: weeklyDelivery.lastError });
+        addLog('error', 'الحصاد الأسبوعي', `تعذر نشر الحصاد على ${platform}.`, { stage: 'weekly-send', week: weeklyDelivery.date, platform, attempt, error: weeklyDelivery.lastError });
       }
       persistBroadcastQueue();
       await flushBroadcastQueueState();

@@ -30,6 +30,7 @@ function socialFixture(f, options = {}) {
     get: key => checkpoints.has(key) ? { value: checkpoints.get(key) } : undefined, all: () => []
   }) };
   const mocks = {
+    './facebook-card.service': { requestFacebookMarketCard: options.requestCard || (async () => { throw new Error('Unexpected card request'); }) },
     './accountLease.service': options.lease || { ensureAccountLease: async () => true, ownsAccountLease: () => true, getAccountLeaseGeneration: () => 1 },
     '../../telegramClient': { getTelegramManager: () => ({
       sendMessage: async (...args) => { options.onTelegram?.(...args); counts.telegram++; return delayed ? await delayed : !failTG; },
@@ -62,6 +63,7 @@ function socialFixture(f, options = {}) {
     webReady: v => { webReady = v; } };
 }
 const update = { id: 'USD', name: 'Dollar', flag: 'us', oldVal: 9.7, newVal: 9.8 };
+const weeklyPng = 'data:image/png;base64,' + Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), Buffer.alloc(248)]).toString('base64');
 test('AI cache distinguishes full messages, reuses results and permits retries after transient failures', async () => {
   const f = fixture(); let calls = 0, fail = false;
   class GoogleGenAI { models = { generateContent: async () => {
@@ -1317,18 +1319,22 @@ test('Recent post recovery uses ISO for Supabase and milliseconds for SQLite', a
   assert.equal(env.social.getBroadcastQueueStatus().recentPostsThisHour, 1);
 });
 test('Weekly scheduling waits until the complete Friday closes in Tripoli', async () => {
-  const f = fixture(), scheduled = [];
+  const f = fixture(), scheduled = [], waits = []; let attempts = 0;
   const cron = f.load('server/schedulers/cron.scheduler.ts', {
-    'node-cron': { schedule: (expression, work, options) => { scheduled.push({ expression, options }); return { stop() {}, destroy() {} }; } },
-    '../services/reporting.service': { broadcastWeeklyReport: async () => {} },
+    'node-cron': { schedule: (expression, work, options) => { scheduled.push({ expression, work, options }); return { stop() {}, destroy() {} }; } },
+    '../services/reporting.service': { broadcastWeeklyReport: async () => { if (++attempts < 3) throw Error('Web temporarily unavailable'); } },
+    '../utils/helpers': { delay: async ms => waits.push(ms) },
     '../services/maintenance.service': { cleanupLocalDatabase() {} }
   });
   cron.initCronSchedulers(); cron.initCronSchedulers();
   assert.equal(scheduled.length, 2); assert.equal(scheduled[0].expression, '5 0 * * 6');
-  assert.equal(scheduled[0].options.timezone, 'Africa/Tripoli'); cron.stopCronSchedulers();
+  assert.equal(scheduled[0].options.timezone, 'Africa/Tripoli');
+  await scheduled[0].work(); assert.equal(attempts, 3); assert.deepEqual(waits, [15000, 30000]);
+  cron.stopCronSchedulers(); await scheduled[0].work(); assert.equal(attempts, 3, 'Shutdown prevents preparation retries');
 });
 test('Weekly report requests one canonical Web image/caption and keeps failures out of the queue', async () => {
   const f = fixture(); let queued = 0, saved = [], fail = false, request;
+  f.config.telegramAutoPost = false; f.config.facebookAutoPost = false;
   const report = f.load('server/services/reporting.service.ts', {
     '../state': { rates: f.rates }, '../config': { appConfig: f.config }, '../utils/helpers': f.helper,
     '../db': { supabaseKey: 'fixture', supabase: fakeSupabase(() => ({ data: [], error: null })) },
@@ -1347,11 +1353,11 @@ test('Weekly report requests one canonical Web image/caption and keeps failures 
 });
 test('Weekly platform progress survives restart and never replays the successful target', async () => {
   const f = fixture(), env = socialFixture(f);
-  await env.social.queueWeeklyReport('Weekly fixture https://tinyurl.com/2j7667u2', '2026-10-12');
+  await env.social.queueWeeklyReport('Weekly fixture https://tinyurl.com/2j7667u2', '2026-10-09', weeklyPng);
   assert.equal(env.counts.telegram, 1); assert.equal(env.social.getBroadcastQueueStatus().weekly.delivered.telegram, true);
   const restored = env.restore(); await restored.loadBroadcastQueueState();
   env.failFB(false); f.advance(1200000);
-  assert.equal(await restored.processWeeklyBroadcastQueue(true), true);
+  assert.equal(await restored.processWeeklyBroadcastQueue(), true);
   assert.equal(env.counts.telegram, 1); assert.equal(restored.getBroadcastQueueStatus().weekly.delivered.facebook, true);
 });
 test('Weekly image and caption use the durable per-platform queue without replaying successful uploads', async () => {
@@ -1359,16 +1365,51 @@ test('Weekly image and caption use the durable per-platform queue without replay
   const env = socialFixture(f, { onTelegramFile: (...args) => { telegramFile = args; }, onFacebookPhoto: form => { facebookPhoto = form; } });
   const image = Buffer.alloc(256); Buffer.from([137,80,78,71,13,10,26,10]).copy(image);
   const base64 = `data:image/png;base64,${image.toString('base64')}`;
-  assert.equal(await env.social.queueWeeklyReport('📊 أسبوع ثابت https://web.fixture/report', '2026-10-28', base64), false);
+  assert.equal(await env.social.queueWeeklyReport('📊 أسبوع ثابت https://web.fixture/report', '2026-10-09', base64), false);
   assert.equal(telegramFile[0], 'fixture'); assert(telegramFile[1] instanceof Buffer); assert.equal(telegramFile[2].parseMode, 'html');
-  assert.equal(facebookPhoto, undefined, 'Facebook waits for a fixed bulletin slot; Telegram goes immediately');
-  await env.social.processWeeklyBroadcastQueue(true);
-  assert.equal(facebookPhoto.get('caption'), '📊 أسبوع ثابت\n\nتابع كل التحديثات لحظة بلحظة؛ روابط الموقع وتيليجرام في أول تعليق.');
+  assert(facebookPhoto, 'Both platforms are attempted immediately, without a Facebook market slot');
+  assert.equal(telegramFile[2].caption, '📊 أسبوع ثابت');
+  assert.equal(facebookPhoto.get('caption'), '📊 أسبوع ثابت');
   assert(!facebookPhoto.get('alt_text_custom').includes('https'));
   assert.equal((await facebookPhoto.get('source').arrayBuffer()).byteLength, 256);
   env.failFB(false); f.advance(600000);
-  assert.equal(await env.social.processWeeklyBroadcastQueue(true), true);
+  assert.equal(await env.social.processWeeklyBroadcastQueue(), true);
   assert.equal(env.counts.telegram, 1); assert.equal(env.counts.facebook, 2);
+});
+
+test('Weekly images send at 00:05 Tripoli despite price switches, quiet hours, cooldown and hourly limits', async () => {
+  const f = fixture(); f.advance(Date.parse('2026-10-09T22:04:00Z') - f.now());
+  Object.assign(f.config, { telegramAutoPost: false, facebookAutoPost: false, quietHoursEnabled: true, quietHoursStart: '00:00', quietHoursEnd: '08:30', hourlyPostLimit: 1 });
+  let comments = 0;
+  const env = socialFixture(f, { onComment: () => comments++, dbService: { ensureWebRatesReady: async () => { throw Error('Weekly image must not wait for live-price synchronization'); } },
+    supabase: fakeSupabase(q => q.table === 'broadcast_log' ? { data: [{ created_at: new f.Clock().toISOString() }], error: null } : { data: null, error: null }) });
+  env.failFB(false);
+  assert.equal(await env.social.queueWeeklyReport('أسبوع السوق\nتيليجرام: https://t.me/example\nhttps://example.test', '2026-10-09', weeklyPng), false);
+  assert.deepEqual(env.counts, { telegram: 0, facebook: 0 }, 'No early sending');
+  env.social.resetBroadcastCooldown();
+  assert.equal(env.social.getBroadcastQueueStatus().recentPostsThisHour, 1);
+  f.advance(60000);
+  assert.equal(await env.social.processWeeklyBroadcastQueue(), true);
+  assert.deepEqual(env.counts, { telegram: 1, facebook: 1 }); assert.equal(comments, 0, 'Weekly editions add no automatic link comment');
+  assert.equal(env.social.getBroadcastQueueStatus().recentPostsThisHour, 1, 'Weekly delivery does not add to the in-memory price quota');
+  assert.equal(await env.social.queueWeeklyReport('Repeated same edition', '2026-10-09', weeklyPng), false);
+  assert.deepEqual(env.counts, { telegram: 1, facebook: 1 }, 'Repeated cron cannot duplicate the completed edition');
+});
+
+test('Weekly bypass retains image validation, ownership, retry budget and expiry', async () => {
+  const f = fixture(), env = socialFixture(f);
+  await assert.rejects(env.social.queueWeeklyReport('No image', '2026-10-09'));
+  await env.social.queueWeeklyReport('Expired edition', '2026-10-02', weeklyPng);
+  assert.deepEqual(env.counts, { telegram: 0, facebook: 0 });
+  env.failTG(true);
+  await env.social.queueWeeklyReport('Current edition', '2026-10-09', weeklyPng);
+  for(let attempt=0;attempt<6;attempt++){f.advance(600000);await env.social.processWeeklyBroadcastQueue();}
+  assert.deepEqual(env.counts, { telegram: 4, facebook: 4 }, 'Stop after initial attempt and three retries');
+  const unowned = socialFixture(f, { lease: { ensureAccountLease: async () => false, ownsAccountLease: () => false, getAccountLeaseGeneration: () => 1 } });
+  await assert.rejects(unowned.social.queueWeeklyReport('No ownership', '2026-10-09', weeklyPng));
+  assert.deepEqual(unowned.counts, { telegram: 0, facebook: 0 });
+  env.social.stopSocialPublishing();
+  await assert.rejects(env.social.queueWeeklyReport('Stopped', '2026-10-16', weeklyPng));
 });
 test('Facebook schedule defaults and validation survive full config reloads', async () => {
   const f = fixture(), config = f.load('server/config.ts', { '../telegramClient': {}, './db': { db: noopDb, supabase: null, supabaseKey: '' } });
@@ -1395,7 +1436,12 @@ test('Facebook comment failure never repeats the successful post; Telegram paylo
 
 function scheduledFixture(f, options = {}) {
   let writesFail = false, reads = 0;
-  const env = socialFixture(f, { ...options, supabase: fakeSupabase(q => {
+  const env = socialFixture(f, { ...options, requestCard: async () => {
+    reads++;
+    if (options.cardError) throw new Error('Fixture render unavailable');
+    if (f.now() - Date.parse(f.rates.lastUpdated) > 12 * 3600000) throw new Error('Fixture missing fresh data');
+    return { empty: !!options.empty, revision: JSON.stringify(f.rates.parallel), caption: 'تحديث السوق\nدولار كاش: ' + f.rates.parallel.USD, image: Buffer.from('fixture PNG') };
+  }, supabase: fakeSupabase(q => {
     if (q.table === 'server_config') return { data: null, error: writesFail && q.op === 'upsert' ? { message: 'Fixture checkpoint unavailable' } : null };
     if (q.table === 'parallel_rates') { reads++; return { data: [{ rates: { ...f.rates.parallel }, recorded_at: f.rates.lastUpdated }], error: null }; }
     return { data: [], error: null };
@@ -1424,30 +1470,48 @@ test('Facebook uses only fixed Tripoli slots, skips unchanged prices, and does n
   assert.equal(env.counts.facebook, 2); assert.equal(env.counts.telegram, 0);
 });
 
-test('Facebook bulletin compares with the last successful bulletin and keeps missing comparisons honest', async () => {
-  const f = fixture(), posts = [];
-  const env = scheduledFixture(f, { onFacebook: post => posts.push(post.message) });
-  Object.assign(f.rates.parallel, { USD: 10.2, USD_CHECKS: 10.5, EUR: 11.3 });
+test('Facebook scheduled publication uploads PNG and a link-free caption; links remain in first comment', async () => {
+  const f = fixture(), photos = [], comments = [];
+  const env = scheduledFixture(f, { onFacebookPhoto: form => photos.push(form), onComment: c => comments.push(c), failComment: true });
   f.advance(2 * 3600000);
-  f.rates.lastUpdated = new f.Clock().toISOString();
   assert.equal(await env.social.processFacebookSchedule(), true);
-  assert(posts[0].startsWith('تحديث 02:00 ظهرًا | سوق المشير'));
-  assert(!posts[0].includes('آخر لقطة محفوظة'));
-  assert(!posts[0].includes('↑') && !posts[0].includes('↓') && !posts[0].includes('━'), 'First bulletin has no invented movement');
-  assert(posts[0].endsWith('تابع كل التحديثات لحظة بلحظة؛ روابط الموقع وتيليجرام في أول تعليق.'));
-  assert(!posts[0].includes('http'));
-  const restored = env.restore();
-  f.advance(4 * 3600000);
-  Object.assign(f.rates.parallel, { USD: 10.3, EUR: 11.2, GOLD_SCRAP_18: 800 });
-  f.rates.lastUpdated = new f.Clock().toISOString();
-  assert.equal(await restored.processFacebookSchedule(), true);
-  assert(posts[1].startsWith('تحديث 06:00 مساءً | سوق المشير'));
-  assert(posts[1].includes('دولار كاش: 10.300 د.ل ↑'));
-  assert(posts[1].includes('يورو: 11.200 د.ل ↓'));
-  assert(posts[1].includes('دولار صكوك: 10.500 د.ل ━'));
-  assert(posts[1].includes('ذهب كسر 18: 800.000 د.ل\n'), 'A newly available item does not get a stability arrow');
-  assert(posts[1].includes('مقارنة بآخر نشرة فيسبوك'));
+  assert.equal(photos.length, 1); assert.equal(comments.length, 1);
+  assert.equal(photos[0].get('source').type, 'image/png');
+  assert(photos[0].get('caption').includes('دولار كاش'));
+  assert(!photos[0].get('caption').includes('http'));
+  assert(!photos[0].get('caption').includes('مقارنة بآخر نشرة'));
+  assert(comments[0].message.includes('https://tinyurl.com/'));
   assert.equal(env.counts.telegram, 0);
+  assert.equal(await env.restore().processFacebookSchedule(), false, 'Comment failure never duplicates the image');
+});
+
+test('Facebook empty or failed card never falls back to stale text or sends Telegram', async () => {
+  for (const options of [{ empty: true }, { cardError: true }]) {
+    const f = fixture(), env = scheduledFixture(f, options); f.advance(2 * 3600000);
+    assert.equal(await env.social.processFacebookSchedule(), false);
+    assert.equal(env.counts.facebook, 0); assert.equal(env.counts.telegram, 0);
+    if (options.empty) assert.equal(env.social.getBroadcastQueueStatus().facebookSchedule.slots['14:00'], 'skipped');
+  }
+});
+
+test('Facebook card client validates private contract, date, freshness, PNG and dimensions', async () => {
+  const f = fixture(), calls = [];
+  const image = Buffer.alloc(100); Buffer.from([137,80,78,71,13,10,26,10]).copy(image); image.writeUInt32BE(1600,16); image.writeUInt32BE(2000,20);
+  const valid = { success: true, date: f.helper.getLibyaTimeInfo(new f.Clock()).dateStr, generatedAt: new f.Clock().toISOString(), empty: false, revision: 'a'.repeat(64), caption: 'نشرة اختبار', imageBase64: 'data:image/png;base64,' + image.toString('base64') };
+  let data = valid, ok = true;
+  const client = f.load('server/services/facebook-card.service.ts', { '../utils/helpers': f.helper }, {
+    process: { env: { WEB_SERVER_URL: 'https://web.invalid/', WORKER_INTERNAL_SECRET: 'fixture-secret' } },
+    fetch: async (url, options) => { calls.push({ url, options }); return { ok, status: ok ? 200 : 503, json: async () => data }; }
+  });
+  const result = await client.requestFacebookMarketCard(); assert.equal(result.image.length,100);
+  assert.equal(calls[0].url,'https://web.invalid/api/internal/facebook-market-card');
+  assert.equal(calls[0].options.headers['User-Agent'], 'Dollar-Price-Worker/1.0'); assert(calls[0].options.signal);
+  assert.equal(calls[0].options.headers['X-Worker-Secret'], 'fixture-secret');
+  for (const invalid of [{date:'2000-01-01'}, {generatedAt:'invalid'}, {generatedAt:new f.Clock(f.now()-121000).toISOString()}, {revision:'wrong'}, {caption:''}, {imageBase64:'data:image/png;base64,YQ=='}]) {
+    data = { ...valid, ...invalid }; await assert.rejects(client.requestFacebookMarketCard());
+  }
+  data = { ...valid, empty:true, imageBase64:null }; assert.equal((await client.requestFacebookMarketCard()).empty,true);
+  ok=false; await assert.rejects(client.requestFacebookMarketCard());
 });
 
 test('Automatic price changes still reach Telegram but never immediately publish on Facebook', async () => {

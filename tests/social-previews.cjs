@@ -19,6 +19,7 @@ async function main() {
       if (failFirst) { failFirst = false; return false; } return true;
     } };
     const social = f.load(path.join(root, 'server/services/social.service.ts'), {
+      './facebook-card.service': { requestFacebookMarketCard: async () => { throw new Error('Not part of price-preview delivery'); } },
       './accountLease.service': { ensureAccountLease: async () => true, ownsAccountLease: () => true, getAccountLeaseGeneration: () => 1 },
       '../../telegramClient': { getTelegramManager: () => manager },
       './telegramSession.service': { getTelegramCredentials: () => ({ apiId: 1, apiHash: 'fixture', sessionString: 'fixture' }) },
@@ -115,7 +116,7 @@ async function main() {
     vite: {}, './middleware/security': { ...security, apiStats: {} }, './routes/rates.routes': empty(),
     './routes/cron.routes': empty(), './routes/push.routes': { __esModule: true, default: empty(), handlePushSwRoute() {} },
     './routes/tracking.routes': { __esModule: true, default: empty(), handleTelegramPageRoute() {}, handleTelegramBannerRoute() {} },
-    './routes/system.routes': empty(), './routes/admin.routes': { createAdminRouter: empty },
+    './routes/system.routes': empty(), './routes/facebook-card.routes': empty(), './routes/admin.routes': { createAdminRouter: empty },
     './state': { rates: f.rates }, './services/maintenance.service': {}, './services/db.service': webDb,
     './services/weekly-harvest.service': { readWeeklyHarvest: async () => { weeklyReads++; return weeklyData; } },
     './services/weekly-harvest-image.service': { renderWeeklyHarvestImage: async () => Buffer.from('full PNG fixture'), renderWeeklyHarvestPreview: async () => Buffer.from('OG PNG fixture') },
@@ -131,7 +132,7 @@ async function main() {
     const reportResponse = await fetch(base + '/api/internal/weekly-harvest', { headers: { 'X-Worker-Secret': 'fixture-only' } });
     const report = await reportResponse.json();
     assert.equal(reportResponse.status, 200); assert.equal(report.week, '2026-10-09');
-    assert(report.caption.includes('/weekly-report/2026-10-09'));
+    assert(!/https?:\/\/|www\.|t\.me\//.test(report.caption), 'Weekly captions contain no links');
     const reportHtml = await (await fetch(base + '/weekly-report/2026-10-09')).text();
     assert(reportHtml.includes('property="og:image:height" content="630"'));
     assert(reportHtml.includes('.png?preview=1'));
@@ -187,6 +188,7 @@ async function main() {
     const title = readyHtml.match(/property="og:title" content="([^"]+)"/)[1];
     const manager = { sendMessage: async () => { sequence.push('telegram'); return true; } };
     const sender = worker.load('server/services/social.service.ts', {
+      './facebook-card.service': { requestFacebookMarketCard: async () => { throw new Error('Not part of price-preview delivery'); } },
       './accountLease.service': { ensureAccountLease: async () => true, ownsAccountLease: () => true, getAccountLeaseGeneration: () => 1 },
       '../../telegramClient': { getTelegramManager: () => manager },
       './telegramSession.service': { getTelegramCredentials: () => ({ apiId: 1, apiHash: 'fixture', sessionString: 'fixture' }) },

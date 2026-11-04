@@ -94,7 +94,6 @@ export async function broadcastDailyReport() {
 }
 
 export async function broadcastWeeklyReport(isTest: boolean = false) {
-  if (!isTest && !appConfig.telegramAutoPost && !appConfig.facebookAutoPost) return;
   const webUrl = (process.env.WEB_SERVER_URL || '').trim(), secret = (process.env.WORKER_INTERNAL_SECRET || '').trim();
   if (!webUrl || !secret) throw new Error('تعذر إعداد الحصاد: WEB_SERVER_URL أو WORKER_INTERNAL_SECRET غير مضبوط.');
   const response = await fetch(`${webUrl.replace(/\/$/, '')}/api/internal/weekly-harvest`, {
