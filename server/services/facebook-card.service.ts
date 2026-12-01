@@ -6,62 +6,63 @@ import { Resvg } from '@resvg/resvg-js';
 import { rates } from '../state';
 import { getLibyaTimeInfo } from '../utils/helpers';
 
-interface CardTheme {
+interface EditorialTheme {
   name: string;
-  bgStart: string;
-  bgEnd: string;
+  canvasBg: string;
+  headerBg: string;
+  headerText: string;
+  headerSub: string;
   cardBg: string;
   cardBorder: string;
   accent: string;
-  accentSoft: string;
-  titleText: string;
-  subText: string;
+  accentBg: string;
+  textPrimary: string;
+  textMuted: string;
+  footerBg: string;
 }
 
-const CARD_THEMES: CardTheme[] = [
+const EDITORIAL_THEMES: EditorialTheme[] = [
   {
-    name: 'navy-gold',
-    bgStart: '#070d19',
-    bgEnd: '#0f1c36',
-    cardBg: '#111e38',
-    cardBorder: '#1e355e',
-    accent: '#f59e0b',
-    accentSoft: 'rgba(245, 158, 11, 0.14)',
-    titleText: '#f8fafc',
-    subText: '#94a3b8'
+    name: 'classic-navy',
+    canvasBg: '#F1F5F9',
+    headerBg: '#0F172A',
+    headerText: '#FFFFFF',
+    headerSub: '#CBD5E1',
+    cardBg: '#FFFFFF',
+    cardBorder: '#CBD5E1',
+    accent: '#B45309',
+    accentBg: '#FEF3C7',
+    textPrimary: '#0F172A',
+    textMuted: '#475569',
+    footerBg: '#E2E8F0'
   },
   {
-    name: 'emerald-dark',
-    bgStart: '#031512',
-    bgEnd: '#072a24',
-    cardBg: '#0a2620',
-    cardBorder: '#134e43',
-    accent: '#10b981',
-    accentSoft: 'rgba(16, 185, 129, 0.14)',
-    titleText: '#f0fdf4',
-    subText: '#99b8b0'
+    name: 'ivory-emerald',
+    canvasBg: '#F6F5F0',
+    headerBg: '#064E3B',
+    headerText: '#FFFFFF',
+    headerSub: '#D1FAE5',
+    cardBg: '#FFFFFF',
+    cardBorder: '#D1D5DB',
+    accent: '#B45309',
+    accentBg: '#FEF3C7',
+    textPrimary: '#111827',
+    textMuted: '#4B5563',
+    footerBg: '#E5E7EB'
   },
   {
-    name: 'royal-cyan',
-    bgStart: '#0b1120',
-    bgEnd: '#172554',
-    cardBg: '#132042',
-    cardBorder: '#1e3a8a',
-    accent: '#38bdf8',
-    accentSoft: 'rgba(56, 189, 248, 0.14)',
-    titleText: '#f8fafc',
-    subText: '#94a3b8'
-  },
-  {
-    name: 'obsidian-amber',
-    bgStart: '#09090b',
-    bgEnd: '#1c1917',
-    cardBg: '#18181b',
-    cardBorder: '#3f3f46',
-    accent: '#fbbf24',
-    accentSoft: 'rgba(251, 191, 36, 0.14)',
-    titleText: '#fafafa',
-    subText: '#a1a1aa'
+    name: 'pearl-slate',
+    canvasBg: '#EEF2F6',
+    headerBg: '#1E293B',
+    headerText: '#FFFFFF',
+    headerSub: '#CBD5E1',
+    cardBg: '#FFFFFF',
+    cardBorder: '#CBD5E1',
+    accent: '#0369A1',
+    accentBg: '#E0F2FE',
+    textPrimary: '#0F172A',
+    textMuted: '#475569',
+    footerBg: '#E2E8F0'
   }
 ];
 
@@ -78,52 +79,38 @@ function escapeXml(value: string): string {
 }
 
 /**
- * Resolves Arabic-capable TTF font files once and caches their paths in memory.
- * Uses local system fonts first, or downloads Noto Sans Arabic once to /tmp (zero repo bloat).
+ * Resolves static IBM Plex Sans Arabic TTF fonts (contains full Arabic + Latin + punctuation).
+ * Cached in /tmp/lyd-fonts-v2 so there is zero repo bloat and zero repeated network calls.
  */
-async function ensureArabicFontFiles(): Promise<string[]> {
+async function ensureEditorialFonts(): Promise<string[]> {
   if (cachedFontFiles && cachedFontFiles.every(p => fs.existsSync(p))) {
     return cachedFontFiles;
   }
 
-  const systemCandidates = [
-    '/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf',
-    '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf',
-    '/usr/share/fonts/opentype/noto/NotoSansArabic-Bold.ttf',
-    'C:\\Windows\\Fonts\\tahoma.ttf',
-    'C:\\Windows\\Fonts\\tahomabd.ttf',
-    'C:\\Windows\\Fonts\\arial.ttf'
-  ].filter(p => fs.existsSync(p));
-
-  if (systemCandidates.length > 0) {
-    cachedFontFiles = systemCandidates.slice(0, 2);
-    return cachedFontFiles;
-  }
-
-  const fontDir = path.join(os.tmpdir(), 'lyd-fonts');
-  const boldPath = path.join(fontDir, 'NotoSansArabic-Bold.ttf');
-  const regPath = path.join(fontDir, 'NotoSansArabic-Regular.ttf');
+  const fontDir = path.join(os.tmpdir(), 'lyd-fonts-v2');
+  const boldPath = path.join(fontDir, 'IBMPlexSansArabic-Bold.ttf');
+  const regPath = path.join(fontDir, 'IBMPlexSansArabic-Regular.ttf');
 
   try {
     if (!fs.existsSync(fontDir)) fs.mkdirSync(fontDir, { recursive: true });
 
     const downloads: Array<{ url: string; dest: string }> = [
       {
-        url: 'https://cdn.jsdelivr.net/gh/googlefonts/noto-fonts@main/hinted/ttf/NotoSansArabic/NotoSansArabic-Bold.ttf',
+        url: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/ibmplexsansarabic/IBMPlexSansArabic-Bold.ttf',
         dest: boldPath
       },
       {
-        url: 'https://cdn.jsdelivr.net/gh/googlefonts/noto-fonts@main/hinted/ttf/NotoSansArabic/NotoSansArabic-Regular.ttf',
+        url: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/ibmplexsansarabic/IBMPlexSansArabic-Regular.ttf',
         dest: regPath
       }
     ];
 
     for (const item of downloads) {
       if (!fs.existsSync(item.dest)) {
-        const res = await fetch(item.url, { signal: AbortSignal.timeout(12000) });
+        const res = await fetch(item.url, { signal: AbortSignal.timeout(15000) });
         if (res.ok) {
           const buf = Buffer.from(await res.arrayBuffer());
-          if (buf.length > 10000) {
+          if (buf.length > 20000) {
             fs.writeFileSync(item.dest, buf);
           }
         }
@@ -136,7 +123,18 @@ async function ensureArabicFontFiles(): Promise<string[]> {
       return ready;
     }
   } catch (err) {
-    console.warn('[FacebookCard] Font cache warning:', err instanceof Error ? err.message : err);
+    console.warn('[FacebookCard] Font download warning:', err instanceof Error ? err.message : err);
+  }
+
+  const systemFallback = [
+    '/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf',
+    'C:\\Windows\\Fonts\\tahoma.ttf',
+    'C:\\Windows\\Fonts\\arial.ttf'
+  ].filter(p => fs.existsSync(p));
+
+  if (systemFallback.length > 0) {
+    cachedFontFiles = systemFallback.slice(0, 2);
+    return cachedFontFiles;
   }
 
   return [];
@@ -145,45 +143,137 @@ async function ensureArabicFontFiles(): Promise<string[]> {
 interface CardItem {
   id: string;
   label: string;
-  tag: string;
   price: number;
   prevPrice: number;
   decimals: number;
 }
 
-function getRateItem(id: string, label: string, tag: string, decimals = 2): CardItem | null {
+function getRateItem(id: string, label: string, decimals = 2): CardItem | null {
   const val = Number(rates.parallel[id] ?? rates.parallel[id.toLowerCase()]);
   if (!Number.isFinite(val) || val <= 0) return null;
   const prev = Number(rates.previousParallel[id] ?? rates.previousParallel[id.toLowerCase()] ?? val);
   return {
     id,
     label,
-    tag,
     price: val,
     prevPrice: Number.isFinite(prev) && prev > 0 ? prev : val,
     decimals
   };
 }
 
-function renderDeltaBadge(item: CardItem, x: number, y: number): string {
-  const diff = item.price - item.prevPrice;
-  const eps = item.decimals >= 3 ? 0.001 : 0.005;
-  if (diff > eps) {
-    return `<rect x="${x}" y="${y}" width="136" height="32" rx="16" fill="rgba(16,185,129,0.16)" stroke="rgba(16,185,129,0.45)" stroke-width="1"/>
-      <text x="${x + 68}" y="${y + 22}" text-anchor="middle" font-size="17" font-weight="700" fill="#34d399">▲ +${diff.toFixed(item.decimals)}</text>`;
+/**
+ * Crisp vector flag / metal icons (zero font-glyph dependency).
+ */
+function renderVectorIcon(id: string, x: number, y: number, w = 48, h = 32): string {
+  const clipId = `clip_${id}_${x}_${y}`;
+  const border = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="none" stroke="#CBD5E1" stroke-width="1"/>`;
+
+  if (id === 'USD' || id === 'USD_CHECKS') {
+    const stripeH = h / 7;
+    return `<defs><clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5"/></clipPath></defs>
+      <g clip-path="url(#${clipId})">
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#FFFFFF"/>
+        <rect x="${x}" y="${y}" width="${w}" height="${stripeH}" fill="#DC2626"/>
+        <rect x="${x}" y="${y + stripeH * 2}" width="${w}" height="${stripeH}" fill="#DC2626"/>
+        <rect x="${x}" y="${y + stripeH * 4}" width="${w}" height="${stripeH}" fill="#DC2626"/>
+        <rect x="${x}" y="${y + stripeH * 6}" width="${w}" height="${stripeH}" fill="#DC2626"/>
+        <rect x="${x}" y="${y}" width="${w * 0.45}" height="${h * 0.56}" fill="#1E3A8A"/>
+      </g>${border}`;
   }
-  if (diff < -eps) {
-    return `<rect x="${x}" y="${y}" width="136" height="32" rx="16" fill="rgba(239,68,68,0.16)" stroke="rgba(239,68,68,0.45)" stroke-width="1"/>
-      <text x="${x + 68}" y="${y + 22}" text-anchor="middle" font-size="17" font-weight="700" fill="#f87171">▼ ${diff.toFixed(item.decimals)}</text>`;
+
+  if (id === 'EUR') {
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="#1E3A8A"/>
+      <circle cx="${x + w / 2}" cy="${y + h / 2}" r="${h * 0.28}" fill="none" stroke="#FACC15" stroke-width="2.5" stroke-dasharray="3 3"/>${border}`;
   }
-  return `<rect x="${x}" y="${y}" width="120" height="32" rx="16" fill="rgba(148,163,184,0.14)" stroke="rgba(148,163,184,0.3)" stroke-width="1"/>
-    <text x="${x + 60}" y="${y + 22}" text-anchor="middle" font-size="16" font-weight="700" fill="#cbd5e1">— مستقر</text>`;
+
+  if (id === 'GBP') {
+    return `<defs><clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5"/></clipPath></defs>
+      <g clip-path="url(#${clipId})">
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#1E3A8A"/>
+        <line x1="${x}" y1="${y}" x2="${x + w}" y2="${y + h}" stroke="#FFFFFF" stroke-width="6"/>
+        <line x1="${x + w}" y1="${y}" x2="${x}" y2="${y + h}" stroke="#FFFFFF" stroke-width="6"/>
+        <line x1="${x}" y1="${y}" x2="${x + w}" y2="${y + h}" stroke="#DC2626" stroke-width="2.5"/>
+        <line x1="${x + w}" y1="${y}" x2="${x}" y2="${y + h}" stroke="#DC2626" stroke-width="2.5"/>
+        <rect x="${x + w * 0.4}" y="${y}" width="${w * 0.2}" height="${h}" fill="#FFFFFF"/>
+        <rect x="${x}" y="${y + h * 0.35}" width="${w}" height="${h * 0.3}" fill="#FFFFFF"/>
+        <rect x="${x + w * 0.44}" y="${y}" width="${w * 0.12}" height="${h}" fill="#DC2626"/>
+        <rect x="${x}" y="${y + h * 0.41}" width="${w}" height="${h * 0.18}" fill="#DC2626"/>
+      </g>${border}`;
+  }
+
+  if (id === 'TND') {
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="#DC2626"/>
+      <circle cx="${x + w / 2}" cy="${y + h / 2}" r="${h * 0.28}" fill="#FFFFFF"/>
+      <circle cx="${x + w / 2 + 1}" cy="${y + h / 2}" r="${h * 0.18}" fill="#DC2626"/>
+      <circle cx="${x + w / 2 + 4}" cy="${y + h / 2}" r="${h * 0.14}" fill="#FFFFFF"/>${border}`;
+  }
+
+  if (id === 'EGP') {
+    const s = h / 3;
+    return `<defs><clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5"/></clipPath></defs>
+      <g clip-path="url(#${clipId})">
+        <rect x="${x}" y="${y}" width="${w}" height="${s}" fill="#DC2626"/>
+        <rect x="${x}" y="${y + s}" width="${w}" height="${s}" fill="#FFFFFF"/>
+        <rect x="${x}" y="${y + s * 2}" width="${w}" height="${s}" fill="#111827"/>
+        <circle cx="${x + w / 2}" cy="${y + h / 2}" r="3.5" fill="#B45309"/>
+      </g>${border}`;
+  }
+
+  if (id === 'TRY') {
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="#DC2626"/>
+      <circle cx="${x + w * 0.44}" cy="${y + h / 2}" r="${h * 0.25}" fill="#FFFFFF"/>
+      <circle cx="${x + w * 0.5}" cy="${y + h / 2}" r="${h * 0.2}" fill="#DC2626"/>${border}`;
+  }
+
+  if (id === 'AED') {
+    const s = h / 3;
+    return `<defs><clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5"/></clipPath></defs>
+      <g clip-path="url(#${clipId})">
+        <rect x="${x}" y="${y}" width="${w}" height="${s}" fill="#16A34A"/>
+        <rect x="${x}" y="${y + s}" width="${w}" height="${s}" fill="#FFFFFF"/>
+        <rect x="${x}" y="${y + s * 2}" width="${w}" height="${s}" fill="#111827"/>
+        <rect x="${x}" y="${y}" width="${w * 0.26}" height="${h}" fill="#DC2626"/>
+      </g>${border}`;
+  }
+
+  if (id.startsWith('GOLD')) {
+    return `<rect x="${x}" y="${y + 4}" width="${w}" height="${h - 8}" rx="6" fill="#F59E0B" stroke="#B45309" stroke-width="1.5"/>
+      <polygon points="${x + 8},${y + 8} ${x + w - 8},${y + 8} ${x + w - 12},${y + h - 8} ${x + 12},${y + h - 8}" fill="#FDE68A" opacity="0.65"/>`;
+  }
+
+  // Silver or generic
+  return `<rect x="${x}" y="${y + 4}" width="${w}" height="${h - 8}" rx="6" fill="#CBD5E1" stroke="#64748B" stroke-width="1.5"/>
+    <polygon points="${x + 8},${y + 8} ${x + w - 8},${y + 8} ${x + w - 12},${y + h - 8} ${x + 12},${y + h - 8}" fill="#F8FAFC" opacity="0.8"/>`;
 }
 
-function buildMarketCardSvg(
+function renderDeltaPill(item: CardItem, x: number, y: number, compact = false): string {
+  const diff = item.price - item.prevPrice;
+  const eps = item.decimals >= 3 ? 0.001 : 0.005;
+  const w = compact ? 102 : 128;
+  const h = compact ? 30 : 34;
+
+  if (diff > eps) {
+    const tx = x + w / 2 + 8;
+    const ty = y + h / 2 + 6;
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#DCFCE7" stroke="#86EFAC" stroke-width="1"/>
+      <polygon points="${x + 16},${y + h / 2 - 5} ${x + 22},${y + h / 2 + 5} ${x + 10},${y + h / 2 + 5}" fill="#15803D"/>
+      <text x="${tx}" y="${ty}" text-anchor="middle" font-size="${compact ? 15 : 17}" font-weight="700" fill="#15803D">+${diff.toFixed(item.decimals)}</text>`;
+  }
+  if (diff < -eps) {
+    const tx = x + w / 2 + 8;
+    const ty = y + h / 2 + 6;
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#FEE2E2" stroke="#FCA5A5" stroke-width="1"/>
+      <polygon points="${x + 16},${y + h / 2 + 5} ${x + 22},${y + h / 2 - 5} ${x + 10},${y + h / 2 - 5}" fill="#B91C1C"/>
+      <text x="${tx}" y="${ty}" text-anchor="middle" font-size="${compact ? 15 : 17}" font-weight="700" fill="#B91C1C">${diff.toFixed(item.decimals)}</text>`;
+  }
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="${x + w / 2}" y="${y + h / 2 + 6}" text-anchor="middle" font-size="${compact ? 14 : 16}" font-weight="700" fill="#475569">مستقر</text>`;
+}
+
+function buildEditorialMarketCardSvg(
   primary: CardItem[],
   secondary: CardItem[],
-  theme: CardTheme,
+  theme: EditorialTheme,
   dateDisplay: string,
   timeDisplay: string,
   sessionTitle: string,
@@ -192,81 +282,87 @@ function buildMarketCardSvg(
   const width = 1600;
   const height = 1060;
 
-  const primaryCardsSvg = primary.slice(0, 4).map((item, idx) => {
-    const col = idx % 2;
-    const row = Math.floor(idx / 2);
+  // Top 2 Hero Cards (USD Cash & USD Checks)
+  const heroCardsSvg = primary.slice(0, 2).map((item, idx) => {
     const w = 735;
-    const h = 185;
-    const x = 55 + col * (w + 20);
-    const y = 215 + row * (h + 20);
+    const h = 190;
+    const x = idx === 0 ? 810 : 55; // RTL: first item (USD Cash) on the right!
+    const y = 205;
 
     return `
       <g>
-        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="22" fill="${theme.cardBg}" stroke="${idx === 0 ? theme.accent : theme.cardBorder}" stroke-width="${idx === 0 ? 2 : 1.5}"/>
-        <rect x="${x + w - 120}" y="${y + 24}" width="92" height="34" rx="10" fill="${theme.accentSoft}"/>
-        <text x="${x + w - 74}" y="${y + 47}" text-anchor="middle" font-size="18" font-weight="700" fill="${theme.accent}">${escapeXml(item.tag)}</text>
-        <text x="${x + w - 140}" y="${y + 49}" text-anchor="end" font-size="28" font-weight="700" fill="${theme.titleText}">${escapeXml(item.label)}</text>
-        <text x="${x + w - 28}" y="${y + 132}" text-anchor="end" font-size="58" font-weight="700" fill="${theme.titleText}">${item.price.toFixed(item.decimals)} <tspan font-size="26" fill="${theme.subText}">د.ل</tspan></text>
-        ${renderDeltaBadge(item, x + 28, y + 104)}
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="16" fill="${theme.cardBg}" stroke="${theme.cardBorder}" stroke-width="1.5"/>
+        <rect x="${x + w - 8}" y="${y + 20}" width="8" height="${h - 40}" rx="4" fill="${theme.accent}"/>
+        ${renderVectorIcon(item.id, x + w - 82, y + 30, 52, 34)}
+        <text x="${x + w - 98}" y="${y + 56}" text-anchor="end" font-size="28" font-weight="700" fill="${theme.textPrimary}">${escapeXml(item.label)}</text>
+        <text x="${x + w - 34}" y="${y + 144}" text-anchor="end" font-size="66" font-weight="700" fill="${theme.textPrimary}">${item.price.toFixed(item.decimals)} <tspan font-size="28" font-weight="400" fill="${theme.textMuted}">د.ل</tspan></text>
+        ${renderDeltaPill(item, x + 30, y + 112, false)}
       </g>
     `;
   }).join('\n');
 
-  const secondaryCardsSvg = secondary.slice(0, 8).map((item, idx) => {
-    const col = idx % 4;
+  // Remaining items (EUR, GBP + Currencies + Metals) in a clean 4-col x 2-row or 3-row grid
+  const gridItems = [...primary.slice(2), ...secondary].slice(0, 8);
+  const gridCardsSvg = gridItems.map((item, idx) => {
+    const colRtl = 3 - (idx % 4); // 3 = rightmost, 0 = leftmost
     const row = Math.floor(idx / 4);
     const w = 357;
-    const h = 148;
-    const x = 55 + col * (w + 20);
-    const y = 640 + row * (h + 18);
+    const h = 195;
+    const x = 55 + colRtl * (w + 20);
+    const y = 470 + row * (h + 20);
 
     return `
       <g>
-        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" fill="${theme.cardBg}" stroke="${theme.cardBorder}" stroke-width="1.2"/>
-        <text x="${x + w - 22}" y="${y + 40}" text-anchor="end" font-size="22" font-weight="700" fill="${theme.subText}">${escapeXml(item.label)}</text>
-        <text x="${x + 22}" y="${y + 39}" text-anchor="start" font-size="15" font-weight="700" fill="${theme.accent}">${escapeXml(item.tag)}</text>
-        <text x="${x + w - 22}" y="${y + 106}" text-anchor="end" font-size="38" font-weight="700" fill="${theme.titleText}">${item.price.toFixed(item.decimals)} <tspan font-size="18" fill="${theme.subText}">د.ل</tspan></text>
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${theme.cardBg}" stroke="${theme.cardBorder}" stroke-width="1.2"/>
+        ${renderVectorIcon(item.id, x + w - 66, y + 24, 42, 28)}
+        <text x="${x + w - 78}" y="${y + 46}" text-anchor="end" font-size="22" font-weight="700" fill="${theme.textPrimary}">${escapeXml(item.label)}</text>
+        <line x1="${x + 22}" y1="${y + 72}" x2="${x + w - 22}" y2="${y + 72}" stroke="${theme.cardBorder}" stroke-width="1" opacity="0.6"/>
+        <text x="${x + w - 24}" y="${y + 132}" text-anchor="end" font-size="42" font-weight="700" fill="${theme.textPrimary}">${item.price.toFixed(item.decimals)} <tspan font-size="20" font-weight="400" fill="${theme.textMuted}">د.ل</tspan></text>
+        ${renderDeltaPill(item, x + 22, y + 148, true)}
       </g>
     `;
   }).join('\n');
 
   const officialText = officialUsd && officialUsd > 0
     ? `السعر الرسمي بالمصرف المركزي: ${officialUsd.toFixed(4)} د.ل`
-    : 'متابعة أسعار السوق الموازي والذهب في ليبيا';
+    : 'نشرة السوق الموازي والمعادن في ليبيا';
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-  <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="${theme.bgStart}"/>
-      <stop offset="100%" stop-color="${theme.bgEnd}"/>
-    </linearGradient>
-  </defs>
+  <rect width="${width}" height="${height}" fill="${theme.canvasBg}"/>
 
-  <rect width="${width}" height="${height}" fill="url(#bgGrad)"/>
-  <circle cx="1480" cy="90" r="240" fill="${theme.accentSoft}" opacity="0.5"/>
-  <circle cx="120" cy="980" r="210" fill="${theme.accentSoft}" opacity="0.35"/>
+  <!-- Editorial Header Banner -->
+  <rect x="0" y="0" width="${width}" height="165" fill="${theme.headerBg}"/>
+  <rect x="0" y="165" width="${width}" height="5" fill="${theme.accent}"/>
 
-  <!-- Header -->
-  <rect x="55" y="42" width="1490" height="140" rx="24" fill="${theme.cardBg}" stroke="${theme.cardBorder}" stroke-width="1.5"/>
-  <rect x="1355" y="68" width="160" height="40" rx="20" fill="${theme.accentSoft}" stroke="${theme.accent}" stroke-width="1"/>
-  <text x="1435" y="94" text-anchor="middle" font-size="20" font-weight="700" fill="${theme.accent}">${escapeXml(sessionTitle)}</text>
-  <text x="1330" y="102" text-anchor="end" font-size="42" font-weight="700" fill="${theme.titleText}">مؤشر الدينار الليبي</text>
-  <text x="1515" y="150" text-anchor="end" font-size="22" fill="${theme.subText}">الأسعار المتداولة في السوق الموازي وسوق المعادن · طرابلس</text>
+  <!-- Right (Title & Session) -->
+  <rect x="1365" y="34" width="180" height="38" rx="8" fill="${theme.accent}"/>
+  <text x="1455" y="60" text-anchor="middle" font-size="20" font-weight="700" fill="#FFFFFF">${escapeXml(sessionTitle)}</text>
+  <text x="1345" y="68" text-anchor="end" font-size="44" font-weight="700" fill="${theme.headerText}">مؤشر الدينار الليبي</text>
+  <text x="1545" y="122" text-anchor="end" font-size="23" font-weight="400" fill="${theme.headerSub}">نشرة أسعار العملات الأجنبية والمعادن الثمينة في السوق الموازي</text>
 
-  <text x="88" y="98" text-anchor="start" font-size="24" font-weight="700" fill="${theme.titleText}">${escapeXml(dateDisplay)}</text>
-  <text x="88" y="142" text-anchor="start" font-size="22" fill="${theme.accent}">تحديث الساعة ${escapeXml(timeDisplay)}</text>
+  <!-- Left (Date, Time, Official CBL) -->
+  <text x="55" y="58" text-anchor="start" font-size="24" font-weight="700" fill="${theme.headerText}">${escapeXml(dateDisplay)}</text>
+  <text x="55" y="96" text-anchor="start" font-size="21" font-weight="400" fill="${theme.headerSub}">تحديث الساعة ${escapeXml(timeDisplay)} | طرابلس</text>
+  <text x="55" y="134" text-anchor="start" font-size="20" font-weight="700" fill="#FDE68A">${escapeXml(officialText)}</text>
 
-  <!-- Primary Market Cards -->
-  ${primaryCardsSvg}
+  <!-- Section Title 1 -->
+  <text x="1545" y="192" text-anchor="end" font-size="20" font-weight="700" fill="${theme.textMuted}">أسعار الدولار الأمريكي الرئيسية</text>
 
-  <!-- Secondary Currencies & Gold Grid -->
-  ${secondaryCardsSvg}
+  <!-- Hero Cards -->
+  ${heroCardsSvg}
 
-  <!-- Footer -->
-  <rect x="55" y="972" width="1490" height="58" rx="14" fill="${theme.cardBg}" stroke="${theme.cardBorder}" stroke-width="1"/>
-  <text x="1515" y="1008" text-anchor="end" font-size="20" font-weight="700" fill="${theme.titleText}">${escapeXml(officialText)}</text>
-  <text x="85" y="1008" text-anchor="start" font-size="19" fill="${theme.subText}">شبكة مؤشر الدينار · الأسعار استرشادية وتخضع لحركة العرض والطلب</text>
+  <!-- Section Title 2 -->
+  <text x="1545" y="448" text-anchor="end" font-size="20" font-weight="700" fill="${theme.textMuted}">العملات الأجنبية والذهب والفضة</text>
+
+  <!-- Secondary Grid -->
+  ${gridCardsSvg}
+
+  <!-- Editorial Footer -->
+  <rect x="0" y="988" width="${width}" height="72" fill="${theme.footerBg}"/>
+  <line x1="0" y1="988" x2="${width}" y2="988" stroke="${theme.cardBorder}" stroke-width="1.5"/>
+  <text x="1545" y="1032" text-anchor="end" font-size="21" font-weight="700" fill="${theme.textPrimary}">شبكة مؤشر الدينار الليبي</text>
+  <text x="55" y="1032" text-anchor="start" font-size="19" font-weight="400" fill="${theme.textMuted}">الأسعار استرشادية وتخضع لحركة العرض والطلب في السوق</text>
 </svg>`;
 }
 
@@ -292,7 +388,7 @@ function buildVariedFacebookCaption(
     `📌 نشرة تداولات العملات الأجنبية والمعادن الثمينة`
   ];
 
-  const lines: string[] = [headlines[variant], `📅 ${dateDisplay} · ⏰ ${timeDisplay} (طرابلس)`, ''];
+  const lines: string[] = [headlines[variant], `📅 ${dateDisplay} | ⏰ ${timeDisplay} (طرابلس)`, ''];
 
   if (variant === 0) {
     if (usd) lines.push(`🇺🇸 الدولار (كاش): ${usd.price.toFixed(usd.decimals)} د.ل`);
@@ -342,12 +438,11 @@ export async function requestFacebookMarketCard(): Promise<
   const now = new Date();
   const libya = getLibyaTimeInfo(now);
 
-  // Check if at least one parallel currency has a valid positive rate
   const primaryRaw = [
-    getRateItem('USD', 'دولار أمريكي (كاش)', 'USD', 2),
-    getRateItem('USD_CHECKS', 'دولار (صكوك مصرفية)', 'CHECKS', 2),
-    getRateItem('EUR', 'يورو أوروبي', 'EUR', 2),
-    getRateItem('GBP', 'جنيه إسترليني', 'GBP', 2)
+    getRateItem('USD', 'دولار أمريكي (كاش)', 2),
+    getRateItem('USD_CHECKS', 'دولار (صكوك مصرفية)', 2),
+    getRateItem('EUR', 'يورو أوروبي', 2),
+    getRateItem('GBP', 'جنيه إسترليني', 2)
   ].filter((x): x is CardItem => x !== null);
 
   if (primaryRaw.length === 0) {
@@ -355,7 +450,6 @@ export async function requestFacebookMarketCard(): Promise<
     return { empty: true, revision: emptyRev, caption: '', image: Buffer.alloc(0) };
   }
 
-  // Ensure today's parallel rates have at least one recorded change or active USD rate
   const todayStartMs = Date.parse(`${libya.dateStr}T00:00:00+02:00`);
   const changedToday = Object.values(rates.lastChanged?.parallel || {}).some(ts => {
     const parsed = Date.parse(ts);
@@ -368,14 +462,14 @@ export async function requestFacebookMarketCard(): Promise<
   }
 
   const secondaryRaw = [
-    getRateItem('TND', 'دينار تونسي', 'TND', 2),
-    getRateItem('EGP', 'جنيه مصري', 'EGP', 2),
-    getRateItem('TRY', 'ليرة تركية', 'TRY', 2),
-    getRateItem('AED', 'درهم إماراتي', 'AED', 2),
-    getRateItem('GOLD_SCRAP_18', 'ذهب كسر 18', '18K', 2),
-    getRateItem('GOLD_SCRAP_21', 'ذهب كسر 21', '21K', 2),
-    getRateItem('GOLD_CAST_18', 'ذهب مسبوك 18', 'CAST', 2),
-    getRateItem('SILVER_CAST_1000', 'مسبوك فضة', 'SILVER', 2)
+    getRateItem('TND', 'دينار تونسي', 2),
+    getRateItem('EGP', 'جنيه مصري', 2),
+    getRateItem('TRY', 'ليرة تركية', 2),
+    getRateItem('AED', 'درهم إماراتي', 2),
+    getRateItem('GOLD_SCRAP_18', 'ذهب كسر 18', 2),
+    getRateItem('GOLD_SCRAP_21', 'ذهب كسر 21', 2),
+    getRateItem('GOLD_CAST_18', 'ذهب مسبوك 18', 2),
+    getRateItem('SILVER_CAST_1000', 'مسبوك فضة', 2)
   ].filter((x): x is CardItem => x !== null);
 
   const officialUsd = Number(rates.official?.USD);
@@ -393,8 +487,8 @@ export async function requestFacebookMarketCard(): Promise<
     libya.hour < 15 ? 'نشرة الظهيرة' :
     libya.hour < 20 ? 'نشرة المساء' : 'نشرة الإغلاق';
 
-  const themeIdx = (libya.dateObj.getDate() + (libya.hour < 15 ? 0 : libya.hour < 20 ? 1 : 2)) % CARD_THEMES.length;
-  const theme = CARD_THEMES[themeIdx];
+  const themeIdx = (libya.dateObj.getDate() + (libya.hour < 15 ? 0 : libya.hour < 20 ? 1 : 2)) % EDITORIAL_THEMES.length;
+  const theme = EDITORIAL_THEMES[themeIdx];
 
   const dateDisplay = now.toLocaleDateString('ar-LY-u-nu-latn', {
     timeZone: 'Africa/Tripoli',
@@ -410,15 +504,15 @@ export async function requestFacebookMarketCard(): Promise<
     hour12: true
   });
 
-  const svg = buildMarketCardSvg(primaryRaw, secondaryRaw, theme, dateDisplay, timeDisplay, sessionTitle, validOfficialUsd);
-  const fontFiles = await ensureArabicFontFiles();
+  const svg = buildEditorialMarketCardSvg(primaryRaw, secondaryRaw, theme, dateDisplay, timeDisplay, sessionTitle, validOfficialUsd);
+  const fontFiles = await ensureEditorialFonts();
 
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: 1600 },
     font: {
       fontFiles,
       loadSystemFonts: fontFiles.length === 0,
-      defaultFontFamily: 'Noto Sans Arabic'
+      defaultFontFamily: 'IBM Plex Sans Arabic'
     }
   });
 

@@ -16,6 +16,7 @@ import { appConfig } from '../config';
 import type { WhatsAppSourceConfig } from '../types';
 import { processWhatsAppMessage, isWhatsAppFetchEnabled, setWhatsAppFetchEnabled } from './scraper.service';
 import { logErrorArabic } from './db.service';
+import { addLog } from '../utils/logger';
 import { ensureAccountLease, ownsAccountLease } from './accountLease.service';
 
 export interface WhatsAppServiceStatus {
@@ -512,7 +513,8 @@ class WhatsAppManager {
         markOnlineOnConnect: false,
         connectTimeoutMs: 60000,
         keepAliveIntervalMs: 30000,
-        retryRequestDelayMs: 2000
+        retryRequestDelayMs: 2000,
+        getMessage: async () => undefined
       });
 
       if (!sock) {
@@ -653,7 +655,8 @@ class WhatsAppManager {
           }, 5 * 60 * 1000);
           await persist(saveCreds);
           await backupAuthToStorage();
-          await this.getReachableChats();
+          const reachable = await this.getReachableChats();
+          addLog('info', 'واتساب', `تم الاتصال بواتساب بنجاح (${reachable.length} مجموعة/قناة متاحة للقراءة)`);
         }
       });
 
@@ -672,10 +675,11 @@ class WhatsAppManager {
       // History events above discover sources only; prices still use the existing message pipeline.
       socket.ev.on('messages.upsert', async (m) => {
         if (epoch !== this.connectionEpoch || !this.autoProcessEnabled) return;
+        const isLiveNotify = m.type === 'notify';
         for (const msg of m.messages) {
           if (epoch !== this.connectionEpoch || this.sock !== socket || this.closing || authBackupPaused) break;
           try {
-            await this.handleIncomingMessage(msg);
+            await this.handleIncomingMessage(msg, isLiveNotify);
           } catch (msgErr) {
             console.error('[WhatsApp] Error handling incoming message:', msgErr);
           }
@@ -695,28 +699,76 @@ class WhatsAppManager {
     }
   }
 
-  private async handleIncomingMessage(msg: WAMessage): Promise<void> {
+  private extractMessageText(rawMessage: WAMessage['message']): string {
+    let mObj = normalizeMessageContent(rawMessage);
+    if (!mObj) return '';
+
+    // Unwrap edited / child / documentWithCaption messages in Baileys v7
+    const nested =
+      (mObj as any)?.editedMessage?.message ||
+      (mObj as any)?.documentWithCaptionMessage?.message ||
+      (mObj as any)?.associatedChildMessage?.message ||
+      (mObj as any)?.groupStatusMentionMessage?.message;
+    if (nested) {
+      mObj = normalizeMessageContent(nested) || mObj;
+    }
+
+    return (
+      mObj.conversation ||
+      mObj.extendedTextMessage?.text ||
+      mObj.imageMessage?.caption ||
+      mObj.videoMessage?.caption ||
+      mObj.documentMessage?.caption ||
+      (mObj as any)?.interactiveMessage?.body?.text ||
+      (mObj as any)?.buttonsMessage?.contentText ||
+      (mObj as any)?.templateMessage?.hydratedTemplate?.hydratedContentText ||
+      ''
+    );
+  }
+
+  private extractTimestampMs(rawTimestamp: unknown, isLiveNotify: boolean): number | null {
+    let seconds: number | undefined;
+    if (typeof rawTimestamp === 'number' || typeof rawTimestamp === 'bigint') {
+      seconds = Number(rawTimestamp);
+    } else if (typeof rawTimestamp === 'string') {
+      seconds = Number(rawTimestamp);
+    } else if (rawTimestamp && typeof rawTimestamp === 'object') {
+      const tsObj = rawTimestamp as { toNumber?: () => number; low?: number };
+      if (typeof tsObj.toNumber === 'function') {
+        seconds = tsObj.toNumber();
+      } else if (typeof tsObj.low === 'number') {
+        seconds = tsObj.low;
+      }
+    }
+
+    if (seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) {
+      return isLiveNotify ? Date.now() : null;
+    }
+
+    // Handle both seconds and milliseconds defensively
+    const msgTime = seconds > 1e12 ? seconds : seconds * 1000;
+    if (!Number.isFinite(msgTime) || msgTime <= 0 || msgTime > Date.now() + 300000) {
+      return isLiveNotify ? Date.now() : null;
+    }
+    return msgTime;
+  }
+
+  private async handleIncomingMessage(msg: WAMessage, isLiveNotify = true): Promise<void> {
     if (!msg.message) return;
     if (msg.key.fromMe) return;
 
     const remoteJid = msg.key.remoteJid || 'unknown';
     this.rememberChats([{ id: remoteJid,
       name: remoteJid.endsWith('@newsletter') && !this.chatNamesCache.has(remoteJid) ? msg.pushName : undefined }]);
-    const mObj = normalizeMessageContent(msg.message);
-    if (!mObj) return;
-    const text =
-      mObj.conversation ||
-      mObj.extendedTextMessage?.text ||
-      mObj.imageMessage?.caption ||
-      mObj.videoMessage?.caption ||
-      mObj.documentMessage?.caption ||
-      '';
 
+    const text = this.extractMessageText(msg.message);
     if (!text || text.trim().length < 4) return;
-    const timestamp = msg.messageTimestamp as number | string | { toNumber(): number } | undefined;
-    const seconds = typeof timestamp === 'number' || typeof timestamp === 'string' ? Number(timestamp) : timestamp?.toNumber?.();
-    const msgTime = Number(seconds) * 1000;
-    if (!Number.isSafeInteger(seconds) || !Number.isSafeInteger(msgTime) || msgTime <= 0 || msgTime > Date.now() + 300000) return;
+
+    const msgTime = this.extractTimestampMs(msg.messageTimestamp, isLiveNotify);
+    if (!msgTime) {
+      console.warn(`[WhatsApp] Skipped message from ${remoteJid}: invalid timestamp`, msg.messageTimestamp);
+      return;
+    }
 
     this.messagesReceivedCount++;
     this.lastMessageTime = new Date().toISOString();
@@ -724,7 +776,7 @@ class WhatsAppManager {
     this.activeChats.add(remoteJid);
 
     const chatName = this.chatNamesCache.get(remoteJid) ||
-      (msg.pushName ? `محادثة (${msg.pushName})` : 'محادثة خاصة');
+      (remoteJid.endsWith('@g.us') ? 'مجموعة واتساب' : remoteJid.endsWith('@newsletter') ? 'قناة واتساب' : msg.pushName ? `محادثة (${msg.pushName})` : 'محادثة خاصة');
 
     const isChannel = remoteJid.endsWith('@newsletter');
     const isGroup = remoteJid.endsWith('@g.us');
@@ -740,11 +792,25 @@ class WhatsAppManager {
       isReadable: true,
       participantsCount: prev?.participantsCount
     });
-    if (!isWhatsAppFetchEnabled ||
-        (!isAutomaticWhatsAppSource(remoteJid) &&
-         !appConfig.whatsappSources?.some(source => source.jid === remoteJid && source.enabled === true))) return;
+
+    if (!isWhatsAppFetchEnabled) {
+      console.log(`[WhatsApp] Message from "${chatName}" skipped: whatsappFetchEnabled is OFF.`);
+      return;
+    }
+
+    if (!isAutomaticWhatsAppSource(remoteJid) &&
+        !appConfig.whatsappSources?.some(source => source.jid === remoteJid && source.enabled === true)) {
+      return;
+    }
+
+    console.log(`[WhatsApp] 📩 Processing message from "${chatName}" (${remoteJid}): ${snippet}`);
     const result = await processWhatsAppMessage(chatName, text, msgTime);
-    if (result.processed) this.ratesExtractedCount += result.extractedCount;
+    if (result.processed) {
+      this.ratesExtractedCount += result.extractedCount;
+      if (result.extractedCount > 0) {
+        addLog('success', 'واتساب', `تم استخراج ${result.extractedCount} سعر من "${chatName}"`);
+      }
+    }
   }
 
   public async getReachableChats(): Promise<WhatsAppChatSummary[]> {
