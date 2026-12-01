@@ -1033,7 +1033,7 @@ test('WhatsApp pairing persists immediately; ephemeral restart restores keys and
         const handlers = {};
         socket = { ev: { on: (name, fn) => { handlers[name] = fn; }, removeAllListeners: name => { delete handlers[name]; } },
           user: { id: 'fixture:1', name: 'Fixture' }, end: () => handlers['connection.update']?.({ connection: 'close' }),
-          emit: async (name, value) => handlers[name]?.(value) };
+          handlers, emit: async (name, value) => handlers[name]?.(value) };
         return socket;
       }, DisconnectReason: {}, fetchLatestBaileysVersion: async () => ({ version: [2, 3000, 1] }),
       useMultiFileAuthState: async () => {
@@ -1106,7 +1106,15 @@ test('WhatsApp pairing persists immediately; ephemeral restart restores keys and
   await socket.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 408 } } } });
   const failedSocket = socket; await wa.whatsappManager.reconnectSavedSession();
   assert.equal(socket, failedSocket, 'The monitor must respect connection backoff');
+  const retries = [...timers.values()].filter(value => value.ms === 15000).length;
+  const failedHandler = failedSocket.handlers['connection.update'];
+  await failedSocket.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 408 } } } });
+  assert.equal([...timers.values()].filter(value => value.ms === 15000).length, retries, 'Duplicate close must not consume attempts or add retries');
+  assert.match(wa.whatsappManager.getStatus().lastError, /408/);
   await wa.whatsappManager.initClient();
+  const replacementStatus = wa.whatsappManager.getStatus().status;
+  await failedHandler({ connection: 'close', lastDisconnect: { error: { output: { statusCode: 401 } } } });
+  assert.equal(wa.whatsappManager.getStatus().status, replacementStatus, 'Retired socket cannot log out its replacement');
   await socket.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 401 } } } });
   const loggedOut = socket; await wa.whatsappManager.reconnectSavedSession();
   assert.equal(socket, loggedOut, 'The monitor must not revive a provider-revoked WhatsApp session');

@@ -424,9 +424,12 @@ class WhatsAppManager {
       if (!this.sock) {
         throw new Error('Failed to create WhatsApp socket instance');
       }
+      const socket = this.sock;
+      let connectionClosed = false;
 
       // Step 4: Handle credentials update and mirror directly to Supabase cloud
       this.sock.ev.on('creds.update', async () => {
+        if (this.sock !== socket || this.closing || authBackupPaused) return;
         try {
           await persist(saveCreds);
           if (!lastSavedAuthHash) await backupAuthToStorage();
@@ -438,7 +441,7 @@ class WhatsAppManager {
 
       // Step 5: Handle connection updates
       this.sock.ev.on('connection.update', async (update) => {
-        if (this.closing || authBackupPaused) return;
+        if (this.sock !== socket || connectionClosed || this.closing || authBackupPaused) return;
         const { connection, lastDisconnect, qr } = update;
 
         if (qr) {
@@ -456,7 +459,9 @@ class WhatsAppManager {
         }
 
         if (connection === 'close') {
+          connectionClosed = true;
           const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
+          const reason = Number.isInteger(statusCode) ? `رمز ${statusCode}` : 'رمز غير متاح';
           console.log(`[WhatsApp] Connection closed. Status code: ${statusCode}.`);
 
           if (this.stableTimer) {
@@ -491,13 +496,14 @@ class WhatsAppManager {
             this.autoReconnectBlocked = true;
             console.error(`[WhatsApp] Max reconnect attempts (${this.maxReconnectAttempts}) reached. Stopping auto-reconnect to prevent bandwidth abuse. Restart from admin panel.`);
             this.status = 'error';
-            this.lastError = `فشل الاتصال بعد ${this.maxReconnectAttempts} محاولة. أعد الاتصال يدوياً من لوحة التحكم.`;
+            this.lastError = `فشل اتصال واتساب بعد ${this.maxReconnectAttempts} محاولة (${reason}). أعد الاتصال من لوحة التحكم.`;
             return;
           }
 
           // Exponential backoff: 15s, 30s, 60s, 120s, 240s, 300s max
           const delay = Math.min(15000 * Math.pow(2, this.reconnectAttempts), 300000);
           this.reconnectAttempts++;
+          this.lastError = `انقطع اتصال واتساب (${reason}). إعادة المحاولة خلال ${Math.round(delay / 1000)} ثانية.`;
           console.log(`[WhatsApp] Reconnecting in ${Math.round(delay / 1000)}s (Attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
 
           this.reconnectTimer = setTimeout(() => {
@@ -532,7 +538,6 @@ class WhatsAppManager {
         }
       });
 
-      const socket = this.sock;
       const rememberChats = (chats: Parameters<WhatsAppManager['rememberChats']>[0]) => {
         if (this.sock === socket && !this.closing && !authBackupPaused) this.rememberChats(chats);
       };
