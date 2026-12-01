@@ -30,6 +30,7 @@ import {
 
 import { activeClient, initializeTelegram, disconnectTelegram } from "../../telegramClient";
 import { whatsappManager, isAutomaticWhatsAppSource } from "../services/whatsapp.service";
+import { requestFacebookMarketCard } from "../services/facebook-card.service";
 import { getTelegramCredentials, saveTelegramSession } from '../services/telegramSession.service';
 import { addLog, getRecentLogs, clearLogs } from "../utils/logger";
 import { renderDashboardHtml, renderLoginHtml } from "../views/dashboard.html";
@@ -656,6 +657,22 @@ dashboardRouter.post("/api/dashboard/broadcast/queue/remove-item", (req: Request
     });
   } else {
     return res.status(404).json({ success: false, error: "العنصر غير موجود في الطابور أو تمت إزالته مسبقاً" });
+  }
+});
+
+// 🖼️ معاينة بطاقة فيسبوك المولدة محلياً قبل النشر
+dashboardRouter.get("/api/dashboard/broadcast/facebook-card-preview", async (req: Request, res: Response) => {
+  try {
+    const card = await requestFacebookMarketCard();
+    return res.json({
+      success: true,
+      empty: card.empty,
+      revision: card.revision,
+      caption: card.caption,
+      imageBase64: card.empty ? null : `data:image/png;base64,${card.image.toString("base64")}`
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || String(err) });
   }
 });
 

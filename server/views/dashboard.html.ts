@@ -693,6 +693,11 @@ export function renderDashboardHtml(initialState?: any): string {
       margin-bottom: 14px;
       border-bottom: 1px solid #334155;
       -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .tabs-nav::-webkit-scrollbar {
+      display: none;
     }
     .tab-item {
       padding: 8px 12px;
@@ -704,11 +709,48 @@ export function renderDashboardHtml(initialState?: any): string {
       border: 1px solid #334155;
       white-space: nowrap;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .tab-item:hover {
+      color: #e2e8f0;
+      border-color: #475569;
     }
     .tab-item.active {
       background: #10b981;
       color: #ffffff;
       border-color: #059669;
+    }
+    .tab-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      line-height: 1;
+    }
+    .tab-badge-warn {
+      background: #ef4444;
+      color: #ffffff;
+    }
+    .tab-badge-info {
+      background: #0284c7;
+      color: #ffffff;
+    }
+    @media (max-width: 639px) {
+      .btn-sm {
+        min-height: 38px;
+        padding: 7px 11px;
+      }
+      .tab-item {
+        min-height: 38px;
+      }
     }
 
     .pipeline-strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; padding:14px 0; border-block:1px solid #334155; margin-bottom:14px; }
@@ -1158,13 +1200,13 @@ export function renderDashboardHtml(initialState?: any): string {
     <!-- TABS BAR (EXPANDED TO INCLUDE SETTINGS, ACCOUNTS AND INGESTION) -->
     <div class="tabs-nav">
       <button class="tab-item active" onclick="switchTab('rates')" id="tab-btn-rates">📊 الأسعار</button>
-      <button class="tab-item" onclick="switchTab('manual')" id="tab-btn-manual" style="background:#0284c7; color:#fff; border-color:#38bdf8;">✏️ التحديث اليدوي والنشر</button>
+      <button class="tab-item" onclick="switchTab('manual')" id="tab-btn-manual" style="border-color:rgba(56,189,248,0.5);">✏️ التحديث اليدوي والنشر</button>
       <button class="tab-item" onclick="switchTab('settings')" id="tab-btn-settings">⚙️ إعدادات العملات والشروط</button>
       <button class="tab-item" onclick="switchTab('sources')" id="tab-btn-sources">📡 مصادر القنوات والواتساب</button>
-      <button class="tab-item" onclick="switchTab('accounts')" id="tab-btn-accounts">🔗 الحسابات والربط</button>
+      <button class="tab-item" onclick="switchTab('accounts')" id="tab-btn-accounts">🔗 الحسابات والربط <span id="tab-badge-accounts" class="tab-badge tab-badge-warn ${(!tgConnected || waStatus !== 'connected') ? '' : 'hidden'}">!</span></button>
       <button class="tab-item" onclick="switchTab('ingested')" id="tab-btn-ingested">📥 الرسائل الملتقطة</button>
       <button class="tab-item" onclick="switchTab('jobs')" id="tab-btn-jobs">⚡ المهام (8)</button>
-      <button class="tab-item" onclick="switchTab('broadcast')" id="tab-btn-broadcast">📢 البث والنشر</button>
+      <button class="tab-item" onclick="switchTab('broadcast')" id="tab-btn-broadcast">📢 البث والنشر <span id="tab-badge-broadcast" class="tab-badge tab-badge-info ${(initialState?.broadcastQueue?.queueSize || 0) > 0 ? '' : 'hidden'}">${initialState?.broadcastQueue?.queueSize || 0}</span></button>
       <button class="tab-item" onclick="switchTab('logs')" id="tab-btn-logs">📜 السجلات</button>
     </div>
 
@@ -1780,7 +1822,21 @@ export function renderDashboardHtml(initialState?: any): string {
               <label class="form-label" style="font-size:12px;" for="setting-facebook-time-1">النشرة الثانية<input type="time" dir="ltr" id="setting-facebook-time-1" class="form-input font-num" value="18:00" oninput="this.dataset.dirty='true'"></label>
               <label class="form-label" style="font-size:12px;" for="setting-facebook-time-2">النشرة الثالثة<input type="time" dir="ltr" id="setting-facebook-time-2" class="form-input font-num" value="22:00" oninput="this.dataset.dirty='true'"></label>
             </div>
-            <p id="facebook-schedule-status" role="status" style="font-size:12px; color:#cbd5e1; margin-bottom:0;"></p>
+            <p id="facebook-schedule-status" role="status" style="font-size:12px; color:#cbd5e1; margin-bottom:8px;"></p>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="previewFacebookMarketCard()" id="btn-fb-card-preview">
+                🖼️ معاينة بطاقة فيسبوك الحالية
+              </button>
+            </div>
+            <div id="fb-card-preview-box" class="hidden" style="margin-top:10px; background:#0f172a; border:1px solid #334155; border-radius:10px; padding:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
+                <span style="font-size:12px; font-weight:700; color:#38bdf8;">🖼️ معاينة البطاقة المولدة من الخادم</span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('fb-card-preview-box').classList.add('hidden')" style="font-size:11px; padding:3px 8px;">إغلاق</button>
+              </div>
+              <div id="fb-card-preview-status" style="font-size:12px; color:#94a3b8; margin-bottom:8px;"></div>
+              <img id="fb-card-preview-img" src="" alt="Facebook Market Card Preview" class="hidden" style="width:100%; max-width:640px; border-radius:8px; border:1px solid #334155; display:block; margin-bottom:10px;">
+              <pre id="fb-card-preview-caption" class="hidden" style="white-space:pre-wrap; font-family:inherit; font-size:12px; color:#e2e8f0; background:#020617; border:1px solid #1e293b; border-radius:8px; padding:10px; line-height:1.6;"></pre>
+            </div>
           </section>
           <h3 style="font-size:14px; color:#e2e8f0; margin:0 0 10px;">شروط طابور تيليجرام</h3>
           
@@ -1891,6 +1947,13 @@ export function renderDashboardHtml(initialState?: any): string {
           </select>
         </label>
         <span id="logs-count" style="font-size:13px; color:#cbd5e1; padding-bottom:12px;"></span>
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('all', '')">الكل</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('error', '')" style="color:#fca5a5;">⚠️ الأخطاء فقط</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('all', 'واتساب')">💬 واتساب</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('all', 'تيليجرام')">📱 تيليجرام</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('all', 'نشر')">📢 البث والنشر</button>
       </div>
       <div class="logs-container" id="logs-feed" role="region" aria-label="سجل الأحداث والعمليات" tabindex="0" style="background:#020617; border:1px solid #334155; border-radius:8px; padding:12px; font-size:13px; line-height:1.7; height:440px; overflow-y:auto; color:#cbd5e1;">
         <div style="color: #64748b;">جاري تحميل السجلات...</div>
@@ -2513,6 +2576,50 @@ export function renderDashboardHtml(initialState?: any): string {
       setTimeout(() => toast.classList.add('hidden'), 3500);
     }
 
+    function quickFilterLogs(level, keyword) {
+      const lvlEl = document.getElementById('logs-level');
+      const searchEl = document.getElementById('logs-search');
+      if (lvlEl) lvlEl.value = level || 'all';
+      if (searchEl) searchEl.value = keyword || '';
+      renderLiveLogs();
+    }
+
+    async function previewFacebookMarketCard() {
+      const box = document.getElementById('fb-card-preview-box');
+      const statusEl = document.getElementById('fb-card-preview-status');
+      const imgEl = document.getElementById('fb-card-preview-img');
+      const capEl = document.getElementById('fb-card-preview-caption');
+      const btn = document.getElementById('btn-fb-card-preview');
+      if (!box || !statusEl || !imgEl || !capEl) return;
+
+      box.classList.remove('hidden');
+      statusEl.textContent = '⏳ جاري توليد معاينة بطاقة فيسبوك من الأسعار الحالية...';
+      imgEl.classList.add('hidden');
+      capEl.classList.add('hidden');
+      if (btn) btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/dashboard/broadcast/facebook-card-preview');
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || ('HTTP ' + res.status));
+        }
+        if (data.empty || !data.imageBase64) {
+          statusEl.textContent = 'ℹ️ لا توجد أسعار مؤكدة محدثة اليوم لتوليد البطاقة حالياً.';
+          return;
+        }
+        statusEl.textContent = '✅ تم التوليد بنجاح (Revision: ' + String(data.revision || '').slice(0, 12) + '...)';
+        imgEl.src = data.imageBase64;
+        imgEl.classList.remove('hidden');
+        capEl.textContent = data.caption || '';
+        capEl.classList.remove('hidden');
+      } catch (err) {
+        statusEl.textContent = '❌ تعذر توليد المعاينة: ' + (err.message || err);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     async function fetchDashboardData(isManual = false) {
       try {
         const res = await fetch('/api/dashboard/stats', { headers: { 'Accept': 'application/json' } });
@@ -2656,6 +2763,26 @@ export function renderDashboardHtml(initialState?: any): string {
       const accWaBadge = document.getElementById('acc-wa-badge');
       if (accWaBadge) {
         accWaBadge.textContent = waBadgeText;
+      }
+
+      const tabBadgeAccounts = document.getElementById('tab-badge-accounts');
+      if (tabBadgeAccounts) {
+        if (!tgConn || waStatus !== 'connected') {
+          tabBadgeAccounts.classList.remove('hidden');
+        } else {
+          tabBadgeAccounts.classList.add('hidden');
+        }
+      }
+
+      const tabBadgeBroadcast = document.getElementById('tab-badge-broadcast');
+      if (tabBadgeBroadcast) {
+        const qSize = Number(data.broadcastQueue?.queueSize || 0);
+        tabBadgeBroadcast.textContent = String(qSize);
+        if (qSize > 0) {
+          tabBadgeBroadcast.classList.remove('hidden');
+        } else {
+          tabBadgeBroadcast.classList.add('hidden');
+        }
       }
 
       // WhatsApp Full Details & QR Code display
