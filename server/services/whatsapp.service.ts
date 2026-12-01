@@ -260,6 +260,7 @@ class WhatsAppManager {
   private reconnectTimer: NodeJS.Timeout | null = null;
   private stableTimer: NodeJS.Timeout | null = null;
   private connectPromise: Promise<void> | null = null;
+  private connectionEpoch = 0;
 
   constructor() {
     if (!fs.existsSync(AUTH_DIR)) {
@@ -330,12 +331,26 @@ class WhatsAppManager {
     if (await restoreAuthFromStorage()) await this.initClient();
   }
 
-  public async initClient(): Promise<void> {
+  public async initClient(options?: { forceNewSession?: boolean; isAutoReconnect?: boolean }): Promise<void> {
+    const forceNewSession = Boolean(options?.forceNewSession);
+    const isAutoReconnect = Boolean(options?.isAutoReconnect);
+
     authBackupPaused = false;
-    if (this.autoReconnectBlocked) { this.reconnectAttempts = 0; this.autoReconnectBlocked = false; }
+    if (!isAutoReconnect && this.autoReconnectBlocked) {
+      this.reconnectAttempts = 0;
+      this.autoReconnectBlocked = false;
+    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
+    }
+
+    if (!isAutoReconnect) {
+      this.reconnectAttempts = 0;
+    }
+
+    if (forceNewSession) {
+      return this.resetAndReconnect();
     }
 
     if (this.sock && this.status === 'connected') {
@@ -348,14 +363,94 @@ class WhatsAppManager {
       return this.connectPromise;
     }
 
-    this.connectPromise = this.doInitClient().finally(() => {
+    this.connectPromise = this.doInitClient(false).finally(() => {
       this.connectPromise = null;
     });
 
     return this.connectPromise;
   }
 
-  private async doInitClient(): Promise<void> {
+  /**
+   * Disconnects and permanently deletes any old/stale WhatsApp session (preserving sources & settings),
+   * then immediately starts a fresh client to generate a new QR code.
+   */
+  public async resetAndReconnect(): Promise<void> {
+    console.log('[WhatsApp] Resetting old session and starting fresh QR pairing...');
+    this.connectionEpoch++;
+    authBackupPaused = true;
+
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.stableTimer) {
+      clearTimeout(this.stableTimer);
+      this.stableTimer = null;
+    }
+    if (backupDebounceTimer) {
+      clearTimeout(backupDebounceTimer);
+      backupDebounceTimer = null;
+    }
+
+    await authBackupWrite.catch(() => {});
+    await authFileWrite.catch(() => {});
+
+    if (this.connectPromise) {
+      try {
+        await Promise.race([this.connectPromise, new Promise(r => setTimeout(r, 2000))]);
+      } catch (e) {}
+      this.connectPromise = null;
+    }
+
+    await this.teardownSocket(this.status === 'connected');
+    await this.clearAuthFromSupabaseAndDisk();
+
+    lastSavedAuthHash = null;
+    checkpointError = null;
+    checkpointFailures = 0;
+    this.qrCodeUrl = null;
+    this.phoneNumber = null;
+    this.userName = null;
+    this.connectedAt = null;
+    this.lastError = null;
+    this.reconnectAttempts = 0;
+    this.autoReconnectBlocked = false;
+    authBackupPaused = false;
+
+    this.connectPromise = this.doInitClient(true).finally(() => {
+      this.connectPromise = null;
+    });
+
+    return this.connectPromise;
+  }
+
+  private async teardownSocket(attemptLogout: boolean): Promise<void> {
+    const oldSock = this.sock;
+    this.sock = null;
+    if (!oldSock) return;
+
+    try {
+      oldSock.ev.removeAllListeners('connection.update');
+    } catch (e) {}
+
+    try {
+      if (attemptLogout) {
+        await Promise.race([
+          oldSock.logout().catch(() => {}),
+          new Promise(resolve => setTimeout(resolve, 3000))
+        ]);
+      }
+    } catch (e) {
+      console.warn('[WhatsApp] Error during socket logout:', e);
+    }
+
+    try {
+      oldSock.end(undefined);
+    } catch (e) {}
+  }
+
+  private async doInitClient(skipRestore = false): Promise<void> {
+    const epoch = ++this.connectionEpoch;
     this.closing = false;
     this.isInitializing = true;
     this.status = 'connecting';
@@ -367,11 +462,14 @@ class WhatsAppManager {
         this.lastError = 'بانتظار تسليم اتصال الحسابات من نسخة Worker الأخرى أو استعادة قاعدة البيانات.';
         return;
       }
-      console.log('[WhatsApp] Initializing Baileys client with Supabase cloud persistent session...');
+      console.log(`[WhatsApp] Initializing Baileys client (epoch=${epoch}, skipRestore=${skipRestore})...`);
       
-      // Step 1: Restore session files from Supabase cloud into container folder
+      // Step 1: Restore session files from Supabase cloud into container folder (unless forcing a fresh QR)
       await authFileWrite.catch(() => {});
-      await restoreAuthFromStorage();
+      if (!skipRestore) {
+        await restoreAuthFromStorage();
+      }
+      if (epoch !== this.connectionEpoch) return;
 
       const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
       const persist = (write: () => Promise<void>): Promise<void> => {
@@ -397,18 +495,14 @@ class WhatsAppManager {
       const logger = pino({ level: 'silent' });
 
       // Step 2: Clean up previous socket if exists before creating new one
-      if (this.sock) {
-        try {
-          this.sock.ev.removeAllListeners('connection.update');
-          this.sock.end(undefined);
-        } catch (e) {}
-        this.sock = null;
-      }
+      // Step 2: Clean up previous socket if exists before creating new one
+      await this.teardownSocket(false);
+      if (epoch !== this.connectionEpoch) return;
 
       // Step 3: Instantiate socket
       if (this.closing || !await ensureAccountLease()) return;
       const makeSocketFn = (makeWASocket as any).default || makeWASocket;
-      this.sock = makeSocketFn({
+      const sock: WASocket = makeSocketFn({
         version,
         logger,
         printQRInTerminal: false,
@@ -421,15 +515,16 @@ class WhatsAppManager {
         retryRequestDelayMs: 2000
       });
 
-      if (!this.sock) {
+      if (!sock) {
         throw new Error('Failed to create WhatsApp socket instance');
       }
-      const socket = this.sock;
+      this.sock = sock;
+      const socket = sock;
       let connectionClosed = false;
 
       // Step 4: Handle credentials update and mirror directly to Supabase cloud
-      this.sock.ev.on('creds.update', async () => {
-        if (this.sock !== socket || this.closing || authBackupPaused) return;
+      sock.ev.on('creds.update', async () => {
+        if (epoch !== this.connectionEpoch || this.sock !== socket || this.closing || authBackupPaused) return;
         try {
           await persist(saveCreds);
           if (!lastSavedAuthHash) await backupAuthToStorage();
@@ -440,13 +535,15 @@ class WhatsAppManager {
       });
 
       // Step 5: Handle connection updates
-      this.sock.ev.on('connection.update', async (update) => {
-        if (this.sock !== socket || connectionClosed || this.closing || authBackupPaused) return;
+      // Step 5: Handle connection updates
+      sock.ev.on('connection.update', async (update) => {
+        if (epoch !== this.connectionEpoch || this.sock !== socket || connectionClosed || this.closing || authBackupPaused) return;
         const { connection, lastDisconnect, qr } = update;
 
         if (qr) {
           console.log('[WhatsApp] New QR code generated for pairing.');
           this.status = 'scan_qr';
+          this.lastError = null;
           try {
             this.qrCodeUrl = await QRCode.toDataURL(qr, {
               margin: 2,
@@ -472,31 +569,49 @@ class WhatsAppManager {
           this.status = 'disconnected';
           this.qrCodeUrl = null;
 
-          // Never delete auth files on disconnect!
           // 1. Handle 440: Connection Replaced (another device or session connected to WhatsApp)
           if (statusCode === 440 || statusCode === DisconnectReason.connectionReplaced) {
             this.autoReconnectBlocked = true;
             console.warn('[WhatsApp] Disconnect reason 440 (connectionReplaced): Another device or session connected with this WhatsApp number. Stopping auto-reconnect to prevent bandwidth abuse and number banning.');
             this.status = 'error';
-            this.lastError = 'تم تسجيل الدخول إلى هذا الرقم من جهاز أو متصفح آخر (رمز 440). تم إيقاف إعادة الاتصال تلقائياً لمنع استهلاك الباندويث وحظر الرقم. يمكنك إعادة الاتصال من لوحة التحكم عند الحاجة.';
+            this.lastError = 'تم تسجيل الدخول إلى هذا الرقم من جهاز أو متصفح آخر (رمز 440). تم إيقاف إعادة الاتصال تلقائياً لمنع استهلاك الباندويث وحظر الرقم. يمكنك إعادة الاتصال أو حذف الجلسة والربط بباركود جديد.';
             return;
           }
 
-          // 2. Handle 401: Logged Out
+          // 2. Handle 401: Logged Out — clear dead session so next init generates a fresh QR
           if (statusCode === 401 || statusCode === DisconnectReason.loggedOut) {
             this.autoReconnectBlocked = true;
-            console.warn('[WhatsApp] Disconnect reason 401 (loggedOut): Session was logged out. Halting auto-reconnect.');
-            this.status = 'error';
-            this.lastError = 'تم تسجيل الخروج من جلسة واتساب. يرجى مسح رمز الاستجابة السريعة (QR) من جديد.';
+            console.warn('[WhatsApp] Disconnect reason 401 (loggedOut): Session was logged out. Clearing invalid session and halting auto-reconnect.');
+            await this.clearAuthFromSupabaseAndDisk().catch(() => {});
+            lastSavedAuthHash = null;
+            checkpointError = null;
+            checkpointFailures = 0;
+            this.phoneNumber = null;
+            this.userName = null;
+            this.connectedAt = null;
+            this.status = 'disconnected';
+            this.lastError = 'تم تسجيل الخروج من جلسة واتساب (رمز 401). تم مسح الجلسة المنتهية تلقائياً — اضغط "تشغيل والربط (QR)" لمسح رمز جديد.';
             return;
           }
 
-          // 3. Stop reconnecting after max attempts to prevent bandwidth drain
+          // 3. Handle 515: Stream restart required (normal immediately after QR scan)
+          if (statusCode === 515 || statusCode === DisconnectReason.restartRequired) {
+            console.log('[WhatsApp] Stream restart required (515). Reconnecting in 1.5s...');
+            this.status = 'connecting';
+            this.reconnectTimer = setTimeout(() => {
+              if (epoch !== this.connectionEpoch) return;
+              this.isInitializing = false;
+              this.initClient({ isAutoReconnect: true }).catch(console.error);
+            }, 1500);
+            return;
+          }
+
+          // 4. Stop reconnecting after max attempts to prevent bandwidth drain
           if (this.reconnectAttempts >= this.maxReconnectAttempts) {
             this.autoReconnectBlocked = true;
             console.error(`[WhatsApp] Max reconnect attempts (${this.maxReconnectAttempts}) reached. Stopping auto-reconnect to prevent bandwidth abuse. Restart from admin panel.`);
             this.status = 'error';
-            this.lastError = `فشل اتصال واتساب بعد ${this.maxReconnectAttempts} محاولة (${reason}). أعد الاتصال من لوحة التحكم.`;
+            this.lastError = `فشل اتصال واتساب بعد ${this.maxReconnectAttempts} محاولة (${reason}). أعد الاتصال من لوحة التحكم أو احذف الجلسة واربط بباركود جديد.`;
             return;
           }
 
@@ -507,8 +622,9 @@ class WhatsAppManager {
           console.log(`[WhatsApp] Reconnecting in ${Math.round(delay / 1000)}s (Attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
 
           this.reconnectTimer = setTimeout(() => {
+            if (epoch !== this.connectionEpoch) return;
             this.isInitializing = false;
-            this.initClient().catch(console.error);
+            this.initClient({ isAutoReconnect: true }).catch(console.error);
           }, delay);
         } else if (connection === 'open') {
           console.log('[WhatsApp] Connection established successfully and persistent!');
@@ -517,17 +633,20 @@ class WhatsAppManager {
           this.connectedAt = new Date().toISOString();
           this.lastError = null;
 
-          if (this.sock?.user) {
-            this.phoneNumber = this.sock.user.id ? this.sock.user.id.split(':')[0] : null;
-            this.userName = this.sock.user.name || null;
+          if (sock.user) {
+            this.phoneNumber = sock.user.id ? sock.user.id.split(':')[0] : null;
+            this.userName = sock.user.name || null;
             console.log(`[WhatsApp] Connected permanently as: ${this.userName || 'Bot'} (${this.phoneNumber})`);
           }
+
+          // Immediately persist new/updated session credentials to Supabase & SQLite
+          backupAuthToStorage().catch(err => console.warn('[WhatsApp] Post-connect backup warning:', err));
 
           // Reset reconnect attempts ONLY after 5 minutes of continuous stable connection
           // This prevents rapid disconnect-reconnect flapping from resetting the counter
           if (this.stableTimer) clearTimeout(this.stableTimer);
           this.stableTimer = setTimeout(() => {
-            if (this.status === 'connected') {
+            if (epoch === this.connectionEpoch && this.status === 'connected') {
               this.reconnectAttempts = 0;
               console.log('[WhatsApp] Connection has remained stable for 5 minutes. Reconnect attempts counter reset.');
             }
@@ -539,7 +658,9 @@ class WhatsAppManager {
       });
 
       const rememberChats = (chats: Parameters<WhatsAppManager['rememberChats']>[0]) => {
-        if (this.sock === socket && !this.closing && !authBackupPaused) this.rememberChats(chats);
+        if (epoch === this.connectionEpoch && this.sock === socket && !this.closing && !authBackupPaused) {
+          this.rememberChats(chats);
+        }
       };
       socket.ev.on('chats.upsert', rememberChats);
       socket.ev.on('chats.update', rememberChats);
@@ -550,8 +671,9 @@ class WhatsAppManager {
 
       // History events above discover sources only; prices still use the existing message pipeline.
       socket.ev.on('messages.upsert', async (m) => {
+        if (epoch !== this.connectionEpoch || !this.autoProcessEnabled) return;
         for (const msg of m.messages) {
-          if (this.sock !== socket || this.closing || authBackupPaused) break;
+          if (epoch !== this.connectionEpoch || this.sock !== socket || this.closing || authBackupPaused) break;
           try {
             await this.handleIncomingMessage(msg);
           } catch (msgErr) {
@@ -561,12 +683,15 @@ class WhatsAppManager {
       });
 
     } catch (err: any) {
+      if (epoch !== this.connectionEpoch) return;
       console.error('[WhatsApp] Initialization error:', err);
       this.status = 'error';
       this.lastError = err?.message || String(err);
       await logErrorArabic(`خطأ في تهيئة عميل واتساب: ${this.lastError}`, 'واتساب');
     } finally {
-      this.isInitializing = false;
+      if (epoch === this.connectionEpoch) {
+        this.isInitializing = false;
+      }
     }
   }
 
@@ -658,6 +783,7 @@ class WhatsAppManager {
   }
 
   public closeOnly(): void {
+    this.connectionEpoch++;
     this.closing = true;
     this.status = 'disconnected';
     this.qrCodeUrl = null;
@@ -671,6 +797,10 @@ class WhatsAppManager {
       clearTimeout(this.stableTimer);
       this.stableTimer = null;
     }
+    if (backupDebounceTimer) {
+      clearTimeout(backupDebounceTimer);
+      backupDebounceTimer = null;
+    }
     if (this.sock) {
       try {
         console.log('[WhatsApp] Gracefully closing socket for server shutdown (preserving Supabase session)...');
@@ -681,6 +811,7 @@ class WhatsAppManager {
   }
 
   public async disconnect(): Promise<void> {
+    this.connectionEpoch++;
     this.closing = true;
     authBackupPaused = true;
     if (backupDebounceTimer) clearTimeout(backupDebounceTimer);
@@ -695,12 +826,14 @@ class WhatsAppManager {
       clearTimeout(this.stableTimer);
       this.stableTimer = null;
     }
+    if (backupDebounceTimer) {
+      clearTimeout(backupDebounceTimer);
+      backupDebounceTimer = null;
+    }
     try {
       if (this.sock) {
         console.log('[WhatsApp] Disconnecting socket upon explicit admin request...');
-        await this.sock.logout().catch(() => {});
-        this.sock.end(undefined);
-        this.sock = null;
+        await this.teardownSocket(this.status === 'connected');
       }
     } catch (e) {
       console.warn('[WhatsApp] Error during socket logout:', e);
@@ -727,8 +860,13 @@ class WhatsAppManager {
   }
 
   private async clearAuthFromSupabaseAndDisk(): Promise<void> {
+    if (backupDebounceTimer) {
+      clearTimeout(backupDebounceTimer);
+      backupDebounceTimer = null;
+    }
+
     let failed = false;
-    // 1. Remove from in-memory appConfig & Supabase cloud
+    // 1. Remove from in-memory appConfig & Supabase cloud (preserving whatsappSources and all other settings)
     appConfig.whatsappAuth = {};
     if (supabase && supabaseKey && !supabaseKey.includes('dummy')) {
       try {
@@ -739,15 +877,14 @@ class WhatsAppManager {
       } catch (e) { failed = true; }
     }
 
-    // 2. Clear disk files
-    if (fs.existsSync(AUTH_DIR)) {
-      try {
-        const files = fs.readdirSync(AUTH_DIR);
-        for (const file of files) {
-          try { fs.unlinkSync(path.join(AUTH_DIR, file)); }
-          catch { failed = true; }
-        }
-      } catch (err) { failed = true; }
+    // 2. Clear disk files cleanly
+    try {
+      if (fs.existsSync(AUTH_DIR)) {
+        fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+      }
+      fs.mkdirSync(AUTH_DIR, { recursive: true });
+    } catch (err) {
+      failed = true;
     }
 
     // 3. Clear SQLite fallback

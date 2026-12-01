@@ -1150,7 +1150,7 @@ export function renderDashboardHtml(initialState?: any): string {
 
       <div class="kpi-card">
         <div class="kpi-title">💬 اتصال واتساب</div>
-        <div class="kpi-val" id="kpi-wa">${waStatus === 'connected' ? '🟢 متصل' : waStatus === 'scan_qr' ? '📱 امسح الرمز' : '⚠️ غير متصل'}</div>
+        <div class="kpi-val" id="kpi-wa">${waStatus === 'connected' ? '🟢 متصل' : waStatus === 'scan_qr' ? '📱 امسح الرمز' : waStatus === 'connecting' ? '⏳ جاري الاتصال' : waStatus === 'error' ? '❌ خطأ' : '⚠️ غير متصل'}</div>
         <div class="kpi-sub">مجموعات الصرف</div>
       </div>
     </div>
@@ -1553,27 +1553,43 @@ export function renderDashboardHtml(initialState?: any): string {
             <span>💬 حساب واتساب (WhatsApp Web / Baileys)</span>
           </div>
           <span class="status-badge" id="acc-wa-badge">
-            ${waStatus === 'connected' ? '🟢 متصل' : waStatus === 'scan_qr' ? '📱 امسح الرمز' : '⚠️ غير متصل'}
+            ${waStatus === 'connected' ? '🟢 متصل' : waStatus === 'scan_qr' ? '📱 امسح الرمز' : waStatus === 'connecting' ? '⏳ جاري الاتصال...' : waStatus === 'error' ? '❌ خطأ في الاتصال' : '⚠️ غير متصل'}
           </span>
         </div>
 
-        <div id="wa-details-box" style="font-size:12px; color:#cbd5e1; margin-bottom:10px;">
-          <div>الحالة: <strong id="wa-status-text">${waStatus === 'connected' ? 'متصل وجاهز للاستقبال والإرسال' : 'غير متصل'}</strong></div>
+        <div id="wa-details-box" style="font-size:12px; color:#cbd5e1; margin-bottom:10px; background:#0f172a; border:1px solid #1e293b; border-radius:8px; padding:10px; display:flex; flex-direction:column; gap:4px;">
+          <div>الحالة: <strong id="wa-status-text">${waStatus === 'connected' ? 'متصل وجاهز للاستقبال والإرسال' : waStatus === 'scan_qr' ? 'بانتظار مسح رمز QR من هاتفك' : waStatus === 'connecting' ? 'جاري الاتصال وتهيئة الجلسة...' : waStatus === 'error' ? 'تعذر الاتصال (راجع الخطأ أدناه)' : 'غير متصل'}</strong></div>
           <div id="wa-phone-text">${initialState?.accounts?.whatsapp?.phoneNumber ? 'الرقم: ' + initialState.accounts.whatsapp.phoneNumber : ''}</div>
+          <div id="wa-user-text">${initialState?.accounts?.whatsapp?.userName ? 'اسم الحساب: ' + initialState.accounts.whatsapp.userName : ''}</div>
+          <div id="wa-session-text">الجلسة المحفوظة: <strong>${initialState?.accounts?.whatsapp?.hasSavedSession ? '✅ محفوظة في السحابة' : '⚪ لا توجد جلسة محفوظة'}</strong></div>
+          <div id="wa-connected-at-text">${initialState?.accounts?.whatsapp?.connectedAt ? 'متصل منذ: ' + new Date(initialState.accounts.whatsapp.connectedAt).toLocaleString('ar-LY') : ''}</div>
+          <div id="wa-stats-text" style="color:#94a3b8; font-size:11px; margin-top:2px;">الرسائل المستلمة: ${initialState?.accounts?.whatsapp?.messagesReceivedCount || 0} | الأسعار المستخرجة: ${initialState?.accounts?.whatsapp?.ratesExtractedCount || 0} | المحادثات النشطة: ${initialState?.accounts?.whatsapp?.activeChatsCount || 0}</div>
+        </div>
+
+        <div id="wa-error-box" class="${initialState?.accounts?.whatsapp?.lastError ? '' : 'hidden'}" style="font-size:12px; color:#fecaca; background:rgba(127, 29, 29, 0.35); border:1px solid #ef4444; border-radius:8px; padding:8px 10px; margin-bottom:10px; line-height:1.5;">
+          ⚠️ <span id="wa-error-text">${initialState?.accounts?.whatsapp?.lastError || ''}</span>
+        </div>
+
+        <div id="wa-qr-loading" class="${waStatus === 'connecting' ? '' : 'hidden'}" style="text-align:center; padding:12px; background:#0f172a; border-radius:8px; margin-bottom:10px; font-size:12px; color:#38bdf8;">
+          ⏳ جاري الاتصال بخوادم واتساب وتوليد رمز QR الجديد...
         </div>
 
         <!-- QR Code Container -->
-        <div id="wa-qr-container" class="${initialState?.accounts?.whatsapp?.qrCodeUrl ? '' : 'hidden'}" style="text-align:center; padding:10px; background:#0f172a; border-radius:8px; margin-bottom:10px;">
+        <div id="wa-qr-container" class="${initialState?.accounts?.whatsapp?.qrCodeUrl && waStatus === 'scan_qr' ? '' : 'hidden'}" style="text-align:center; padding:12px; background:#0f172a; border:1px solid #1e3a5f; border-radius:8px; margin-bottom:10px;">
           <div style="font-size:12px; color:#38bdf8; font-weight:700; margin-bottom:6px;">امسح رمز QR بكاميرا واتساب:</div>
-          <img id="wa-qr-image" src="${initialState?.accounts?.whatsapp?.qrCodeUrl || ''}" alt="WhatsApp QR Code" style="max-width:200px; margin:0 auto; border-radius:8px; background:white; padding:6px;">
+          <img id="wa-qr-image" src="${initialState?.accounts?.whatsapp?.qrCodeUrl || ''}" alt="WhatsApp QR Code" style="max-width:210px; margin:0 auto; border-radius:8px; background:white; padding:6px; display:block;">
+          <div style="font-size:11px; color:#94a3b8; margin-top:8px;">افتح واتساب على هاتفك ← الأجهزة المرتبطة ← ربط جهاز</div>
         </div>
 
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button class="btn btn-primary btn-sm" onclick="initWhatsApp()">
+          <button class="btn btn-primary btn-sm" onclick="initWhatsApp(false)">
             📱 تشغيل والربط (QR)
           </button>
-          <button class="btn btn-secondary btn-sm" onclick="initWhatsApp()">
+          <button class="btn btn-secondary btn-sm" onclick="initWhatsApp(false)">
             🔄 إعادة الاتصال
+          </button>
+          <button class="btn btn-warning btn-sm" onclick="resetAndReconnectWhatsApp()" style="background:#d97706; color:#fff; border-color:#f59e0b;">
+            🆕 حذف الجلسة وباركود جديد
           </button>
           <button class="btn btn-danger btn-sm" onclick="disconnectWhatsApp()">
             ❌ تسجيل الخروج
@@ -2616,9 +2632,19 @@ export function renderDashboardHtml(initialState?: any): string {
       if (tgEl) tgEl.textContent = tgConn ? '🟢 متصل' : '⚠️ غير متصل';
 
       const waStatus = data.accounts?.whatsapp?.status || data.whatsappStatus || 'disconnected';
+      const waBadgeText =
+        waStatus === 'connected' ? '🟢 متصل' :
+        waStatus === 'scan_qr' ? '📱 امسح الرمز' :
+        waStatus === 'connecting' ? '⏳ جاري الاتصال...' :
+        waStatus === 'error' ? '❌ خطأ في الاتصال' : '⚠️ غير متصل';
+
       const waEl = document.getElementById('kpi-wa');
       if (waEl) {
-        waEl.textContent = waStatus === 'connected' ? '🟢 متصل' : waStatus === 'scan_qr' ? '📱 امسح الرمز' : '⚠️ غير متصل';
+        waEl.textContent =
+          waStatus === 'connected' ? '🟢 متصل' :
+          waStatus === 'scan_qr' ? '📱 امسح الرمز' :
+          waStatus === 'connecting' ? '⏳ جاري الاتصال' :
+          waStatus === 'error' ? '❌ خطأ' : '⚠️ غير متصل';
       }
 
       // Accounts tab badges
@@ -2629,22 +2655,61 @@ export function renderDashboardHtml(initialState?: any): string {
 
       const accWaBadge = document.getElementById('acc-wa-badge');
       if (accWaBadge) {
-        accWaBadge.textContent = waStatus === 'connected' ? '🟢 متصل' : waStatus === 'scan_qr' ? '📱 امسح الرمز' : '⚠️ غير متصل';
+        accWaBadge.textContent = waBadgeText;
       }
 
-      // WhatsApp QR Code display
+      // WhatsApp Full Details & QR Code display
       const waData = data.accounts?.whatsapp;
       const waQrContainer = document.getElementById('wa-qr-container');
+      const waQrLoading = document.getElementById('wa-qr-loading');
       const waQrImg = document.getElementById('wa-qr-image');
       const waStatusText = document.getElementById('wa-status-text');
       const waPhoneText = document.getElementById('wa-phone-text');
+      const waUserText = document.getElementById('wa-user-text');
+      const waSessionText = document.getElementById('wa-session-text');
+      const waConnectedAtText = document.getElementById('wa-connected-at-text');
+      const waStatsText = document.getElementById('wa-stats-text');
+      const waErrorBox = document.getElementById('wa-error-box');
+      const waErrorText = document.getElementById('wa-error-text');
 
       if (waStatusText) {
-        waStatusText.textContent = waStatus === 'connected' ? 'متصل وجاهز للاستقبال والإرسال' : 
-          waStatus === 'scan_qr' ? 'بانتظار مسح رمز QR من هاتفك' : 'غير متصل';
+        waStatusText.textContent =
+          waStatus === 'connected' ? 'متصل وجاهز للاستقبال والإرسال' :
+          waStatus === 'scan_qr' ? 'بانتظار مسح رمز QR من هاتفك' :
+          waStatus === 'connecting' ? 'جاري الاتصال وتهيئة الجلسة...' :
+          waStatus === 'error' ? 'تعذر الاتصال (راجع الخطأ أدناه)' : 'غير متصل';
       }
-      if (waPhoneText && waData?.phoneNumber) {
-        waPhoneText.textContent = 'الرقم: ' + waData.phoneNumber;
+      if (waPhoneText) {
+        waPhoneText.textContent = waData?.phoneNumber ? 'الرقم: ' + waData.phoneNumber : '';
+      }
+      if (waUserText) {
+        waUserText.textContent = waData?.userName ? 'اسم الحساب: ' + waData.userName : '';
+      }
+      if (waSessionText) {
+        waSessionText.innerHTML = 'الجلسة المحفوظة: <strong>' + (waData?.hasSavedSession ? '✅ محفوظة في السحابة' : '⚪ لا توجد جلسة محفوظة') + '</strong>';
+      }
+      if (waConnectedAtText) {
+        waConnectedAtText.textContent = waData?.connectedAt ? 'متصل منذ: ' + new Date(waData.connectedAt).toLocaleString('ar-LY') : '';
+      }
+      if (waStatsText && waData) {
+        const lastMsgPart = waData.lastMessageTime ? ' | آخر رسالة: ' + new Date(waData.lastMessageTime).toLocaleTimeString('ar-LY') : '';
+        waStatsText.textContent = 'الرسائل المستلمة: ' + (waData.messagesReceivedCount || 0) + ' | الأسعار المستخرجة: ' + (waData.ratesExtractedCount || 0) + ' | المحادثات النشطة: ' + (waData.activeChatsCount || 0) + lastMsgPart;
+      }
+      if (waErrorBox && waErrorText) {
+        if (waData?.lastError) {
+          waErrorText.textContent = waData.lastError;
+          waErrorBox.classList.remove('hidden');
+        } else {
+          waErrorText.textContent = '';
+          waErrorBox.classList.add('hidden');
+        }
+      }
+      if (waQrLoading) {
+        if (waStatus === 'connecting') {
+          waQrLoading.classList.remove('hidden');
+        } else {
+          waQrLoading.classList.add('hidden');
+        }
       }
       if (waQrContainer && waQrImg) {
         if (waData?.qrCodeUrl && waStatus === 'scan_qr') {
@@ -2653,6 +2718,11 @@ export function renderDashboardHtml(initialState?: any): string {
         } else {
           waQrContainer.classList.add('hidden');
         }
+      }
+      if (waStatus === 'connecting' || waStatus === 'scan_qr') {
+        scheduleFastWaPoll();
+      } else {
+        stopFastWaPoll();
       }
 
       // 2. Jobs List
@@ -2881,13 +2951,50 @@ export function renderDashboardHtml(initialState?: any): string {
       }
     }
 
-    async function initWhatsApp() {
-      showToast('جاري تشغيل واتساب وتوليد رمز QR...');
+    let waFastPollTimer = null;
+    function scheduleFastWaPoll() {
+      if (waFastPollTimer) return;
+      waFastPollTimer = setInterval(() => {
+        fetchDashboardData();
+      }, 1500);
+    }
+    function stopFastWaPoll() {
+      if (waFastPollTimer) {
+        clearInterval(waFastPollTimer);
+        waFastPollTimer = null;
+      }
+    }
+
+    async function initWhatsApp(forceNew = false) {
+      showToast(forceNew ? 'جاري حذف الجلسة القديمة وتوليد باركود جديد...' : 'جاري تشغيل واتساب وتوليد رمز QR...');
       try {
-        const res = await fetch('/api/dashboard/accounts/whatsapp/init', { method: 'POST' });
+        const res = await fetch('/api/dashboard/accounts/whatsapp/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ forceNew: Boolean(forceNew) })
+        });
         const data = await res.json();
         if (data.success) {
-          showToast('تم إطلاق عميل واتساب. بانتظار مسح الرمز...');
+          showToast(data.message || 'تم إطلاق عميل واتساب. بانتظار مسح الرمز...');
+          scheduleFastWaPoll();
+          fetchDashboardData();
+        } else {
+          showToast('فشل: ' + data.error, true);
+        }
+      } catch (err) {
+        showToast('خطأ: ' + err.message, true);
+      }
+    }
+
+    async function resetAndReconnectWhatsApp() {
+      if (!confirm('هل تريد قطع وحذف جلسة واتساب القديمة وإعادة الاتصال بباركود جديد؟ (سيتم الاحتفاظ بجميع القنوات والمصادر المحفوظة)')) return;
+      showToast('جاري حذف الجلسة القديمة وتجهيز باركود جديد...');
+      try {
+        const res = await fetch('/api/dashboard/accounts/whatsapp/reset-reconnect', { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+          showToast(data.message || 'تم حذف الجلسة القديمة. بانتظار ظهور الباركود الجديد...');
+          scheduleFastWaPoll();
           fetchDashboardData();
         } else {
           showToast('فشل: ' + data.error, true);
@@ -2899,6 +3006,7 @@ export function renderDashboardHtml(initialState?: any): string {
 
     async function disconnectWhatsApp() {
       if (!confirm('هل تريد تسجيل الخروج وحذف جلسة واتساب نهائياً؟')) return;
+      stopFastWaPoll();
       try {
         const res = await fetch('/api/dashboard/accounts/whatsapp/disconnect', { method: 'POST' });
         const data = await res.json();

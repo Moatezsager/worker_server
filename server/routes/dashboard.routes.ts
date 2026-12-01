@@ -395,9 +395,13 @@ dashboardRouter.post("/api/dashboard/trigger", async (req: Request, res: Respons
       }
 
       case "whatsapp_reconnect": {
-        addLog("info", "واتساب", "جاري إعادة تهيئة وتنشيط جلسة واتساب...");
-        whatsappManager.initClient().catch((e) => console.error("WA Reconnect error:", e));
-        return res.json({ success: true, message: "تم إرسال أمر إعادة تهيئة واتساب" });
+        const forceNew = Boolean(req.body?.forceNew);
+        addLog("info", "واتساب", forceNew ? "قطع وحذف الجلسة القديمة وبدء اتصال واتساب جديد بباركود..." : "جاري إعادة تهيئة وتنشيط جلسة واتساب...");
+        whatsappManager.initClient({ forceNewSession: forceNew }).catch((e) => console.error("WA Reconnect error:", e));
+        return res.json({
+          success: true,
+          message: forceNew ? "تم حذف الجلسة القديمة وبدء توليد باركود جديد" : "تم إرسال أمر إعادة تهيئة واتساب"
+        });
       }
 
       case "broadcast_test": {
@@ -1088,14 +1092,42 @@ dashboardRouter.post("/api/dashboard/accounts/telegram/disconnect", async (req: 
   }
 });
 
+async function waitForWhatsAppQrOrConnect(maxWaitMs = 2500): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < maxWaitMs) {
+    const st = whatsappManager.getStatus();
+    if (st.status === 'scan_qr' && st.qrCodeUrl) break;
+    if (st.status === 'connected' || st.status === 'error') break;
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+
 // WhatsApp Init Client (Generates QR Code if needed)
 dashboardRouter.post("/api/dashboard/accounts/whatsapp/init", async (req: Request, res: Response) => {
-  addLog("info", "حسابات", "تهيئة وتشغيل عميل واتساب وتوليد الرمز");
+  const forceNew = Boolean(req.body?.forceNew);
+  addLog("info", "حسابات", forceNew ? "حذف جلسة واتساب القديمة وبدء اتصال جديد بباركود" : "تهيئة وتشغيل عميل واتساب وتوليد الرمز");
   try {
-    await whatsappManager.initClient();
+    await whatsappManager.initClient({ forceNewSession: forceNew });
+    await waitForWhatsAppQrOrConnect(2500);
     return res.json({
       success: true,
-      message: "تم بدء تهيئة واتساب",
+      message: forceNew ? "تم حذف الجلسة القديمة وبدء توليد باركود جديد" : "تم بدء تهيئة واتساب",
+      status: whatsappManager.getStatus()
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || String(err) });
+  }
+});
+
+// WhatsApp Reset Old Session & Reconnect with New QR (Preserves sources & settings)
+dashboardRouter.post("/api/dashboard/accounts/whatsapp/reset-reconnect", async (req: Request, res: Response) => {
+  addLog("info", "حسابات", "قطع وحذف جلسة واتساب القديمة وإعادة الاتصال بباركود جديد (مع حفظ المصادر)");
+  try {
+    await whatsappManager.resetAndReconnect();
+    await waitForWhatsAppQrOrConnect(3000);
+    return res.json({
+      success: true,
+      message: "تم حذف الجلسة القديمة وتجهيز اتصال جديد بباركود",
       status: whatsappManager.getStatus()
     });
   } catch (err: any) {
@@ -1108,7 +1140,11 @@ dashboardRouter.post("/api/dashboard/accounts/whatsapp/disconnect", async (req: 
   addLog("info", "حسابات", "تسجيل الخروج وحذف جلسة واتساب");
   try {
     await whatsappManager.disconnect();
-    return res.json({ success: true, message: "تم تسجيل الخروج وقطع جلسة واتساب بنجاح" });
+    return res.json({
+      success: true,
+      message: "تم تسجيل الخروج وحذف جلسة واتساب بنجاح",
+      status: whatsappManager.getStatus()
+    });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || String(err) });
   }
