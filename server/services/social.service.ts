@@ -291,8 +291,9 @@ function recordBroadcast(updates: { id?: string; name: string; newVal?: number; 
     }
   }
 
+  const activeLimit = appConfig.hourlyPostLimit ?? BROADCAST_HOURLY_LIMIT;
   console.log(
-    `[SmartBroadcast] ✅ Recorded broadcast for: [${updates.map(u => u.id || u.name).join(', ')}] | Posts this hour: ${recentBroadcastTimestamps.length}/${BROADCAST_HOURLY_LIMIT}`
+    `[SmartBroadcast] ✅ Recorded broadcast for: [${updates.map(u => u.id || u.name).join(', ')}] | Posts this hour: ${recentBroadcastTimestamps.length}/${activeLimit}`
   );
 }
 
@@ -352,15 +353,24 @@ export async function broadcastToSocialMedia(
 
       // One fresh website URL per publication; immediate retries reuse it.
       const shareUrl = getTelegramShareUrl();
-      const tgText = isOfficial ? message.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : message;
       const safeShareUrl = shareUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-      const tgMessage = tgText.replace(/https:\/\/tinyurl\.com\/2j7667u2|https:\/\/dollar-price-qp14\.onrender\.com(?:\/[^\s<>"')\]]*)?/g,
-        () => isOfficial ? `<a href="${safeShareUrl}">tinyurl.com/2j7667u2</a>` : shareUrl);
+      const hasHtmlTags = /<\/?(?:b|i|u|s|code|pre|a|blockquote)\b/i.test(message);
+      const tgText = hasHtmlTags
+        ? message
+        : message
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/\*([^*\n]+)\*/g, '<b>$1</b>');
+      const tgMessage = tgText.replace(
+        /https:\/\/tinyurl\.com\/2j7667u2|https:\/\/dollar-price-qp14\.onrender\.com(?:\/[^\s<>"')\]]*)?/g,
+        () => `<a href="${safeShareUrl}">tinyurl.com/2j7667u2</a>`
+      );
 
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
           if (publishingStopped || !ownsAccountLease()) throw new Error('توقفت ملكية النشر أثناء الإرسال.');
-          success = await manager.sendMessage(tgChannel, tgMessage, { linkPreview: true, ...(isOfficial ? { parseMode: 'html' as const } : {}) });
+          success = await manager.sendMessage(tgChannel, tgMessage, { linkPreview: true, parseMode: 'html' as const });
           if (success) {
             break;
           } else {
@@ -518,11 +528,22 @@ export async function broadcastToSocialMedia(
   return { sentTargets };
 }
 
-async function addFacebookLinksComment(postId: string) {
+let fbCommentVariant = 0;
+
+async function addFacebookLinksComment(postId: string, contextLabel?: string) {
   try {
+    const timeTag = getLibyaTimeInfo().timeFormatted;
+    const labelPart = contextLabel ? ` (${contextLabel} - ${timeTag})` : ` (${timeTag})`;
+    const variants = [
+      `📢 لمتابعة التحديثات لحظة بلحظة على تيليجرام${labelPart}:\n👉 https://tinyurl.com/m3m4jrd2\n\n🌐 الرسوم البيانية والتفاصيل الكاملة:\n👉 https://tinyurl.com/2j7667u2`,
+      `⚡ الأسعار المحدّثة أولاً بأول عبر قناة تيليجرام${labelPart}:\n👉 https://tinyurl.com/m3m4jrd2\n\n📊 متابعة المؤشر المباشر والمقارنات:\n👉 https://tinyurl.com/2j7667u2`,
+      `🔔 انضم لقناة مؤشر الدينار على تيليجرام للتنبيهات الفورية${labelPart}:\n👉 https://tinyurl.com/m3m4jrd2\n\n💻 تصفح الموقع الرسمي للرسوم البيانية:\n👉 https://tinyurl.com/2j7667u2`,
+      `📲 تابع حركة السوق والتغيرات اللحظية من هنا${labelPart}:\n• تيليجرام: https://tinyurl.com/m3m4jrd2\n• الموقع: https://tinyurl.com/2j7667u2`
+    ];
+    const commentText = variants[fbCommentVariant++ % variants.length];
     const response = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(postId)}/comments`, {
       signal: AbortSignal.timeout(15000), method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: '📢 لمتابعة التحديثات لحظة بلحظة على تيليجرام:\n👉 https://tinyurl.com/m3m4jrd2\n\n🌐 الرسوم البيانية والتفاصيل الكاملة:\n👉 https://tinyurl.com/2j7667u2', access_token: appConfig.facebookAccessToken })
+      body: JSON.stringify({ message: commentText, access_token: appConfig.facebookAccessToken })
     });
     const result = await response.json() as FacebookApiResponse;
     if (response.ok === false || result.error || !result.id) throw new Error(result.error?.message || `HTTP ${response.status}`);
@@ -1116,14 +1137,20 @@ export async function processFacebookSchedule(): Promise<boolean> {
     facebookSchedule.slots[slot] = 'posted'; facebookSchedule.revision = card.revision;
     facebookBroadcastStatus.status = 'ok'; facebookBroadcastStatus.lastError = ''; facebookBroadcastStatus.lastSuccessTime = new Date().toISOString();
     persistBroadcastQueue(); await flushBroadcastQueueState();
-    await addFacebookLinksComment(result.post_id || result.id);
+    await addFacebookLinksComment(result.post_id || result.id, `نشرة ${slot}`);
     addBroadcastLog({ platform: 'facebook', currency_ids: ['MARKET_SNAPSHOT'], status: 'success', attempts: 1 });
     addLog('info', 'نشرات فيسبوك', `نُشرت نشرة ${slot}؛ الروابط في أول تعليق.`, { stage: 'facebook-schedule', date: local.dateStr, slot });
     persistBroadcastQueue(); await flushBroadcastQueueState();
     return true;
   } catch (error) {
     facebookSchedule.lastError = sanitizeErrorMessage(error) || 'تعذر تجهيز نشرة فيسبوك.';
-    if (sending && slot) facebookSchedule.slots[slot] = 'uncertain';
+    if (sending && slot) {
+      facebookSchedule.slots[slot] = 'uncertain';
+      const mgr = getOrInitTelegramManager();
+      if (mgr) {
+        mgr.sendMessage('me', `⚠️ تنبيه نشرة فيسبوك (${slot}): تعذر تأكيد النشر بعد بدء الإرسال (${facebookSchedule.lastError}). يرجى مراجعة الصفحة يدوياً.`, { linkPreview: false }).catch(() => {});
+      }
+    }
     facebookScheduleRetryAt = Date.now() + 5 * 60000;
     addLog('error', 'نشرات فيسبوك', sending ? 'تعذر تأكيد النشر؛ راجع الصفحة قبل أي إعادة إرسال يدوية.' : 'تعذر تجهيز النشرة؛ ستُعاد المحاولة ضمن نافذة الموعد فقط.', {
       stage: 'facebook-schedule', date: local.dateStr, slot, error: facebookSchedule.lastError, requiresManualReview: sending
@@ -1655,16 +1682,25 @@ export function getBroadcastDisplayRank(u: { id?: string; name?: string }): numb
   return 9999;
 }
 
+let smartPostVariantCounter = 0;
+
+function escapeTelegramHtml(text: string): string {
+  return (text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 export function formatSmartBroadcastMessage(
   updates: { id?: string; name: string; oldVal: number; newVal: number; flag: string }[],
   customHeaderTitle?: string
 ): string {
   const now = new Date();
   const libyaInfo = getLibyaTimeInfo(now);
+  const variant = smartPostVariantCounter++ % 4;
   
   const daysInArabic = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const dayName = daysInArabic[libyaInfo.dayIndex];
-  
   const dateStr = `${libyaInfo.dateObj.getDate()}/${libyaInfo.dateObj.getMonth() + 1}/${libyaInfo.dateObj.getFullYear()}`;
   
   let hours = libyaInfo.hour;
@@ -1672,6 +1708,11 @@ export function formatSmartBroadcastMessage(
   hours = hours % 12 || 12;
   const mins = String(libyaInfo.minute).padStart(2, '0');
   const timeStr = `${hours}:${mins} ${period}`;
+
+  const sessionLabel =
+    libyaInfo.hour >= 6 && libyaInfo.hour < 12 ? 'الفترة الصباحية' :
+    libyaInfo.hour >= 12 && libyaInfo.hour < 17 ? 'منتصف اليوم' :
+    libyaInfo.hour >= 17 && libyaInfo.hour < 22 ? 'الفترة المسائية' : 'متابعة السوق';
 
   const flagMap: Record<string, string> = {
     'us': '🇺🇸', 'eu': '🇪🇺', 'gb': '🇬🇧', 'uk': '🇬🇧', 'eg': '🇪🇬', 'tn': '🇹🇳', 
@@ -1712,30 +1753,74 @@ export function formatSmartBroadcastMessage(
       displayName = 'دولار أمريكي (صكوك مصرفية)';
     }
 
+    const safeName = escapeTelegramHtml(displayName);
     const isMetal = u.id?.startsWith('GOLD') || u.id?.startsWith('SILVER');
     const decimals = isMetal ? 2 : 3;
+    const priceTxt = u.newVal.toFixed(decimals);
+    const oldTxt = u.oldVal.toFixed(decimals);
+    const diffTxt = diff.toFixed(decimals);
 
-    let changeText = `🟢 استقرار عند ${u.newVal.toFixed(decimals)} د.ل`;
-    if (isUp) {
-      changeText = `🔺 ارتفاع بمقدار ${diff.toFixed(decimals)} (كان ${u.oldVal.toFixed(decimals)})`;
-    } else if (isDown) {
-      changeText = `🔻 انخفاض بمقدار ${diff.toFixed(decimals)} (كان ${u.oldVal.toFixed(decimals)})`;
+    if (variant === 0) {
+      const changeText = isUp
+        ? `🔺 صعود +${diffTxt} (السابق ${oldTxt})`
+        : isDown
+          ? `🔻 هبوط -${diffTxt} (السابق ${oldTxt})`
+          : `🟢 استقرار عند ${priceTxt} د.ل`;
+      return `${fe} <b>${safeName}</b>\n💵 السعر: <b>${priceTxt} د.ل</b>\n📊 الحركة: ${changeText}`;
     }
 
-    return `${fe} *${displayName}*\n💵 السعر: *${u.newVal.toFixed(decimals)} د.ل*\n📊 التغير: ${changeText}`;
+    if (variant === 1) {
+      const arrow = isUp ? `⬆️ (+${diffTxt})` : isDown ? `⬇️ (-${diffTxt})` : `➖ (ثابت)`;
+      const prevNote = isUp || isDown ? ` · كان ${oldTxt}` : '';
+      return `${fe} <b>${safeName}:</b> <b>${priceTxt} د.ل</b> ${arrow}${prevNote}`;
+    }
+
+    if (variant === 2) {
+      const statusBadge = isUp
+        ? `📈 ارتفع بمقدار ${diffTxt} د.ل`
+        : isDown
+          ? `📉 تراجع بمقدار ${diffTxt} د.ل`
+          : `⚖️ مستقر دون تغيير`;
+      return `▪️ ${fe} <b>${safeName}</b> — <b>${priceTxt} د.ل</b>\n    ${statusBadge}${isUp || isDown ? ` (من ${oldTxt})` : ''}`;
+    }
+
+    const deltaTag = isUp ? `🔺 +${diffTxt}` : isDown ? `🔻 -${diffTxt}` : `▪️ مستقر`;
+    return `${fe} <b>${safeName}</b>\n   السعر الحالي: <b>${priceTxt} د.ل</b> | ${deltaTag}`;
   };
 
-  const titleLine = customHeaderTitle || `📊 *مؤشر الدينار | تحديث السوق الموازي*`;
+  const cleanCustomHeader = customHeaderTitle
+    ? escapeTelegramHtml(customHeaderTitle.replace(/\*/g, '').trim())
+    : '';
+
+  const headers = [
+    `📊 <b>مؤشر الدينار | تحديث السوق الموازي</b>`,
+    `⚡ <b>الموجز الفوري للأسعار | ${sessionLabel}</b>`,
+    `📌 <b>رصد حركة السوق الليبي | ${sessionLabel}</b>`,
+    `💹 <b>النشرة الحية للعملات والمعادن</b>`
+  ];
+  const titleLine = cleanCustomHeader ? `📊 <b>${cleanCustomHeader}</b>` : headers[variant];
+
+  const separators = [
+    '━━━━━━━━━━━━━━━━━━━',
+    '───────────────────',
+    '═══════════════════',
+    '• • • • • • • • • • • • • • • •'
+  ];
+
+  const footers = [
+    `🔗 <b>المتابعة الحية والرسوم البيانية:</b>\n🌐 https://tinyurl.com/2j7667u2\n📱 <b>المصدر:</b> شبكة مؤشر الدينار`,
+    `📈 <b>لمقارنة الأسعار والرسوم البيانية مباشرة:</b>\n🌐 https://tinyurl.com/2j7667u2\n📌 <b>مؤشر الدينار الليبي</b>`,
+    `🕒 <b>تحديثات مستمرة على مدار الساعة:</b>\n🌐 https://tinyurl.com/2j7667u2\n💡 الأسعار استرشادية حسب تداولات السوق`,
+    `🌐 <b>شاهد المؤشر المباشر والتاريخي:</b> https://tinyurl.com/2j7667u2\n📣 <b>شبكة مؤشر الدينار</b>`
+  ];
+
+  const joiner = variant === 1 ? '\n' : '\n\n';
   let message = `${titleLine}\n`;
-  message += `━━━━━━━━━━━━━━━━━━━\n`;
-  message += `📅 ${dayName}، ${dateStr} | ⏰ ${timeStr}\n\n`;
-
-  message += sorted.map(formatItemBlock).join('\n\n') + `\n\n`;
-
-  message += `━━━━━━━━━━━━━━━━━━━\n`;
-  message += `🔗 *المتابعة الحية والرسوم البيانية:*\n`;
-  message += `🌐 https://tinyurl.com/2j7667u2\n`;
-  message += `📱 *المصدر:* شبكة مؤشر الدينار`;
+  message += `${separators[variant]}\n`;
+  message += `📅 ${dayName}، ${dateStr} · ⏰ ${timeStr} (طرابلس)\n\n`;
+  message += sorted.map(formatItemBlock).join(joiner) + `\n\n`;
+  message += `${separators[variant]}\n`;
+  message += footers[variant];
 
   return message;
 }

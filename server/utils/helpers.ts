@@ -231,9 +231,25 @@ export function getFacebookPostTimes(value: unknown): string[] {
     ? times : ['14:00', '18:00', '22:00'];
 }
 
+let fbFollowupVariant = 0;
+
+const FB_FOLLOWUP_VARIATIONS = [
+  'تابع كل التحديثات لحظة بلحظة؛ روابط الموقع وتيليجرام في أول تعليق.',
+  'للاطلاع على الرسوم البيانية والتفاصيل الفورية، ستجد الروابط في التعليق الأول.',
+  'الأسعار تتحدث باستمرار على منصتنا؛ روابط المتابعة المباشرة في أول تعليق.',
+  'لمقارنة الأسعار التاريخية وتنبيهات السوق، تصفح الروابط في التعليق الأول.'
+];
+
 export function facebookPostText(message: string, includeFollowup = true): string {
-  const lines = message.replace(/<a\b[^>]*>(.*?)<\/a>/gi, '$1').replace(/[*_`]/g, '').split('\n')
+  const lines = message
+    .replace(/<a\b[^>]*>(.*?)<\/a>/gi, '$1')
+    .replace(/<\/?(?:b|strong|i|em|u|s|code|pre|blockquote)>/gi, '')
+    .replace(/[*_`]/g, '')
+    .split('\n')
     .map(line => line.replace(/(?:https?:\/\/|www\.)[^\s<>]+|\b(?:tinyurl\.com|t\.me|facebook\.com|dollar-price-qp14\.onrender\.com)\/[^\s<>]*/gi, '').trim())
-    .filter(line => !/^[\s🌐📱📢👉🔗:|─━-]*$/u.test(line) && !/^(?:الموقع|رابط الموقع|تابعنا|للمتابعة|التفاصيل|لمتابعة التحديثات|تيليجرام|فيسبوك)[\s:]*$/.test(line));
-  return lines.join('\n').trim() + (includeFollowup ? '\n\nتابع كل التحديثات لحظة بلحظة؛ روابط الموقع وتيليجرام في أول تعليق.' : '');
+    .filter(line => !/^[\s🌐📱📢👉🔗:|─━-]*$/u.test(line) && !/^(?:الموقع|رابط الموقع|تابعنا|للمتابعة|التفاصيل|لمتابعة التحديثات|تيليجرام|فيسبوك|المتابعة الحية والرسوم البيانية)[\s:]*$/.test(line));
+  const followup = includeFollowup
+    ? `\n\n${FB_FOLLOWUP_VARIATIONS[fbFollowupVariant++ % FB_FOLLOWUP_VARIATIONS.length]}`
+    : '';
+  return lines.join('\n').trim() + followup;
 }
