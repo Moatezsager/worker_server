@@ -1,0 +1,58 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { Resvg } = require('@resvg/resvg-js');
+const { fixture } = require('./fixtures.cjs');
+
+async function main() {
+  const f = fixture();
+  const at = new f.Clock().toISOString();
+  Object.assign(f.rates.parallel, {
+    USD_CHECKS: 10.1, GBP: 12.5, TND: 3.3, EGP: 0.2045, TRY: 0.22,
+    AED: 2.6, GOLD_SCRAP_18: 820, GOLD_SCRAP_21: 940, GOLD_CAST_18: 825, SILVER_CAST_1000: 12.5,
+  });
+  for (const id of Object.keys(f.rates.parallel)) f.rates.lastChanged.parallel[id] = at;
+  let svg = '', networkReads = 0;
+  const font = process.env.FACEBOOK_TEST_FONT || 'C:/Windows/Fonts/tahoma.ttf';
+  const service = f.load('server/services/facebook-card.service.ts', {
+    '../state': { rates: f.rates }, '../utils/helpers': f.helper,
+    fs: { existsSync: () => true },
+    os,
+    '@resvg/resvg-js': { Resvg: class {
+      constructor(input, options) { svg = input; assert.equal(options.font.defaultFontFamily, 'Tajawal'); }
+      render() {
+        const bold = font.replace('Regular.ttf', 'Bold.ttf');
+        return new Resvg(svg, { font: { fontFiles: [...new Set([font, bold])], loadSystemFonts: false, defaultFontFamily: 'Tajawal' } }).render();
+      }
+    } },
+  }, { fetch: async () => { networkReads++; throw Error('Unexpected network access'); } });
+  const first = await service.requestFacebookMarketCard();
+  assert.equal(first.empty, false);
+  assert(first.image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])));
+  assert.equal(first.image.readUInt32BE(16), 1600);
+  const height = first.image.readUInt32BE(20);
+  assert(height >= 1200 && height <= 5000);
+  assert(first.image.length < 5 * 1024 * 1024);
+  assert(svg.includes('0.2045'), 'EGP keeps four-decimal precision');
+  assert(!svg.includes('<clipPath') && !svg.includes('<circle'), 'Publication contains no currency flags');
+  for (const label of ['دينار تونسي', 'درهم إماراتي', 'مسبوك فضة', 'ذهب مسبوك 18']) {
+    assert(svg.includes(label), `${label} must not be silently clipped from the image`);
+  }
+  for (const match of svg.matchAll(/<text[^>]+y="([\d.]+)"/g)) {
+    assert(Number(match[1]) < height - 16, 'All text baselines stay within the image');
+  }
+  assert(!first.caption.includes('يتداول الآن'), 'A stored observation must not be called a live trade');
+  assert(first.caption.includes('ديسمبر') || first.caption.includes('أكتوبر'), 'Caption includes observation dates');
+  const second = await service.requestFacebookMarketCard();
+  assert.equal(second.caption, first.caption, 'Repeated preparation keeps the same caption');
+  assert.equal(second.revision, first.revision, 'Layout does not bypass price deduplication');
+  assert.equal(networkReads, 0, 'Card uses existing state without new price or font requests');
+  const output = path.join(os.tmpdir(), 'Dollar-worker-facebook-preview.png');
+  fs.writeFileSync(output, first.image);
+  console.log('PASS Worker Facebook PNG layout, all currencies, precision, dates, deterministic caption and zero network reads');
+  console.log(`Isolated sample: ${output}`);
+}
+
+module.exports = { main };
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -674,12 +674,11 @@ class WhatsAppManager {
 
       // History events above discover sources only; prices still use the existing message pipeline.
       socket.ev.on('messages.upsert', async (m) => {
-        if (epoch !== this.connectionEpoch || !this.autoProcessEnabled) return;
-        const isLiveNotify = m.type === 'notify';
+        if (epoch !== this.connectionEpoch || !isWhatsAppFetchEnabled) return;
         for (const msg of m.messages) {
           if (epoch !== this.connectionEpoch || this.sock !== socket || this.closing || authBackupPaused) break;
           try {
-            await this.handleIncomingMessage(msg, isLiveNotify);
+            await this.handleIncomingMessage(msg);
           } catch (msgErr) {
             console.error('[WhatsApp] Error handling incoming message:', msgErr);
           }
@@ -726,7 +725,7 @@ class WhatsAppManager {
     );
   }
 
-  private extractTimestampMs(rawTimestamp: unknown, isLiveNotify: boolean): number | null {
+  private extractTimestampMs(rawTimestamp: unknown): number | null {
     let seconds: number | undefined;
     if (typeof rawTimestamp === 'number' || typeof rawTimestamp === 'bigint') {
       seconds = Number(rawTimestamp);
@@ -742,18 +741,18 @@ class WhatsAppManager {
     }
 
     if (seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) {
-      return isLiveNotify ? Date.now() : null;
+      return null;
     }
 
     // Handle both seconds and milliseconds defensively
     const msgTime = seconds > 1e12 ? seconds : seconds * 1000;
-    if (!Number.isFinite(msgTime) || msgTime <= 0 || msgTime > Date.now() + 300000) {
-      return isLiveNotify ? Date.now() : null;
+    if (!Number.isSafeInteger(msgTime) || msgTime <= 0 || msgTime > Date.now() + 300000) {
+      return null;
     }
     return msgTime;
   }
 
-  private async handleIncomingMessage(msg: WAMessage, isLiveNotify = true): Promise<void> {
+  private async handleIncomingMessage(msg: WAMessage): Promise<void> {
     if (!msg.message) return;
     if (msg.key.fromMe) return;
 
@@ -764,7 +763,7 @@ class WhatsAppManager {
     const text = this.extractMessageText(msg.message);
     if (!text || text.trim().length < 4) return;
 
-    const msgTime = this.extractTimestampMs(msg.messageTimestamp, isLiveNotify);
+    const msgTime = this.extractTimestampMs(msg.messageTimestamp);
     if (!msgTime) {
       console.warn(`[WhatsApp] Skipped message from ${remoteJid}: invalid timestamp`, msg.messageTimestamp);
       return;

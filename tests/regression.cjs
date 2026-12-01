@@ -615,7 +615,7 @@ test('Automatic WhatsApp messages use saved extraction rules, normalize captions
 });
 test('WhatsApp SDK events discover auto sources at connection/restart without processing history or retired socket messages', async () => {
   const { normalizeMessageContent } = await import('@whiskeysockets/baileys');
-  const f = fixture(), processed = []; let handlers, groupReads = 0, duringProcess;
+  const f = fixture(), processed = []; let handlers, groupReads = 0, duringProcess, enabled = true;
   const load = () => f.load('server/services/whatsapp.service.ts', {
     './accountLease.service': { ensureAccountLease: async () => true, ownsAccountLease: () => true },
     '@whiskeysockets/baileys': { normalizeMessageContent, DisconnectReason: {},
@@ -629,7 +629,7 @@ test('WhatsApp SDK events discover auto sources at connection/restart without pr
     }, qrcode: {}, pino: () => ({}),
     fs: { existsSync: () => true, readFileSync: () => '{"registered":true}', readdirSync: () => [] },
     '../db': { db: noopDb, supabase: null }, '../config': { appConfig: f.config },
-    './scraper.service': { isWhatsAppFetchEnabled: true, processWhatsAppMessage: async (...args) => { processed.push(args); duringProcess?.(); return { processed: true, extractedCount: 1 }; } },
+    './scraper.service': { get isWhatsAppFetchEnabled() { return enabled; }, processWhatsAppMessage: async (...args) => { processed.push(args); duringProcess?.(); return { processed: true, extractedCount: 1 }; } },
     './db.service': { logErrorArabic: async () => {} }
   });
   let wa = load(); await wa.whatsappManager.initClient();
@@ -649,6 +649,15 @@ test('WhatsApp SDK events discover auto sources at connection/restart without pr
   ] });
   assert.equal(processed.length, 2); assert.equal(processed[0][0], 'Renamed Channel');
   assert.equal(processed[1][0], 'Other Group'); assert.equal(groupReads, 1);
+  enabled = false;
+  await handlers['messages.upsert']({ type: 'notify', messages: [message('other@g.us')] });
+  assert.equal(processed.length, 2, 'Global extraction stop must apply to SDK events');
+  enabled = true;
+  await handlers['messages.upsert']({ type: 'notify', messages: [
+    { ...message('other@g.us'), messageTimestamp: undefined },
+    { ...message('other@g.us'), messageTimestamp: (f.now() + 600000) / 1000 }
+  ] });
+  assert.equal(processed.length, 2, 'Live notify does not make undated or future quotes current');
   const retired = handlers; wa.whatsappManager.closeOnly();
   await retired['messages.upsert']({ messages: [message('prices@newsletter')] });
   retired['chats.upsert']([{ id: 'late@g.us', name: 'Late Event' }]);
@@ -941,7 +950,7 @@ test('WhatsApp backs up changed session keys privately; never overwrites newer l
   const disk = { existsSync: name => path.basename(name) === 'whatsapp_auth' || Object.hasOwn(files, path.basename(name)),
     readdirSync: () => Object.keys(files), statSync: () => ({ isFile: () => true }),
     readFileSync: name => files[path.basename(name)], writeFileSync: (name, value) => { files[path.basename(name)] = value; },
-    mkdirSync() {}, unlinkSync: name => { delete files[path.basename(name)]; } };
+    mkdirSync() {}, rmSync: () => { for (const name of Object.keys(files)) delete files[name]; }, unlinkSync: name => { delete files[path.basename(name)]; } };
   const wa = f.load('server/services/whatsapp.service.ts', {
     './accountLease.service': { ensureAccountLease: async () => true, ownsAccountLease: () => true },
     '@whiskeysockets/baileys': {}, qrcode: {}, pino: () => ({}), fs: disk,
@@ -979,7 +988,7 @@ test('WhatsApp logout reports cloud cleanup failure, clears local keys and prese
   const files = { 'creds.json': '{}', 'session-fixture.json': '{}' };
   sqlite.exec('CREATE TABLE whatsapp_auth(filename TEXT PRIMARY KEY, content TEXT); CREATE TABLE server_config(key TEXT PRIMARY KEY, value TEXT);');
   const disk = { existsSync: name => path.basename(name) === 'whatsapp_auth' || Object.hasOwn(files, path.basename(name)),
-    readdirSync: () => Object.keys(files), unlinkSync: name => { delete files[path.basename(name)]; } };
+    readdirSync: () => Object.keys(files), mkdirSync() {}, rmSync: () => { for (const name of Object.keys(files)) delete files[name]; }, unlinkSync: name => { delete files[path.basename(name)]; } };
   const mocks = {
     './accountLease.service': { ensureAccountLease: async () => true, ownsAccountLease: () => true },
     '@whiskeysockets/baileys': {}, qrcode: {}, pino: () => ({}), fs: disk,
@@ -1502,24 +1511,8 @@ test('Facebook empty or failed card never falls back to stale text or sends Tele
   }
 });
 
-test('Facebook card client validates private contract, date, freshness, PNG and dimensions', async () => {
-  const f = fixture(), calls = [];
-  const image = Buffer.alloc(100); Buffer.from([137,80,78,71,13,10,26,10]).copy(image); image.writeUInt32BE(1600,16); image.writeUInt32BE(2000,20);
-  const valid = { success: true, date: f.helper.getLibyaTimeInfo(new f.Clock()).dateStr, generatedAt: new f.Clock().toISOString(), empty: false, revision: 'a'.repeat(64), caption: 'نشرة اختبار', imageBase64: 'data:image/png;base64,' + image.toString('base64') };
-  let data = valid, ok = true;
-  const client = f.load('server/services/facebook-card.service.ts', { '../utils/helpers': f.helper }, {
-    process: { env: { WEB_SERVER_URL: 'https://web.invalid/', WORKER_INTERNAL_SECRET: 'fixture-secret' } },
-    fetch: async (url, options) => { calls.push({ url, options }); return { ok, status: ok ? 200 : 503, json: async () => data }; }
-  });
-  const result = await client.requestFacebookMarketCard(); assert.equal(result.image.length,100);
-  assert.equal(calls[0].url,'https://web.invalid/api/internal/facebook-market-card');
-  assert.equal(calls[0].options.headers['User-Agent'], 'Dollar-Price-Worker/1.0'); assert(calls[0].options.signal);
-  assert.equal(calls[0].options.headers['X-Worker-Secret'], 'fixture-secret');
-  for (const invalid of [{date:'2000-01-01'}, {generatedAt:'invalid'}, {generatedAt:new f.Clock(f.now()-121000).toISOString()}, {revision:'wrong'}, {caption:''}, {imageBase64:'data:image/png;base64,YQ=='}]) {
-    data = { ...valid, ...invalid }; await assert.rejects(client.requestFacebookMarketCard());
-  }
-  data = { ...valid, empty:true, imageBase64:null }; assert.equal((await client.requestFacebookMarketCard()).empty,true);
-  ok=false; await assert.rejects(client.requestFacebookMarketCard());
+test('Facebook card renders locally with valid PNG, dates, precision and bounded dimensions', async () => {
+  await require('./facebook-card-layout.cjs').main();
 });
 
 test('Automatic price changes still reach Telegram but never immediately publish on Facebook', async () => {

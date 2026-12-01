@@ -1,5 +1,12 @@
 # Dollar Price - Worker repository instructions
 
+## Current Facebook rendering and WhatsApp ingestion (2026-12-01, local until deployment)
+
+- `server/services/facebook-card.service.ts` now renders the Facebook PNG directly in Worker with the existing Resvg renderer and in-memory rates; it no longer calls Web's market-card endpoint. Preserve the public sender, slot deduplication and independent Telegram pipeline.
+- Images prioritize USD cash/checks/EUR, render every configured secondary item without an eight-item truncation, keep EGP at four decimals, and show each quote's last-change date separately from image preparation time. Captions stay deterministic within the same edition and must not describe a stored price as an executable live quote.
+- WhatsApp `messages.upsert` must check the real `isWhatsAppFetchEnabled` flag, not a nonexistent manager property. Reject missing/invalid/future message timestamps even for `notify`; never invent an observation time from receipt time. Preserve automatic group/channel eligibility and private-chat opt-in.
+- `tests/facebook-card-layout.cjs` renders an isolated sample PNG without database or HTTP access. Regression fixtures cover SDK message events, the global stop, invalid timestamps, retired sockets and session cleanup; these do not establish deployed group delivery or Facebook reach.
+
 ## Facebook daily chart images (2026-11-04, local until deployment)
 
 - Scheduled Facebook market slots now request authenticated Web `/api/internal/facebook-market-card` after Web readiness, then upload its PNG via `/photos`; retain the first-comment links. Deploy Web's endpoint before Worker. Telegram and official morning bulletins are unchanged.
