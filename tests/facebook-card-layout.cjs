@@ -43,7 +43,14 @@ async function main() {
     assert(Number(match[1]) < height - 16, 'All text baselines stay within the image');
   }
   assert(!first.caption.includes('يتداول الآن'), 'A stored observation must not be called a live trade');
-  assert(first.caption.includes('ديسمبر') || first.caption.includes('أكتوبر'), 'Caption includes observation dates');
+  assert(first.caption.startsWith('أسعار العملات في السوق الموازي\n'));
+  for (const item of ['USD', 'USD_CHECKS', 'EUR', 'GBP']) {
+    assert(first.caption.includes(f.rates.parallel[item].toFixed(2)), `${item} price stays in caption`);
+  }
+  assert(first.caption.includes('ذهب كسر 18: 820.00 د.ل للجرام'));
+  assert(!/ديسمبر|أكتوبر|طرابلس|آخر تغير|وقت غير متاح|📅|⏰/.test(first.caption), 'Caption omits timestamp lists and boilerplate');
+  assert(first.caption.length < 400, 'Caption stays concise');
+  assert(svg.includes('آخر تغير'), 'Quote timing remains in the image');
   const second = await service.requestFacebookMarketCard();
   assert.equal(second.caption, first.caption, 'Repeated preparation keeps the same caption');
   assert.equal(second.revision, first.revision, 'Layout does not bypass price deduplication');

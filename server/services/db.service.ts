@@ -143,7 +143,15 @@ export async function logPriceChange(change: PriceChangeLog) {
 }
 
 
-export async function initializeRatesFromDB(force = false) {
+let ratesInitialization: Promise<void> | null = null;
+
+export function initializeRatesFromDB(force = false): Promise<void> {
+  if (ratesInitialization) return ratesInitialization;
+  ratesInitialization = readRatesFromDB(force).finally(() => { ratesInitialization = null; });
+  return ratesInitialization;
+}
+
+async function readRatesFromDB(force: boolean) {
   if (!force && lastRatesFetchTime > 0 && (Date.now() - lastRatesFetchTime < RATES_CACHE_TTL)) {
     return; 
   }
@@ -154,13 +162,13 @@ export async function initializeRatesFromDB(force = false) {
     console.log(`[DB] Initializing rates from Supabase (force=${force})...`);
     const { data: parallelData, error: parallelError } = await supabase
       .from('parallel_rates')
-      .select('*')
+      .select('usd,rates,recorded_at,last_changed')
       .order('recorded_at', { ascending: false })
       .limit(1000);
 
     const { data: officialData, error: officialError } = await supabase
       .from('official_rates')
-      .select('*')
+      .select('usd,rates,recorded_at')
       .order('recorded_at', { ascending: false })
       .limit(1000);
 
@@ -171,7 +179,7 @@ export async function initializeRatesFromDB(force = false) {
       console.warn("[DB] New tables missing, falling back to legacy exchange_rates table");
       const { data, error } = await supabase
         .from('exchange_rates')
-        .select('*')
+        .select('rates_parallel,rates_official,last_changed,recorded_at')
         .order('recorded_at', { ascending: false })
         .limit(50);
         

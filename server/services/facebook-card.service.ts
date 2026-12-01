@@ -327,70 +327,24 @@ function buildEditorialMarketCardSvg(
   </svg>`;
 }
 
-function buildVariedFacebookCaption(
+function buildFacebookCaption(
   primary: CardItem[],
   secondary: CardItem[],
-  dateDisplay: string,
-  timeDisplay: string,
-  sessionTitle: string,
   officialUsd: number | null
 ): string {
-  const variant = crypto.createHash('sha256').update(dateDisplay + sessionTitle).digest()[0] % 4;
-  const usd = primary.find(i => i.id === 'USD');
-  const checks = primary.find(i => i.id === 'USD_CHECKS');
-  const eur = primary.find(i => i.id === 'EUR');
-  const gbp = primary.find(i => i.id === 'GBP');
-  const gold18 = secondary.find(i => i.id === 'GOLD_SCRAP_18');
-
-  const headlines = [
-    `📊 ${sessionTitle} | أسعار العملات والذهب في ليبيا`,
-    `⚡ ملخص السوق الموازي (${sessionTitle}) — ${dateDisplay}`,
-    `💹 رصد مؤشر الدينار الليبي | تحديث الساعة ${timeDisplay}`,
-    `📌 نشرة تداولات العملات الأجنبية والمعادن الثمينة`
-  ];
-
-  const lines: string[] = [headlines[variant], `📅 ${dateDisplay} | ⏰ ${timeDisplay} (طرابلس)`, ''];
-
-  if (variant === 0) {
-    if (usd) lines.push(`🇺🇸 الدولار (كاش): ${usd.price.toFixed(usd.decimals)} د.ل`);
-    if (checks) lines.push(`🏦 الدولار (صكوك): ${checks.price.toFixed(checks.decimals)} د.ل`);
-    if (eur) lines.push(`🇪🇺 اليورو الأوروبي: ${eur.price.toFixed(eur.decimals)} د.ل`);
-    if (gbp) lines.push(`🇬🇧 الجنيه الإسترليني: ${gbp.price.toFixed(gbp.decimals)} د.ل`);
-    if (gold18) lines.push(`🥇 كسر الذهب عيار 18: ${gold18.price.toFixed(gold18.decimals)} د.ل`);
-  } else if (variant === 1) {
-    lines.push('أبرز الأسعار المرصودة في البطاقة:');
-    for (const item of primary) {
-      lines.push(`• ${item.label}: ${item.price.toFixed(item.decimals)} د.ل`);
-    }
-    if (gold18) lines.push(`• ${gold18.label}: ${gold18.price.toFixed(gold18.decimals)} د.ل`);
-  } else if (variant === 2) {
-    if (usd) lines.push(`آخر سعر محفوظ للدولار: ${usd.price.toFixed(usd.decimals)} د.ل${checks ? `، وللصكوك ${checks.price.toFixed(checks.decimals)} د.ل` : ''}.`);
-    if (eur || gbp) {
-      const parts = [
-        eur ? `اليورو ${eur.price.toFixed(eur.decimals)} د.ل` : '',
-        gbp ? `الإسترليني ${gbp.price.toFixed(gbp.decimals)} د.ل` : ''
-      ].filter(Boolean);
-      lines.push(`🌍 العملات الأوروبية: ${parts.join(' | ')}`);
-    }
-    if (gold18) lines.push(`✨ الذهب عيار 18 (كسر): ${gold18.price.toFixed(gold18.decimals)} د.ل`);
-  } else {
-    for (const item of [...primary.slice(0, 3), ...(gold18 ? [gold18] : [])]) {
-      const diff = item.price - item.prevPrice;
-      const move = diff > 0.005 ? '🔺' : diff < -0.005 ? '🔻' : '▪️';
-      lines.push(`${move} ${item.label}: ${item.price.toFixed(item.decimals)} د.ل`);
-    }
+  const lines = ['أسعار العملات في السوق الموازي', ''];
+  for (const item of primary) {
+    lines.push(`${item.label}: ${item.price.toFixed(item.decimals)} د.ل`);
   }
-
+  const gold18 = secondary.find(item => item.id === 'GOLD_SCRAP_18');
+  if (gold18) {
+    lines.push(`${gold18.label}: ${gold18.price.toFixed(gold18.decimals)} د.ل للجرام`);
+  }
   if (officialUsd && officialUsd > 0) {
-    lines.push('', `🏦 السعر الرسمي للدولار (المركزي): ${officialUsd.toFixed(4)} د.ل`);
+    lines.push('', `الدولار الرسمي: ${officialUsd.toFixed(4)} د.ل`);
   }
-
-  lines.push('', 'الأوقات تخص آخر تغير محفوظ وليست إثباتًا لتوفر عرض حالي.');
-  lines.push(...[...primary, ...secondary].map(item => `${item.label}: ${item.changedAt
-    ? new Date(item.changedAt).toLocaleString('ar-LY-u-nu-latn', { timeZone: 'Africa/Tripoli', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
-    : 'وقت غير متاح'}`));
-  lines.push('العملات لكل وحدة والمعادن للجرام. الأسعار للاسترشاد وليست عروض تنفيذ ملزمة.');
-  return lines.join('\n').trim();
+  lines.push('', 'أسعار استرشادية.');
+  return lines.join('\n');
 }
 
 /**
@@ -483,7 +437,7 @@ export async function requestFacebookMarketCard(): Promise<
 
   const pngData = resvg.render();
   const image = Buffer.from(pngData.asPng());
-  const caption = buildVariedFacebookCaption(primaryRaw, secondaryRaw, dateDisplay, timeDisplay, sessionTitle, validOfficialUsd);
+  const caption = buildFacebookCaption(primaryRaw, secondaryRaw, validOfficialUsd);
 
   return {
     empty: false,
