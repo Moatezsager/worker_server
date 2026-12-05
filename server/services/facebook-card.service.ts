@@ -291,7 +291,7 @@ function buildEditorialMarketCardSvg(
   const stamp = (item: CardItem) => item.changedAt
     ? new Date(item.changedAt).toLocaleString('ar-LY-u-nu-latn', { timeZone: 'Africa/Tripoli', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
     : 'وقت الرصد غير متاح';
-  const heroWidth = (width - margin * 2 - gap * (featured.length - 1)) / featured.length;
+  const heroWidth = (width - margin * 2 - gap * (featured.length - 1)) / Math.max(1, featured.length);
   const hero = featured.map((item, index) => {
     const x = width - margin - heroWidth - index * (heroWidth + gap), y = 240;
     return `<line x1="${x}" y1="${y}" x2="${x + heroWidth}" y2="${y}" stroke="${theme.accent}" stroke-width="4"/>
@@ -358,28 +358,19 @@ export async function requestFacebookMarketCard(): Promise<
   const now = new Date();
   const libya = getLibyaTimeInfo(now);
 
+  const todayStartMs = Date.parse(`${libya.dateStr}T00:00:00+02:00`);
+  const isToday = (timestamp: unknown): boolean => {
+    const parsed = typeof timestamp === 'string' ? Date.parse(timestamp) : NaN;
+    return Number.isFinite(parsed) && parsed >= todayStartMs && parsed <= now.getTime();
+  };
+  const isTodayItem = (item: CardItem | null): item is CardItem => item !== null && isToday(item.changedAt);
+
   const primaryRaw = [
     getRateItem('USD', 'دولار كاش', 2),
     getRateItem('USD_CHECKS', 'دولار صكوك', 2),
     getRateItem('EUR', 'يورو', 2),
     getRateItem('GBP', 'جنيه إسترليني', 2)
-  ].filter((x): x is CardItem => x !== null);
-
-  if (primaryRaw.length === 0) {
-    const emptyRev = crypto.createHash('sha256').update(`empty:${libya.dateStr}`).digest('hex');
-    return { empty: true, revision: emptyRev, caption: '', image: Buffer.alloc(0) };
-  }
-
-  const todayStartMs = Date.parse(`${libya.dateStr}T00:00:00+02:00`);
-  const changedToday = Object.values(rates.lastChanged?.parallel || {}).some(ts => {
-    const parsed = Date.parse(ts);
-    return Number.isFinite(parsed) && parsed >= todayStartMs;
-  });
-
-  if (!changedToday && !rates.lastUpdated) {
-    const emptyRev = crypto.createHash('sha256').update(`stale:${libya.dateStr}`).digest('hex');
-    return { empty: true, revision: emptyRev, caption: '', image: Buffer.alloc(0) };
-  }
+  ].filter(isTodayItem);
 
   const secondaryRaw = [
     getRateItem('TND', 'دينار تونسي', 2),
@@ -390,10 +381,15 @@ export async function requestFacebookMarketCard(): Promise<
     getRateItem('GOLD_SCRAP_21', 'ذهب كسر 21', 2),
     getRateItem('GOLD_CAST_18', 'ذهب مسبوك 18', 2),
     getRateItem('SILVER_CAST_1000', 'مسبوك فضة', 2)
-  ].filter((x): x is CardItem => x !== null);
+  ].filter(isTodayItem);
+
+  if (primaryRaw.length === 0 && secondaryRaw.length === 0) {
+    const emptyRev = crypto.createHash('sha256').update(`empty:${libya.dateStr}`).digest('hex');
+    return { empty: true, revision: emptyRev, caption: '', image: Buffer.alloc(0) };
+  }
 
   const officialUsd = Number(rates.official?.USD);
-  const validOfficialUsd = Number.isFinite(officialUsd) && officialUsd > 0 ? officialUsd : null;
+  const validOfficialUsd = Number.isFinite(officialUsd) && officialUsd > 0 && isToday(rates.lastChanged?.official?.USD) ? officialUsd : null;
 
   const rateSignature = [...primaryRaw, ...secondaryRaw]
     .map(i => `${i.id}:${i.price.toFixed(i.decimals)}`)

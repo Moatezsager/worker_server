@@ -1,5 +1,11 @@
 # Dollar Price - Worker repository instructions
 
+## Facebook current-day eligibility (2026-12-05, local until deployment)
+
+- Worker market-card images and captions include only parallel items with a valid per-item `lastChanged.parallel` timestamp from Tripoli midnight through preparation time. Global `lastUpdated` never refreshes carried prices. Missing, invalid, yesterday and future timestamps are excluded. Official USD also requires its own eligible `lastChanged.official.USD`.
+- If no parallel currency or metal qualifies, preparation returns an empty card and the existing scheduler skips publication. A changed-today timestamp does not prove an unchanged source was reread today. Preserve scheduling, deduplication, Telegram and source collection.
+- `tests/facebook-card-layout.cjs` covers individual freshness, Tripoli midnight, stale official prices, metals-only cards and empty results without production access.
+
 ## Current Facebook rendering and WhatsApp ingestion (2026-12-01, local until deployment)
 
 - `server/services/facebook-card.service.ts` now renders the Facebook PNG directly in Worker with the existing Resvg renderer and in-memory rates; it no longer calls Web's market-card endpoint. Preserve the public sender, slot deduplication and independent Telegram pipeline.

@@ -55,8 +55,37 @@ async function main() {
   assert.equal(second.caption, first.caption, 'Repeated preparation keeps the same caption');
   assert.equal(second.revision, first.revision, 'Layout does not bypass price deduplication');
   assert.equal(networkReads, 0, 'Card uses existing state without new price or font requests');
+  const savedImage = first.image;
+  const stamps = f.rates.lastChanged.parallel;
+  stamps.EUR = '2026-10-11T21:59:59Z';
+  stamps.GBP = '2026-10-12T10:00:01Z';
+  delete stamps.TND;
+  stamps.AED = 'invalid';
+  stamps.USD = '2026-10-11T22:00:00Z';
+  f.rates.lastChanged.official.USD = '2026-10-11T21:59:59Z';
+  const filtered = await service.requestFacebookMarketCard();
+  assert.equal(filtered.empty, false);
+  assert(filtered.caption.includes('دولار كاش'), 'Tripoli midnight is included');
+  for (const label of ['يورو', 'جنيه إسترليني', 'دينار تونسي', 'درهم إماراتي', 'الدولار الرسمي']) {
+    assert(!filtered.caption.includes(label) && !svg.includes(label), `${label} must be excluded from image and caption`);
+  }
+  assert.notEqual(filtered.revision, first.revision);
+  f.rates.lastChanged.official.USD = at;
+  const official = await service.requestFacebookMarketCard();
+  assert(official.caption.includes('الدولار الرسمي'), 'Today official price is retained');
+  for (const id of Object.keys(stamps)) stamps[id] = '2026-10-11T21:59:59Z';
+  stamps.GOLD_SCRAP_18 = at;
+  const metalOnly = await service.requestFacebookMarketCard();
+  assert.equal(metalOnly.empty, false);
+  assert(metalOnly.caption.includes('ذهب كسر 18'));
+  assert(!svg.includes('Infinity') && !svg.includes('NaN'));
+  stamps.GOLD_SCRAP_18 = '2026-10-11T21:59:59Z';
+  const empty = await service.requestFacebookMarketCard();
+  assert.equal(empty.empty, true, 'Global lastUpdated cannot refresh stale currencies');
+  assert.equal(empty.caption, '');
+  assert.equal(empty.image.length, 0);
   const output = path.join(os.tmpdir(), 'Dollar-worker-facebook-preview.png');
-  fs.writeFileSync(output, first.image);
+  fs.writeFileSync(output, savedImage);
   console.log('PASS Worker Facebook PNG layout, all currencies, precision, dates, deterministic caption and zero network reads');
   console.log(`Isolated sample: ${output}`);
 }
