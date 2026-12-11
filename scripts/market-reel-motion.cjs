@@ -1,4 +1,6 @@
 module.exports = function createMotion({ xml, clock, tripoliDate, ease, IDS, LABELS, COLORS, timelines }) {
+const day = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit' });
+const fullDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit', year: 'numeric' });
 function frameSvg(data, seconds, art) {
   const ink = '#092f27', paper = '#f5f2e6', lime = '#cce884', gold = '#f4c672', white = '#f5faed';
   const text = (x,y,size,value,fill=ink,weight=400,anchor='end') =>
@@ -51,9 +53,8 @@ function frameSvg(data, seconds, art) {
     }
     for(let i=0;i<3;i++){
       const at=data.minAt+(data.maxAt-data.minAt)*i/2;
-      const date=new Date(at).toLocaleDateString('en-GB',{timeZone:'Africa/Tripoli',day:'2-digit',month:'2-digit'});
       graph+=text(px(at),1350,26,clock(at),fg,400,'middle');
-      if(tripoliDate(data.minAt)!==tripoliDate(data.maxAt)) graph+=text(px(at),1390,22,date,muted,400,'middle');
+      if(tripoliDate(data.minAt)!==tripoliDate(data.maxAt)) graph+=text(px(at),1390,22,day.format(at),muted,400,'middle');
     }
     const legend=IDS.map((id,i)=>{
       const x=926-i*273;
@@ -99,9 +100,7 @@ function frameSvg(data, seconds, art) {
   const wipe = cut ? ease((seconds-cut+.20)/.20) : 0;
   const exit = cut ? ease((seconds-cut)/.20) : 0;
   const band=cut ? box(1080*exit,0,1080*(wipe-exit),1920,gold) : '';
-  const dateParts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit', year: 'numeric'
-  }).formatToParts(data.now);
+  const dateParts = fullDate.formatToParts(data.now);
   const date = dateParts.filter(part => part.type !== 'literal').map(part => part.value).join(' / ');
   return '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">'+
     box(0,0,1080,1920,bg)+'<g font-family="thmanyah sans">'+

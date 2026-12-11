@@ -23,7 +23,7 @@ async function main() {
     return { ok: true, json: async () => response[phase] };
   } });
   const send = (canPublish) => service.publishScheduledReel(Buffer.from('video'), '100', 'fixture-token', 'sample', () => canPublish, () => { marked = true; });
-  assert.match(service.reelRenderFailure({ killed: true, stdout: 'Rendering 47%' }), /150.*47%/);
+  assert.match(service.reelRenderFailure({ killed: true, stdout: 'Rendering 47%' }), /240.*47%/);
   assert.match(service.reelRenderFailure({ signal: 'SIGKILL' }), /SIGKILL/);
   assert.match(service.reelRenderFailure({ stderr: 'spawn ffmpeg ENOENT' }), /FFmpeg/);
   assert(!service.reelRenderFailure({ stderr: 'private-path' }).includes('private-path'));

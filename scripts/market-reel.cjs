@@ -16,8 +16,8 @@ const LABELS = { USD: 'دولار كاش', USD_CHECKS: 'دولار صكوك', EU
 const COLORS = { USD: '#60E3B5', USD_CHECKS: '#F1C66E', EUR: '#8ABFFF' };
 const positive = value => typeof value === 'number' && Number.isFinite(value) && value > 0;
 const xml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
-const tripoliDate = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Africa/Tripoli' });
-const clock = ms => new Date(ms).toLocaleTimeString('ar-LY-u-nu-latn', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hour12: false });
+const tripoliDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tripoli' }).format;
+const clock = new Intl.DateTimeFormat('ar-LY-u-nu-latn', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hour12: false }).format;
 const ease = value => 1 - (1 - Math.max(0, Math.min(1, value))) ** 3;
 
 function prepareData(input) {
@@ -70,10 +70,14 @@ function demoInput() {
 function assets() {
   const fontFiles = ['Regular', 'Bold'].map(weight => path.join(ROOT, `assets/private-fonts/thmanyahsans-${weight}.otf`));
   const usePrivate = fontFiles.every(file => fs.existsSync(file));
+  const original = fs.readFileSync(path.join(ROOT, 'assets/brand-logo.png')).toString('base64');
+  // Decode the original once at the largest on-screen size required.
+  const logo = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><image width="512" height="512" href="data:image/png;base64,${original}"/></svg>`)
+    .render().asPng().toString('base64');
   return {
     fontFiles: usePrivate ? fontFiles : [path.join(ROOT, 'assets/reel-fonts/Cairo.ttf')],
     fontFamily: usePrivate ? 'thmanyah sans' : 'Cairo',
-    logo: fs.readFileSync(path.join(ROOT, 'assets/brand-logo.png')).toString('base64')
+    logo
   };
 }
 

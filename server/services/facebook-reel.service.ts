@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 const ids = ['USD', 'USD_CHECKS', 'EUR'];
 const maxRows = 500;
 const maxBytes = 8 * 1024 * 1024;
+const renderTimeoutMs = 240_000;
 const templates = ['pulse', 'briefing', 'board', 'session'] as const;
 
 export function reelRenderFailure(error: unknown): string {
@@ -16,7 +17,7 @@ export function reelRenderFailure(error: unknown): string {
   const stderr = String(failure?.stderr || '');
   const progress = String(failure?.stdout || '').match(/Rendering \d{1,3}%/g)?.at(-1);
   const stage = progress ? ` (آخر تقدّم: ${progress.slice(10)})` : '';
-  if (failure?.killed) return 'انتهت مهلة توليد الريلز بعد 150 ثانية' + stage + '.';
+  if (failure?.killed) return `انتهت مهلة توليد الريلز بعد ${renderTimeoutMs / 1000} ثانية` + stage + '.';
   if (failure?.signal === 'SIGKILL') return 'أوقف الخادم عملية توليد الريلز (SIGKILL)' + stage + '.';
   if (/spawn .*ENOENT/i.test(stderr)) return 'تعذر العثور على FFmpeg في الخادم. تحقق من FFMPEG_PATH.';
   if (/Unknown encoder.*libx264/i.test(stderr)) return 'نسخة FFmpeg على الخادم لا تدعم ترميز H.264.';
@@ -86,7 +87,7 @@ export async function prepareScheduledReel(date: string, admit: (revision: strin
     await writeFile(input, JSON.stringify({ generatedAt, rates, history, template }));
     try {
       await promisify(execFile)(process.execPath, [path.resolve('scripts/market-reel.cjs'), '--input', input, '--output', output], {
-        timeout: 150000, windowsHide: true, maxBuffer: 96 * 1024
+        timeout: renderTimeoutMs, windowsHide: true, maxBuffer: 96 * 1024
       });
     } catch (error) {
       throw new Error(reelRenderFailure(error));

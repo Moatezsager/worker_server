@@ -22,6 +22,7 @@ import {
   getBroadcastQueueStatus,
   getFacebookReelStatus,
   startFacebookReel,
+  startFacebookReelPreview,
   flushBroadcastQueueImmediately, 
   clearBroadcastQueue,
   resetBroadcastCooldown,
@@ -589,6 +590,13 @@ dashboardRouter.get('/api/dashboard/broadcast/reel', (_req, res) => {
 dashboardRouter.post('/api/dashboard/broadcast/reel', (_req, res) => {
   if (!startFacebookReel(true)) {
     return res.status(409).json({ success: false, error: 'تعذر بدء الريلز: تحقق من حالة النشر وإعدادات صفحة فيسبوك.', ...getFacebookReelStatus() });
+  }
+  return res.status(202).json({ success: true, ...getFacebookReelStatus() });
+});
+
+dashboardRouter.post('/api/dashboard/broadcast/reel/preview', (_req, res) => {
+  if (!startFacebookReelPreview()) {
+    return res.status(409).json({ success: false, error: 'تعذر بدء اختبار الريلز. تحقق من الحالة وانتظر خمس دقائق بين الاختبارات.' });
   }
   return res.status(202).json({ success: true, ...getFacebookReelStatus() });
 });

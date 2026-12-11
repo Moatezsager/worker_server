@@ -1177,6 +1177,7 @@ const REEL_HOUR = 20;
 let facebookReelDelivery: { date: string; revision: string; status: 'sending' | 'posted' | 'uncertain' } | undefined;
 let facebookReelBusy = false;
 let facebookReelLastAttempt = 0;
+let facebookReelLastPreview = 0;
 let facebookReelMessage = '';
 
 export function getFacebookReelStatus() {
@@ -1197,6 +1198,22 @@ export function startFacebookReel(manual: boolean) {
   facebookReelLastAttempt = now;
   facebookReelMessage = 'جارٍ تجهيز أحدث الأسعار وتوليد الريلز…';
   void publishFacebookReelJob(manual, local.dateStr);
+  return true;
+}
+
+export function startFacebookReelPreview() {
+  const now = Date.now();
+  if (facebookReelBusy || publishingStopped || !supabase || now - facebookReelLastPreview < 5 * 60000) return false;
+  const { dateStr } = getLibyaTimeInfo(new Date(now));
+  facebookReelBusy = true;
+  facebookReelLastPreview = now;
+  facebookReelMessage = 'جارٍ اختبار توليد الريلز…';
+  void prepareScheduledReel(dateStr, () => {}).then(() => {
+    facebookReelMessage = `نجح اختبار توليد الريلز خلال ${Math.ceil((Date.now() - now) / 1000)} ثانية. لم يُنشر الفيديو.`;
+  }).catch(error => {
+    facebookReelMessage = sanitizeErrorMessage(error) || 'تعذر اختبار توليد الريلز.';
+    addLog('warn', 'ريلز فيسبوك', facebookReelMessage, { date: dateStr, preview: true });
+  }).finally(() => { facebookReelBusy = false; });
   return true;
 }
 

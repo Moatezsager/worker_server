@@ -1562,10 +1562,18 @@ test('Manual Reel can publish outside its window even when automatic Reels and a
   assert.equal(renders, 0);
   f.config.facebookAutoPost = false;
   f.advance(3600000);
+  assert.equal(env.social.startFacebookReelPreview(), true);
+  assert.equal(env.social.startFacebookReel(true), false, 'Preview shares the publication renderer lock');
+  for (let i = 0; i < 25 && env.social.getFacebookReelStatus().busy; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.match(env.social.getFacebookReelStatus().message, /نجح اختبار توليد/);
+  assert.equal(env.social.getFacebookReelStatus().delivery, null);
+  assert.equal(sends, 0);
+  assert.equal(env.social.startFacebookReelPreview(), false, 'Preview has a bounded cooldown');
   assert.equal(env.social.startFacebookReel(true), true);
   for (let i = 0; i < 25 && env.social.getFacebookReelStatus().busy; i++) await new Promise(resolve => setImmediate(resolve));
   assert.equal(env.social.getFacebookReelStatus().delivery, 'posted');
   assert.equal(sends, 1);
+  assert.equal(renders, 2);
   assert.equal(env.counts.facebook, 0);
 });
 

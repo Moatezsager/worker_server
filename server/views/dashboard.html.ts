@@ -1912,6 +1912,7 @@ export function renderDashboardHtml(initialState?: any): string {
         <p style="font-size:12px;color:#cbd5e1;line-height:1.8;">موعد الريلز 20:00 بتوقيت طرابلس، مستقل عن مواعيد الصور. احفظ إعدادات النشر لتطبيق التغيير.</p>
         <div style="display:flex;flex-wrap:wrap;gap:8px;">
           <button type="button" class="btn btn-primary" id="facebook-reel-now" onclick="publishFacebookReelNow()">توليد ونشر ريلز الآن</button>
+          <button type="button" class="btn btn-secondary" id="facebook-reel-preview" onclick="publishFacebookReelNow(true)">اختبار التوليد دون نشر</button>
           <button type="button" class="btn btn-secondary" onclick="saveBroadcastSettings()">حفظ إعداد الريلز</button>
         </div>
         <p id="facebook-reel-status" role="status" style="font-size:12px;color:#cbd5e1;margin:10px 0 0;"></p>
@@ -4400,24 +4401,26 @@ export function renderDashboardHtml(initialState?: any): string {
     function renderFacebookReelStatus(state) {
       const button = document.getElementById('facebook-reel-now');
       button.disabled = Boolean(state.busy || state.delivery === 'uncertain' || state.delivery === 'sending');
+      document.getElementById('facebook-reel-preview').disabled = Boolean(state.busy);
       document.getElementById('facebook-reel-status').textContent = state.message || '';
     }
 
-    async function publishFacebookReelNow() {
-      if (!confirm('سيُنشر الريلز على صفحة فيسبوك بعد اكتمال توليده. متابعة؟')) return;
-      const button = document.getElementById('facebook-reel-now');
+    async function publishFacebookReelNow(preview = false) {
+      if (!preview && !confirm('سيُنشر الريلز على صفحة فيسبوك بعد اكتمال توليده. متابعة؟')) return;
+      const button = document.getElementById(preview ? 'facebook-reel-preview' : 'facebook-reel-now');
       button.disabled = true;
       try {
         const url = '/api/dashboard/broadcast/reel';
-        const res = await fetch(url, { method: 'POST' });
+        const res = await fetch(preview ? url + '/preview' : url, { method: 'POST' });
         let state = await res.json();
         if (!res.ok) {
-          renderFacebookReelStatus(state);
-          showToast(state.message || state.error || 'تعذر بدء الريلز', true);
+          if (typeof state.busy === 'boolean') renderFacebookReelStatus(state);
+          else button.disabled = false;
+          showToast(state.error || state.message || 'تعذر بدء الريلز', true);
           return;
         }
         renderFacebookReelStatus(state);
-        for (let i = 0; state.busy && i < 49; i++) {
+        for (let i = 0; state.busy && i < 64; i++) {
           await new Promise(resolve => setTimeout(resolve, 5000));
           const check = await fetch(url, { cache: 'no-store' });
           if (!check.ok) throw new Error('تعذر قراءة حالة الريلز');
