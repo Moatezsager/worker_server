@@ -1,5 +1,5 @@
 // Original news bed and timed logo, wipe and price accents. No external media.
-module.exports = function soundtrack(seconds, cuts) {
+module.exports = function soundtrack(seconds, cuts, template = 'pulse') {
   const rate = 48000, count = rate * seconds;
   const file = Buffer.alloc(44 + count * 4);
   file.write('RIFF');
@@ -15,9 +15,10 @@ module.exports = function soundtrack(seconds, cuts) {
   file.write('data', 36);
   file.writeUInt32LE(count * 4, 40);
   const tau = 2 * Math.PI;
-  const beat = .54545;
+  const pulse = template === 'pulse';
+  const beat = template === 'board' ? .72 : template === 'session' ? .625 : .54545;
   const chords = [[110,130.81,164.81,196],[87.31,130.81,164.81,174.61],[98,146.83,196,220],[82.41,123.47,146.83,196]];
-  const notes = [.35,2.44,2.62,2.80,7.83,13.64,14.05,16.1];
+  const notes = pulse ? [.35,2.44,2.62,2.80,7.83,13.64,14.05,16.1] : [.35, ...cuts.map(cut => cut + .18)];
   let seed = 4841, filtered = 0;
   for (let i = 0; i < count; i++) {
     const t = i / rate, barLength = beat * 8;
@@ -38,7 +39,7 @@ module.exports = function soundtrack(seconds, cuts) {
     let effects = 0;
     for (const cut of cuts) {
       const x=(t-cut+.28)/.51;
-      if(x>0 && x<1) effects += .14*Math.sin(Math.PI*x)**2*(filtered+.30*noise);
+      if(x>0 && x<1) effects += (pulse ? .14 : .055)*Math.sin(Math.PI*x)**2*(filtered+.30*noise);
     }
     for (const hit of notes) {
       const x=t-hit;
@@ -46,8 +47,8 @@ module.exports = function soundtrack(seconds, cuts) {
         (Math.sin(tau*659.25*x)+.34*Math.sin(tau*987.77*x));
     }
     const fade = Math.min(1,t/.06, (seconds-t)/.65);
-    const center = .11*bass+.065*kick+.021*pad+effects;
-    const hat = noise*.026*Math.exp(-((t+beat/2)%beat)*66);
+    const center = .11*bass+(pulse ? .065 : .028)*kick+(pulse ? .021 : .035)*pad+effects;
+    const hat = noise*(pulse ? .026 : .008)*Math.exp(-((t+beat/2)%beat)*66);
     for(let channel=0;channel<2;channel++){
       const pan=.029+(channel===note%2?.022:0);
       const sample=Math.max(-1,Math.min(1,(center+pan*arp+hat)*fade*1.5));

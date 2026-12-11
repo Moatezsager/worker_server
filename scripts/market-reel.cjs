@@ -1,4 +1,4 @@
-// Standalone preview renderer. Never imported by Worker or its publishing jobs.
+// Standalone renderer used by local previews and the Worker subprocess.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -7,7 +7,10 @@ const { Resvg } = require('@resvg/resvg-js');
 
 const ROOT = path.resolve(__dirname, '..');
 const WIDTH = 1080, HEIGHT = 1920, FPS = 24, SECONDS = 19;
-const timelines = { pulse: [2.1,7.5,12.8,16.2], briefing: [.72,4.4,10.25,15.85] };
+const timelines = {
+  pulse: [2.1, 7.5, 12.8, 16.2], briefing: [.72, 4.4, 10.25, 15.85],
+  board: [4.3, 8, 15.75], session: [7.4, 8.14, 15.75]
+};
 const IDS = ['USD', 'USD_CHECKS', 'EUR'];
 const LABELS = { USD: 'دولار كاش', USD_CHECKS: 'دولار صكوك', EUR: 'يورو' };
 const COLORS = { USD: '#60E3B5', USD_CHECKS: '#F1C66E', EUR: '#8ABFFF' };
@@ -50,7 +53,8 @@ function prepareData(input) {
   const low = points.length ? Math.min(...points.map(p => p.price)) : 0;
   const high = points.length ? Math.max(...points.map(p => p.price)) : 1;
   const pad = Math.max((high - low) * .18, .05);
-  return { now, template: input.template === 'briefing' ? 'briefing' : 'pulse', demo: input.demo === true, quotes, series, spread, minAt, maxAt: Math.max(maxAt, minAt + 60000), low: low - pad, high: high + pad };
+  const template = Object.hasOwn(timelines, input.template) ? input.template : 'pulse';
+  return { now, template, demo: input.demo === true, quotes, series, spread, minAt, maxAt: Math.max(maxAt, minAt + 60000), low: low - pad, high: high + pad };
 }
 
 function demoInput() {
@@ -76,7 +80,9 @@ function assets() {
 const motionTools = { xml, clock, tripoliDate, ease, IDS, LABELS, COLORS, timelines };
 const pulseFrame = require('./market-reel-motion.cjs')(motionTools);
 const editorialFrame = require('./market-reel-editorial.cjs')(motionTools);
-const frameSvg = (data, seconds, art) => (data.template === 'briefing' ? editorialFrame : pulseFrame)(data, seconds, art);
+const editionFrame = require('./market-reel-editions.cjs')(motionTools);
+const frames = { pulse: pulseFrame, briefing: editorialFrame, board: editionFrame, session: editionFrame };
+const frameSvg = (data, seconds, art) => frames[data.template](data, seconds, art);
 const soundtrack = require('./market-reel-audio.cjs');
 
 async function renderVideo(input, output, ffmpeg) {
@@ -84,13 +90,14 @@ async function renderVideo(input, output, ffmpeg) {
   const width = data.demo ? WIDTH : 540, height = data.demo ? HEIGHT : 960;
   const renderFps = data.demo ? FPS : FPS / 2;
   fs.mkdirSync(path.dirname(output), { recursive: true });
-  const audioPath = data.template === 'briefing'
+  const recordedMusic = data.template === 'briefing';
+  const audioPath = recordedMusic
     ? path.join(ROOT, 'assets/clean-soul-briefing.m4a') : output.replace(/\.mp4$/i, '-audio.wav');
-  if (data.template === 'pulse') fs.writeFileSync(audioPath, soundtrack(SECONDS, timelines.pulse));
+  if (!recordedMusic) fs.writeFileSync(audioPath, soundtrack(SECONDS, timelines[data.template], data.template));
   const started = performance.now();
   const encoder = spawn(ffmpeg || 'ffmpeg', ['-hide_banner', '-loglevel', 'info', '-benchmark', '-y', '-f', 'rawvideo',
     '-pixel_format', 'rgba', '-video_size', `${width}x${height}`, '-framerate', String(renderFps), '-i', 'pipe:0',
-    '-i', audioPath, '-c:a', data.template === 'briefing' ? 'copy' : 'aac', ...(data.template === 'pulse' ? ['-b:a', '160k'] : []),
+    '-i', audioPath, '-c:a', recordedMusic ? 'copy' : 'aac', ...(!recordedMusic ? ['-b:a', '160k'] : []),
     '-c:v', 'libx264', '-r', String(FPS), '-threads', data.demo ? '2' : '1', '-filter_threads', '1',
     '-preset', 'veryfast', ...(!data.demo ? ['-tune', 'zerolatency'] : []),
     '-crf', '22', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
@@ -103,12 +110,17 @@ async function renderVideo(input, output, ffmpeg) {
   completion.catch(() => {});
   try {
     await once(encoder, 'spawn');
+    let lastSvg, render, pixels;
     for (let frame = 0; frame < renderFps * SECONDS; frame++) {
       if (encoderError) throw encoderError;
       const svg = frameSvg(data, frame / renderFps, art).replace('font-family="thmanyah sans"', 'font-family="'+art.fontFamily+'"');
-      const render = new Resvg(svg, { fitTo: { mode: 'width', value: width }, font: { fontFiles: art.fontFiles, loadSystemFonts: false, defaultFontFamily: art.fontFamily } }).render();
+      if (svg !== lastSvg) {
+        render = new Resvg(svg, { fitTo: { mode: 'width', value: width }, font: { fontFiles: art.fontFiles, loadSystemFonts: false, defaultFontFamily: art.fontFamily } }).render();
+        pixels = render.pixels;
+        lastSvg = svg;
+      }
       if (input.demo && [36, 120, 264, 360, 432].includes(frame)) fs.writeFileSync(output.replace(/\.mp4$/i, `-frame-${frame}.png`), render.asPng());
-      if (!encoder.stdin.write(render.pixels)) await once(encoder.stdin, 'drain');
+      if (!encoder.stdin.write(pixels)) await once(encoder.stdin, 'drain');
       if (frame % (3 * renderFps) === 0) console.log(`Rendering ${Math.round(frame / (renderFps * SECONDS) * 100)}%`);
     }
     encoder.stdin.end();
@@ -136,5 +148,10 @@ if (require.main === module) {
     input = JSON.parse(fs.readFileSync(file, 'utf8'));
   }
   if (args.includes('--briefing')) input.template = 'briefing';
+  if (args.includes('--template')) {
+    const template = args[args.indexOf('--template') + 1];
+    if (!Object.hasOwn(timelines, template)) throw Error('Choose pulse, briefing, board or session');
+    input.template = template;
+  }
   renderVideo(input, path.resolve(output), process.env.FFMPEG_PATH).catch(error => { console.error(error.message); process.exitCode = 1; });
 }

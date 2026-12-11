@@ -48,4 +48,21 @@ assert(at(8).includes('مقياس مشترك'));
 assert(at(13).includes('د.ل لكل وحدة من العملة') && at(13).includes('12.30'));
 assert(at(18).includes('facebook.com/libyaindex') && at(18).includes('11/12/2026'));
 assert(![5,11,15,18].some(second => at(second).includes('NaN')));
+const board = prepareData({ ...input, template: 'board' });
+const session = prepareData({ ...input, template: 'session' });
+const editionAt = (edition, second) => frameSvg(edition, second, { logo: '' });
+assert(editionAt(board, 2).includes('11.31'));
+assert(!editionAt(session, 2).includes('ملخص الأسعار'));
+assert(editionAt(session, 2).includes('مقياس مشترك'));
+assert(editionAt(session, 12).includes('11.55'));
+assert(editionAt(board, 13).includes('فرق الكاش والصكوك'));
+for (const template of ['board', 'session']) {
+  const edition = prepareData({ ...stale, history: [], template });
+  const content = [2, 6, 11, 16, 18].map(second => editionAt(edition, second)).join('');
+  assert(content.includes('لا توجد نقاط رصد موثّقة'));
+  assert(content.includes('لا توجد لقطة مشتركة حديثة'));
+  assert(content.includes('facebook.com/libyaindex'));
+  assert(!content.includes('12.30'));
+  assert(!/NaN|Infinity|100 دولار/.test(content));
+}
 console.log('PASS Reel prices, exact paired spread, observation admission, timestamps, limits and unit-only design');

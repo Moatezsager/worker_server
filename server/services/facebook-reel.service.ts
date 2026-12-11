@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 const ids = ['USD', 'USD_CHECKS', 'EUR'];
 const maxRows = 500;
 const maxBytes = 8 * 1024 * 1024;
+const templates = ['pulse', 'briefing', 'board', 'session'] as const;
 
 export function reelRenderFailure(error: unknown): string {
   const failure = error as { killed?: boolean; signal?: string; stderr?: string; stdout?: string } | null;
@@ -81,7 +82,7 @@ export async function prepareScheduledReel(date: string, admit: (revision: strin
   try {
     const input = path.join(dir, 'snapshot.json'), output = path.join(dir, 'reel.mp4');
     const day = Date.parse(date + 'T00:00:00Z') / 86400000;
-    const template = day % 2 ? 'briefing' : 'pulse';
+    const template = templates[day % templates.length];
     await writeFile(input, JSON.stringify({ generatedAt, rates, history, template }));
     try {
       await promisify(execFile)(process.execPath, [path.resolve('scripts/market-reel.cjs'), '--input', input, '--output', output], {
