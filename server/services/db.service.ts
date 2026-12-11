@@ -387,6 +387,27 @@ export function commitParallelRates(extracted: { code: string; value: number; ti
       Object.assign(lastObserved, observed);
       return changes;
     }
+    if (!isManual) {
+      for (let index = changes.length - 1; index >= 0; index--) {
+        const { id } = changes[index];
+        if (!CHECK_TRIO.includes(id as typeof CHECK_TRIO[number]) ||
+          candidate.lastChanged.parallel[id] !== candidate.lastChanged.parallel.USD ||
+          candidate.parallel[id] !== candidate.parallel.USD) continue;
+        for (const field of ['parallel', 'previousParallel'] as const) {
+          if (rates[field][id] === undefined) delete candidate[field][id];
+          else candidate[field][id] = rates[field][id];
+        }
+        if (rates.lastChanged.parallel[id] === undefined) delete candidate.lastChanged.parallel[id];
+        else candidate.lastChanged.parallel[id] = rates.lastChanged.parallel[id];
+        delete observed[id];
+        changes.splice(index, 1);
+        addLog('warn', 'حماية الأسعار', 'استُبعد سعر صكوك مطابق للكاش من توقيت الرصد نفسه', { code: id });
+      }
+      if (!changes.length) {
+        Object.assign(lastObserved, observed);
+        return changes;
+      }
+    }
     const checkChange = changes.filter(u => CHECK_TRIO.includes(u.id as typeof CHECK_TRIO[number]))
       .sort((a, b) => Date.parse(candidate.lastChanged.parallel[b.id]) - Date.parse(candidate.lastChanged.parallel[a.id]))[0];
     if (checkChange && Math.abs(checkChange.newVal - candidate.parallel.USD) >= 0.05) {

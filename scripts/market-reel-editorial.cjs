@@ -1,4 +1,4 @@
-module.exports = function createEditorial({ xml, clock, ease, IDS, LABELS, timelines }) {
+module.exports = function createEditorial({ xml, clock, weekday, ease, IDS, LABELS, timelines, stepTrace }) {
   const night='#12151e', paper='#fff4e6', red='#ee7254', mint='#7cd9c8';
   const colors=[mint,red,'#c1aff0'];
   const text=(x,y,fontSize,value,fill=paper,weight=400,anchor='end')=>
@@ -20,14 +20,16 @@ module.exports = function createEditorial({ xml, clock, ease, IDS, LABELS, timel
       let base='';
       if(scene===0){
         const pair=data.spread;
-        base+=show(text(994,465,76,'فرق الكاش والصكوك',paper,700)+
-          text(994,540,30,pair ? 'مقارنة من لقطة واحدة' : 'لا تتوفر لقطة مشتركة حديثة','#c1baca'));
+        const quote=data.quotes.find(item=>IDS.includes(item.id));
+        base+=text(994,465,72,pair ? 'كم فرق الكاش عن الصكوك؟' : LABELS[quote.id]+' اليوم',paper,700);
+        if(!pair) base+=show(text(994,788,144,quote.price.toFixed(2),mint,700)+
+          text(994,880,38,'د.ل لكل وحدة','#c1baca')+text(994,1090,43,'كيف تحرّك السعر اليوم؟',paper,700),-.2);
         if(pair){
           const p=ease((t-split)/.7);
           const sign=pair.amount>0?'الصكوك أعلى من الكاش':pair.amount<0?'الصكوك أقل من الكاش':'الكاش والصكوك بنفس السعر';
           base+=path('M86 627H'+(86+908*p),'none','#796269',2)+
             show(text(994,819,147,Math.abs(pair.amount).toFixed(2),paper,700)+
-              text(989,887,34,'د.ل لكل دولار',paper,700)+text(989,957,34,sign,'#e2b8aa',700),.23,0,25);
+              text(989,887,34,'د.ل لكل دولار',paper,700)+text(989,957,34,sign,'#e2b8aa',700),-.1,0,25);
           base+=show(path('M86 1035H994 M540 1090V1306','none','#4b4c5f',2)+
             text(948,1137,36,'دولار كاش',mint,700)+text(947,1252,72,pair.cash.toFixed(2),paper,700)+
             text(497,1137,36,'دولار صكوك',red,700)+text(496,1252,72,pair.checks.toFixed(2),paper,700),.68,0,25);
@@ -38,11 +40,11 @@ module.exports = function createEditorial({ xml, clock, ease, IDS, LABELS, timel
         const x0=113,y0=735,w=730,h=560;
         const px=at=>x0+w*(at-data.minAt)/(data.maxAt-data.minAt);
         const py=price=>y0+h*(data.high-price)/(data.high-data.low);
-        const p=ease((t-.6)/3.7), scan=x0+w*p;
+        const p=ease((t-.22)/2.25), scan=x0+w*p;
         let graph='';
         for(let i=0;i<=4;i++){
           const y=y0+h*i/4, value=data.high-(data.high-data.low)*i/4;
-          graph+=path('M113 '+y+'H843','none','#4b4c5f',1.5,'stroke-dasharray="3 12"')+text(951,y+9,24,value.toFixed(2),'#c1baca');
+          graph+=path('M113 '+y+'H843','none','#4b4c5f',1.5,'stroke-dasharray="3 12"')+text(974,y+9,33,value.toFixed(2),'#c1baca');
         }
         for(let i=0;i<3;i++){
           const at=data.minAt+(data.maxAt-data.minAt)*i/2;
@@ -51,9 +53,8 @@ module.exports = function createEditorial({ xml, clock, ease, IDS, LABELS, timel
         }
         const lines=IDS.map((id,i)=>{
           const points=data.series[id];
-          const d=points.map((point,j)=>!j || point.at-points[j-1].at>10800000
-            ? 'M'+px(point.at)+' '+py(point.price) : ' H'+px(point.at)+' V'+py(point.price)).join('');
-          return path(d,'none',colors[i],6,'stroke-linejoin="round"')+points.map(point=>'<circle cx="'+px(point.at)+'" cy="'+py(point.price)+'" r="4" fill="'+colors[i]+'"/>').join('');
+          const d=stepTrace(points,px,py,data.maxAt);
+          return path(d,'none',colors[i],8,'stroke-linejoin="round"')+points.map(point=>'<circle cx="'+px(point.at)+'" cy="'+py(point.price)+'" r="4" fill="'+colors[i]+'"/>').join('');
         }).join('');
         if(IDS.some(id=>data.series[id].length)){
           graph+='<defs><clipPath id="scan"><rect x="104" y="718" width="'+(9+w*p+5*p)+'" height="606"/></clipPath></defs>'+
@@ -81,14 +82,15 @@ module.exports = function createEditorial({ xml, clock, ease, IDS, LABELS, timel
           '<circle cx="540" cy="883" r="'+a+'" fill="none" stroke="#776075" stroke-width="2" stroke-dasharray="2 16"/>'+
           '<circle cx="540" cy="883" r="'+(a-46)+'" fill="none" stroke="#e67e65" stroke-width="2"/>'+
           show('<svg x="330" y="673" width="420" height="420" viewBox="250 200 1500 1500"><image width="2000" height="2000" href="data:image/png;base64,'+art.logo+'"/></svg>'+
-            text(540,1265,67,'مؤشر الدينار',paper,700,'middle')+text(540,1367,34,'facebook.com/libyaindex',red,700,'middle'),.11,0,76);
+            text(540,1265,67,'مؤشر الدينار',paper,700,'middle')+text(540,1350,42,'تابعنا لأسعار السوق كل يوم',paper,700,'middle')+
+            text(540,1420,31,'facebook.com/libyaindex',red,700,'middle'),.06,0,38);
       }
       return base;
     }
     const sample=data.demo?text(88,281,24,'بيانات تجريبية','#c1baca',700,'start'):'';
     const header='<rect width="1080" height="1920" fill="'+night+'"/>'+
       path('M86 227H994','none','#414253')+
-      text(994,190,36,'مؤشر الدينار',paper,700)+text(88,190,30,format.format(data.now),red,700,'start')+
+      text(994,190,36,'مؤشر الدينار',paper,700)+text(88,148,27,weekday(data.now),paper,700,'start')+text(88,190,30,format.format(data.now),red,700,'start')+
       text(994,281,27,clock(data.now)+' · توقيت طرابلس','#c1baca')+sample;
 
     const t=seconds-starts[scene];

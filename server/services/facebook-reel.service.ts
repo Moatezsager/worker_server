@@ -25,7 +25,17 @@ export function reelRenderFailure(error: unknown): string {
   return 'تعذر توليد الريلز في عملية ترميز الفيديو' + stage + '.';
 }
 
-export function reelHistory(rows: { usd?: number; rates?: Record<string, number>; recorded_at: string; last_changed?: Record<string, string> }[], now: number) {
+type ReelRateRow = { usd?: number; rates?: Record<string, number>; recorded_at: string; last_changed?: Record<string, string> };
+
+export function ambiguousReelChecks(rows: ReelRateRow[]) {
+  return new Set(rows.flatMap(row => {
+    const observedAt = Date.parse(row.last_changed?.USD_CHECKS || '');
+    return Number.isFinite(observedAt) && observedAt === Date.parse(row.last_changed?.USD || '') &&
+      row.usd !== undefined && row.usd === row.rates?.USD_CHECKS ? [observedAt] : [];
+  }));
+}
+
+export function reelHistory(rows: ReelRateRow[], now: number, ambiguousChecks = ambiguousReelChecks(rows)) {
   const points = new Map<number, { time: string; ratesParallel: Record<string, number>; observed: { parallel: string[] }; sharedPair: boolean }>();
   for (const row of rows) {
     const recorded = Date.parse(row.recorded_at);
@@ -33,6 +43,7 @@ export function reelHistory(rows: { usd?: number; rates?: Record<string, number>
     for (const id of ids) {
       const at = Date.parse(row.last_changed?.[id] || '');
       const price = id === 'USD' ? row.usd : row.rates?.[id];
+      if (id === 'USD_CHECKS' && ambiguousChecks.has(at)) continue;
       if (!Number.isFinite(at) || at > recorded || at < now - 48 * 3600000 || typeof price !== 'number' || !Number.isFinite(price) || price <= 0) continue;
       const point = points.get(at) || { time: new Date(at).toISOString(), ratesParallel: {}, observed: { parallel: [] }, sharedPair: false };
       if (point.observed.parallel.includes(id)) continue;
@@ -62,6 +73,8 @@ export async function prepareScheduledReel(date: string, admit: (revision: strin
   if (!Number.isFinite(recorded) || recorded > +generatedAt) throw new Error('لا توجد لقطة أسعار صالحة.');
   const parallel = { ...latest.rates, USD: latest.usd };
   const changed = latest?.last_changed || {};
+  const ambiguousChecks = ambiguousReelChecks(data);
+  if (ambiguousChecks.has(Date.parse(changed.USD_CHECKS || ''))) delete parallel.USD_CHECKS;
   const midnight = Date.parse(date + 'T00:00:00+02:00');
   const labels = { USD: 'دولار كاش', USD_CHECKS: 'دولار صكوك', EUR: 'يورو', GOLD_SCRAP_18: 'ذهب كسر 18' };
   const eligible = Object.entries(labels).flatMap(([id, label]) => {
@@ -77,8 +90,7 @@ export async function prepareScheduledReel(date: string, admit: (revision: strin
   const caption = ['ملخص السوق الموازي', ...eligible.map(item =>
     `${item.label}: ${item.price} د.ل${item.id === 'GOLD_SCRAP_18' ? ' للجرام' : ''}`), 'أسعار استرشادية.'].join('\n');
   const rates = { parallel, lastChanged: { parallel: changed } };
-  const history = reelHistory(data, +generatedAt);
-  if (history.length < 2) throw new Error('لا توجد نقاط كافية لرسم حركة السوق.');
+  const history = reelHistory(data, +generatedAt, ambiguousChecks);
   const dir = await mkdtemp(path.join(os.tmpdir(), 'market-reel-'));
   try {
     const input = path.join(dir, 'snapshot.json'), output = path.join(dir, 'reel.mp4');

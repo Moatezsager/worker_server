@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { prepareData, demoInput, frameSvg } = require('../scripts/market-reel.cjs');
+const { prepareData, demoInput, frameSvg, stepTrace } = require('../scripts/market-reel.cjs');
 
 const input = demoInput(), data = prepareData(input);
 assert.equal(data.quotes.length, 4);
@@ -40,7 +40,7 @@ assert(!svg.includes('100 دولار'), 'The requested unit-only design has no a
 assert(!svg.includes('NaN') && !svg.includes('Infinity'));
 assert(svg.includes('facebook.com/libyaindex'));
 assert(svg.includes('11 / 12 / 2026'));
-assert(svg.includes('تابع ملخص السوق الليبي'));
+assert(svg.includes('تابعنا لأسعار السوق كل يوم'));
 const editorial = prepareData({ ...input, template: 'briefing' });
 const at = second => frameSvg(editorial, second, { logo: '' });
 assert(at(2).includes('0.24') && at(2).includes('وقت الرصد المشترك'));
@@ -52,15 +52,19 @@ const board = prepareData({ ...input, template: 'board' });
 const session = prepareData({ ...input, template: 'session' });
 const editionAt = (edition, second) => frameSvg(edition, second, { logo: '' });
 assert(editionAt(board, 2).includes('11.31'));
-assert(!editionAt(session, 2).includes('ملخص الأسعار'));
-assert(editionAt(session, 2).includes('مقياس مشترك'));
-assert(editionAt(session, 12).includes('11.55'));
-assert(editionAt(board, 13).includes('فرق الكاش والصكوك'));
+assert(editionAt(board, 1).includes('الجمعة'));
+assert(editionAt(board, 1).includes('هل يستمر الصعود غدًا؟'));
+assert(editionAt(board, 4).includes('11.55'));
+assert(editionAt(board, 13).includes('يمتد آخر سعر مرصود'));
+assert(editionAt(session, 4).includes('حركة سعر واحد'));
+assert(editionAt(session, 12).includes('أول رصد اليوم'));
+assert(editionAt(board, 18).includes('تابعنا لأسعار السوق كل يوم'));
+assert.equal(stepTrace([{ at: 1, price: 10 }, { at: 50000000, price: 12 }], Number, Number, 90000000), 'M1 10 H50000000 V12 H90000000');
 for (const template of ['board', 'session']) {
   const edition = prepareData({ ...stale, history: [], template });
-  const content = [2, 6, 11, 16, 18].map(second => editionAt(edition, second)).join('');
+  const content = [2, 4, 6, 11, 16, 18].map(second => editionAt(edition, second)).join('');
   assert(content.includes('لا توجد نقاط رصد موثّقة'));
-  assert(content.includes('لا توجد لقطة مشتركة حديثة'));
+  assert(!content.includes('مقارنة بأول رصد اليوم'));
   assert(content.includes('facebook.com/libyaindex'));
   assert(!content.includes('12.30'));
   assert(!/NaN|Infinity|100 دولار/.test(content));

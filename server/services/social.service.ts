@@ -1174,7 +1174,7 @@ export async function processFacebookSchedule(): Promise<boolean> {
 }
 
 const REEL_HOUR = 20;
-let facebookReelDelivery: { date: string; revision: string; status: 'sending' | 'posted' | 'uncertain' } | undefined;
+let facebookReelDelivery: { date: string; revision: string; status: 'sending' | 'posted' | 'uncertain'; reelId?: string } | undefined;
 let facebookReelBusy = false;
 let facebookReelLastAttempt = 0;
 let facebookReelLastPreview = 0;
@@ -1184,7 +1184,8 @@ export function getFacebookReelStatus() {
   const today = getLibyaTimeInfo().dateStr;
   const delivery = facebookReelDelivery?.date === today ? facebookReelDelivery.status : null;
   return { enabled: appConfig.facebookReelsEnabled === true, time: '20:00', busy: facebookReelBusy,
-    delivery, message: facebookReelMessage || (delivery === 'posted' ? 'نُشر ريلز اليوم.' :
+    delivery, reelId: delivery === 'posted' ? facebookReelDelivery?.reelId : undefined,
+    message: facebookReelMessage || (delivery === 'posted' ? 'نُشر ريلز اليوم.' :
       delivery ? 'نتيجة نشر سابقة غير مؤكدة. راجع صفحة فيسبوك قبل إعادة النشر.' : '') };
 }
 
@@ -1243,7 +1244,7 @@ async function publishFacebookReelJob(manual: boolean, date: string) {
     if (queueCheckpointStatus.lastError || !canPublish()) throw new Error('تعذر تأكيد حفظ حالة النشر.');
     const result = await publishScheduledReel(reel.video, appConfig.facebookPageId!, appConfig.facebookAccessToken!,
       [reel.caption, reel.credit].filter(Boolean).join('\n\n'), canPublish, () => { publishing = true; });
-    facebookReelDelivery = { date, revision, status: 'posted' };
+    facebookReelDelivery = { date, revision, status: 'posted', reelId: result.id };
     facebookReelMessage = 'تم إرسال الريلز للنشر على فيسبوك.';
     persistBroadcastQueue(); await flushBroadcastQueueState();
     if (result.post_id) await addFacebookLinksComment(result.post_id, 'ملخص السوق');
@@ -1454,7 +1455,7 @@ export async function loadBroadcastQueueState(mergePending = false): Promise<boo
     const reel = saved?.facebookReelDelivery;
     if (reel && /^\d{4}-\d{2}-\d{2}$/.test(reel.date) &&
         ['sending', 'posted', 'uncertain'].includes(reel.status) && /^[a-f0-9]{64}$/.test(reel.revision)) {
-      facebookReelDelivery = reel;
+      facebookReelDelivery = { ...reel, reelId: typeof reel.reelId === 'string' && /^\d+$/.test(reel.reelId) ? reel.reelId : undefined };
     }
     if (typeof saved?.official?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.official.date) &&
         saved.official.delivered && saved.official.attempts && saved.official.retryAt && validDeliveryProgress(saved.official)) {

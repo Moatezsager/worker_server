@@ -229,6 +229,13 @@ test('Check aliases and incremental entries cannot bypass the persisted-price gu
   assert.equal(f.rates.parallel.USD, 10.2); assert.equal(f.rates.parallel.EUR, 10.6);
   await db.commitParallelRates([{ code: 'USD_NCB', value: 12.1, time: f.now(), source: 'fixture' }]);
   assert.equal(f.rates.parallel.USD_CHECKS, 12.1, 'Checks must not be compared against cash USD');
+  const later = f.now() + 1000;
+  const matching = await db.commitParallelRates([
+    { code: 'USD_CHECKS', value: 10.29, time: later, source: 'fixture' },
+    { code: 'USD', value: 10.29, time: later, source: 'fixture' }
+  ]);
+  assert.deepEqual(Array.from(matching, change => change.id), ['USD']);
+  assert.equal(f.rates.parallel.USD_CHECKS, 12.1, 'Cash-only observation cannot overwrite check quote');
   const fresh = fixture(); fresh.rates.parallel = {};
   await dbService(fresh).commitParallelRates([{ code: 'USD', value: 10.24, time: fresh.now(), source: 'fixture' }]);
   assert.equal(fresh.rates.parallel.USD, 10.24, 'No invented baseline on first collection');

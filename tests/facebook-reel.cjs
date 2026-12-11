@@ -43,6 +43,11 @@ async function main() {
   assert.equal(data.series.USD[0].price, 11);
   assert.equal(data.series.USD.length, 1);
   assert.equal(data.spread, null);
+  const duplicated = { ...row, rates: { USD_CHECKS: 11 }, last_changed: { USD: at, USD_CHECKS: at } };
+  const carried = { ...duplicated, usd: 11.70, recorded_at: '2026-10-12T10:05:00Z',
+    last_changed: { USD: '2026-10-12T10:05:00Z', USD_CHECKS: at } };
+  assert(service.ambiguousReelChecks([carried, duplicated]).has(Date.parse(at)));
+  assert(!service.reelHistory([carried, duplicated], Date.parse(carried.recorded_at)).some(p => p.observed.parallel.includes('USD_CHECKS')));
   console.log('PASS Meta Reel phases, Page ownership, publication guard and stored observation provenance');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

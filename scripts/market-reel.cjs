@@ -8,8 +8,8 @@ const { Resvg } = require('@resvg/resvg-js');
 const ROOT = path.resolve(__dirname, '..');
 const WIDTH = 1080, HEIGHT = 1920, FPS = 24, SECONDS = 19;
 const timelines = {
-  pulse: [2.1, 7.5, 12.8, 16.2], briefing: [.72, 4.4, 10.25, 15.85],
-  board: [4.3, 8, 15.75], session: [7.4, 8.14, 15.75]
+  pulse: [2.1, 7.5, 12.8, 17], briefing: [.72, 4.4, 10.25, 17],
+  board: [2.1, 6.5, 17], session: [2.1, 8.5, 17]
 };
 const IDS = ['USD', 'USD_CHECKS', 'EUR'];
 const LABELS = { USD: 'دولار كاش', USD_CHECKS: 'دولار صكوك', EUR: 'يورو' };
@@ -18,7 +18,11 @@ const positive = value => typeof value === 'number' && Number.isFinite(value) &&
 const xml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
 const tripoliDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tripoli' }).format;
 const clock = new Intl.DateTimeFormat('ar-LY-u-nu-latn', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hour12: false }).format;
+const weekday = new Intl.DateTimeFormat('ar-LY', { timeZone: 'Africa/Tripoli', weekday: 'long' }).format;
 const ease = value => 1 - (1 - Math.max(0, Math.min(1, value))) ** 3;
+const stepTrace = (points, px, py, end) => points.map(({ at, price }, i) =>
+  i ? `H${px(at)} V${py(price)}` : `M${px(at)} ${py(price)}`).join(' ') +
+  (points.length ? ` H${px(end)}` : '');
 
 function prepareData(input) {
   const now = Date.parse(input.generatedAt);
@@ -54,7 +58,11 @@ function prepareData(input) {
   const high = points.length ? Math.max(...points.map(p => p.price)) : 1;
   const pad = Math.max((high - low) * .18, .05);
   const template = Object.hasOwn(timelines, input.template) ? input.template : 'pulse';
-  return { now, template, demo: input.demo === true, quotes, series, spread, minAt, maxAt: Math.max(maxAt, minAt + 60000), low: low - pad, high: high + pad };
+  const changes = quotes.filter(q => IDS.includes(q.id)).flatMap(q => {
+    const first = series[q.id].find(point => point.at < q.at && tripoliDate(point.at) === currentDay);
+    return first ? [{ ...q, firstPrice: first.price, percent: (q.price - first.price) / first.price * 100 }] : [];
+  });
+  return { now, template, demo: input.demo === true, quotes, series, spread, changes, minAt, maxAt: Math.max(now, maxAt, minAt + 60000), low: low - pad, high: high + pad };
 }
 
 function demoInput() {
@@ -81,7 +89,7 @@ function assets() {
   };
 }
 
-const motionTools = { xml, clock, tripoliDate, ease, IDS, LABELS, COLORS, timelines };
+const motionTools = { xml, clock, weekday, tripoliDate, ease, IDS, LABELS, COLORS, timelines, stepTrace };
 const pulseFrame = require('./market-reel-motion.cjs')(motionTools);
 const editorialFrame = require('./market-reel-editorial.cjs')(motionTools);
 const editionFrame = require('./market-reel-editions.cjs')(motionTools);
@@ -91,7 +99,7 @@ const soundtrack = require('./market-reel-audio.cjs');
 
 async function renderVideo(input, output, ffmpeg) {
   const data = prepareData(input), art = assets();
-  const width = data.demo ? WIDTH : 540, height = data.demo ? HEIGHT : 960;
+  const width = data.demo ? WIDTH : 720, height = data.demo ? HEIGHT : 1280;
   const renderFps = data.demo ? FPS : FPS / 2;
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const recordedMusic = data.template === 'briefing';
@@ -140,7 +148,7 @@ async function renderVideo(input, output, ffmpeg) {
   console.log(JSON.stringify(metrics));
 }
 
-module.exports = { prepareData, demoInput, frameSvg, assets, renderVideo };
+module.exports = { prepareData, demoInput, frameSvg, assets, renderVideo, stepTrace };
 if (require.main === module) {
   const args = process.argv.slice(2), output = args[args.indexOf('--output') + 1];
   if (!args.includes('--output') || !output || !output.toLowerCase().endsWith('.mp4')) throw Error('Usage: node scripts/market-reel.cjs --demo --output <absolute.mp4> or --input <snapshot.json> --output <absolute.mp4>');

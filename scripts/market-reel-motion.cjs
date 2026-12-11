@@ -1,4 +1,4 @@
-module.exports = function createMotion({ xml, clock, tripoliDate, ease, IDS, LABELS, COLORS, timelines }) {
+module.exports = function createMotion({ xml, clock, weekday, tripoliDate, ease, IDS, LABELS, COLORS, timelines, stepTrace }) {
 const day = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit' });
 const fullDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit', year: 'numeric' });
 function frameSvg(data, seconds, art) {
@@ -24,13 +24,13 @@ function frameSvg(data, seconds, art) {
   const goldQuote = quote('GOLD_SCRAP_18');
   let body = '';
   if (scene === 0) {
-    const cash = quote('USD');
+    const cash = quote('USD') || data.quotes.find(q => IDS.includes(q.id));
     const orbit = ease(t/1.6);
     body = '<g transform="translate('+(-95+orbit*120)+' 0)" opacity=".28">'+[310,365,420].map(r =>
       '<circle cx="815" cy="1070" r="'+r+'" fill="none" stroke="#6aa78b" stroke-width="2"/>').join('')+'</g>';
-    body += move(.02,text(930,660,111,'نبض السوق',white,700)+text(925,775,60,'الملخص اليومي',lime,700));
-    body += move(.32,box(88,956,844,302,'#174b3c',28)+text(872,1040,37,'دولار كاش',white,700)+
-      text(872,1167,126,cash ? cash.price.toFixed(2) : '—',lime,700)+text(872,1218,31,'د.ل لكل دولار',white),-38,10);
+    body += text(930,672,76,'إلى أين تحرّك السعر؟',white,700);
+    body += move(-.1,box(88,820,844,390,'#174b3c',28)+text(872,933,50,LABELS[cash.id]+' اليوم',white,700)+
+      text(872,1082,146,cash.price.toFixed(2),lime,700)+text(872,1150,36,'د.ل لكل وحدة',white),-38,10);
   } else if (scene === 1) {
     body = move(0,text(930,495,83,'أسعار السوق',ink,700)+text(930,562,34,'د.ل لكل وحدة من العملة',muted));
     body += IDS.map((id,i) => {
@@ -45,11 +45,11 @@ function frameSvg(data, seconds, art) {
     const plot = { x: 110, y: 752, w: 735, h: 530 };
     const px = at => plot.x + (at-data.minAt)/(data.maxAt-data.minAt)*plot.w;
     const py = price => plot.y+plot.h-(price-data.low)/(data.high-data.low)*plot.h;
-    const p=ease((t-.30)/3.5), until=data.minAt+p*(data.maxAt-data.minAt);
+    const p=ease((t-.18)/2.25), until=data.minAt+p*(data.maxAt-data.minAt);
     let graph='<defs><clipPath id="draw"><rect x="102" y="736" width="'+(8+p*(plot.w+9))+'" height="563"/></clipPath></defs>';
     for(let i=0;i<=4;i++){
       const price=data.low+(data.high-data.low)*i/4,y=py(price);
-      graph+=line(110,y,846,y,'#3e6257',2,'4 8')+text(933,y+9,25,price.toFixed(2),muted);
+      graph+=line(110,y,846,y,'#3e6257',2,'4 8')+text(960,y+10,33,price.toFixed(2),muted);
     }
     for(let i=0;i<3;i++){
       const at=data.minAt+(data.maxAt-data.minAt)*i/2;
@@ -63,12 +63,9 @@ function frameSvg(data, seconds, art) {
     for(const id of IDS){
       const points=data.series[id];
       if(!points.length) continue;
-      const commands=points.map((point,i)=>{
-        const past=points[i-1];
-        return !past || point.at-past.at>10800000 ? 'M'+px(point.at)+' '+py(point.price) : 'H'+px(point.at)+' V'+py(point.price);
-      }).join(' ');
+      const commands=stepTrace(points,px,py,data.maxAt);
       const current=points.filter(point=>point.at<=until).at(-1);
-      graph+='<g clip-path="url(#draw)"><path d="'+commands+'" fill="none" stroke="'+COLORS[id]+'" stroke-width="6" stroke-linejoin="round"/>'+
+      graph+='<g clip-path="url(#draw)"><path d="'+commands+'" fill="none" stroke="'+COLORS[id]+'" stroke-width="8" stroke-linejoin="round"/>'+
         points.map(point=>'<circle cx="'+px(point.at)+'" cy="'+py(point.price)+'" r="3" fill="'+COLORS[id]+'"/>').join('')+'</g>';
       if(current) graph+='<circle cx="'+px(current.at)+'" cy="'+py(current.price)+'" r="8" fill="'+COLORS[id]+'" stroke="'+bg+'" stroke-width="3"/>';
     }
@@ -76,7 +73,7 @@ function frameSvg(data, seconds, art) {
       const cursor=110+p*plot.w;
       graph+=line(cursor,743,cursor,1285,'#cce884',2,'5 9')+text(cursor,716,25,clock(until),lime,700,'middle');
     } else graph+=text(812,1020,30,'لا تتوفر نقاط تاريخية موثّقة',muted);
-    body=move(0,text(930,495,72,'حركة السوق',fg,700)+text(930,564,32,'دينار ليبي لكل وحدة',muted)+legend+graph);
+    body=move(0,text(930,495,72,'حركة السوق',fg,700)+text(930,564,32,'آخر سعر مرصود يستمر حتى التحديث',muted)+legend+graph);
   } else if (scene === 3) {
     const pair=data.spread;
     const amount=pair?(pair.amount>0?'+':'')+pair.amount.toFixed(2):'—';
@@ -93,7 +90,7 @@ function frameSvg(data, seconds, art) {
       box(335,635,410,410,'#0b3b2e',48)+
       '<svg x="355" y="655" width="370" height="370" viewBox="250 200 1500 1500"><image width="2000" height="2000" href="data:image/png;base64,'+art.logo+'"/></svg></g>')+
       move(.35,text(540,1170,67,'مؤشر الدينار',white,700,'middle')+
-        text(540,1250,34,'تابع ملخص السوق الليبي',lime,400,'middle')+
+        text(540,1250,42,'تابعنا لأسعار السوق كل يوم',lime,700,'middle')+
         text(540,1360,33,'facebook.com/libyaindex',white,400,'middle'));
   }
   const cut = cuts.find(c=>Math.abs(seconds-c)<.20);
@@ -106,7 +103,8 @@ function frameSvg(data, seconds, art) {
     box(0,0,1080,1920,bg)+'<g font-family="thmanyah sans">'+
     box(836,196,98,98,'#0b3d2e',18)+logo+text(801,246,43,'مؤشر الدينار',fg,700)+text(801,291,27,'نشرة السوق الليبي',muted)+
     line(87,340,932,340,dark?'#4a7060':'#a1b391')+
-    text(930,390,25,data.demo?'بيانات تجريبية':'أسعار استرشادية',muted,700)+text(87,390,29,clock(data.now)+' · طرابلس',muted,400,'start')+text(87,288,27,date,muted,700,'start')+
+    text(930,390,25,data.demo?'بيانات تجريبية':'أسعار استرشادية',muted,700)+text(87,390,29,clock(data.now)+' · طرابلس',muted,400,'start')+
+    text(87,246,27,weekday(data.now),muted,700,'start')+text(87,288,27,date,muted,700,'start')+
     body+line(87,1625,932,1625,dark?'#4a7060':'#a1b391')+
     text(930,1685,25,'آخر الأسعار المرصودة · سوق موازٍ',muted)+
     [0,1,2,3,4].map(i=>box(86+i*47,1668,35,6,i===phase?(dark?lime:ink):(dark?'#4a7060':'#a1b391'),3)).join('')+
