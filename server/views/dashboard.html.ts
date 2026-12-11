@@ -1816,12 +1816,18 @@ export function renderDashboardHtml(initialState?: any): string {
           <div style="font-size:12px; font-weight:700; color:#cbd5e1; margin-bottom:8px;">سياسة النشر لكل منصة</div>
           <section aria-labelledby="facebook-schedule-heading" style="border-bottom:1px solid #334155; padding-bottom:14px; margin-bottom:14px;">
             <h3 id="facebook-schedule-heading" style="font-size:14px; margin:0 0 8px; color:#e2e8f0;">نشرات فيسبوك · توقيت طرابلس</h3>
+            <p style="font-size:12px; color:#a7f3d0; line-height:1.8;">الجمعة: منشور واحد فقط من الساعة 16:00. إذا لم تتوفر أسعار محدّثة اليوم، ننتظر أول تحديث مؤهل حتى نهاية الجمعة. المواعيد الثلاثة أدناه لبقية الأيام.</p>
             <p style="font-size:12px; color:#cbd5e1; line-height:1.8;">النشرة الرسمية صباح الأحد إلى الخميس مع تيليجرام. بقية المواعيد تنشر صورة حركة الكاش والصكوك واليورو وملخص العملات والمعادن التي ثبت تغيرها اليوم فقط؛ الأسعار القديمة أو مجهولة التاريخ لا تظهر. الروابط في أول تعليق، ولا نكرر الأسعار دون تغيير. الحصاد الأسبوعي منفصل: السبت 00:05 بتوقيت طرابلس، دون روابط أو انتظار هذه المواعيد.</p>
             <div style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;">
               <label class="form-label" style="font-size:12px;" for="setting-facebook-time-0">النشرة الأولى<input type="time" dir="ltr" id="setting-facebook-time-0" class="form-input font-num" value="14:00" oninput="this.dataset.dirty='true'"></label>
               <label class="form-label" style="font-size:12px;" for="setting-facebook-time-1">النشرة الثانية<input type="time" dir="ltr" id="setting-facebook-time-1" class="form-input font-num" value="18:00" oninput="this.dataset.dirty='true'"></label>
               <label class="form-label" style="font-size:12px;" for="setting-facebook-time-2">النشرة الثالثة<input type="time" dir="ltr" id="setting-facebook-time-2" class="form-input font-num" value="22:00" oninput="this.dataset.dirty='true'"></label>
             </div>
+            <label class="form-label" style="display:flex; align-items:center; gap:8px; margin-top:14px;">
+              <input type="checkbox" id="setting-facebook-reels" onchange="this.dataset.dirty='true'" ${initialState?.broadcastConfig?.facebookReelsEnabled ? 'checked' : ''}>
+              نشر ريلز فيسبوك تلقائيًا
+            </label>
+            <p style="font-size:12px; color:#cbd5e1;">يستبدل الريلز أول نشرة سوق مجدولة عند تفعيل النشر التلقائي لفيسبوك. عند إيقافه تُنشر الصورة في الموعد نفسه.</p>
             <p id="facebook-schedule-status" role="status" style="font-size:12px; color:#cbd5e1; margin-bottom:8px;"></p>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="previewFacebookMarketCard()" id="btn-fb-card-preview">
@@ -2881,6 +2887,8 @@ export function renderDashboardHtml(initialState?: any): string {
 
       // Populate Broadcast Queue and Settings
       if (data.broadcastConfig) {
+        const reelsToggle = document.getElementById('setting-facebook-reels');
+        if (reelsToggle && !reelsToggle.dataset.dirty) reelsToggle.checked = data.broadcastConfig.facebookReelsEnabled === true;
         (data.broadcastConfig.facebookPostTimes || ['14:00', '18:00', '22:00']).forEach((time, i) => {
           const input = document.getElementById('setting-facebook-time-' + i);
           if (input && document.activeElement !== input && !input.dataset.dirty) input.value = time;
@@ -4336,6 +4344,7 @@ export function renderDashboardHtml(initialState?: any): string {
       const quietHoursEnabled = Boolean(document.getElementById('setting-quiet-hours-enabled')?.checked);
       const quietHoursStart = document.getElementById('setting-quiet-hours-start')?.value || '01:00';
       const quietHoursEnd = document.getElementById('setting-quiet-hours-end')?.value || '08:30';
+      const reelsToggle = document.getElementById('setting-facebook-reels');
       const facebookPostTimes = [0, 1, 2].map(i => document.getElementById('setting-facebook-time-' + i).value);
 
       showToast('جاري حفظ شروط وإعدادات النشر التلقائي...');
@@ -4352,11 +4361,13 @@ export function renderDashboardHtml(initialState?: any): string {
             quietHoursEnabled,
             quietHoursStart,
             quietHoursEnd,
-            facebookPostTimes
+            facebookPostTimes,
+            facebookReelsEnabled: reelsToggle.checked
           })
         });
         const data = await res.json();
         if (data.success) {
+          delete reelsToggle.dataset.dirty;
           [0, 1, 2].forEach(i => { delete document.getElementById('setting-facebook-time-' + i).dataset.dirty; });
           showToast(data.message || 'تم حفظ الإعدادات بنجاح');
           fetchDashboardData();

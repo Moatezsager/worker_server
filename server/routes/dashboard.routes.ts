@@ -194,6 +194,7 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
       facebookAutoPost: !!appConfig.facebookAutoPost
     },
     broadcastConfig: {
+      facebookReelsEnabled: appConfig.facebookReelsEnabled === true,
       facebookPostTimes: appConfig.facebookPostTimes || ['14:00', '18:00', '22:00'],
       minBroadcastIntervalMinutes: appConfig.minBroadcastIntervalMinutes ?? 20,
       minPriceChangeThreshold: appConfig.minPriceChangeThreshold ?? 0.015,
@@ -270,6 +271,7 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
       facebookAutoPost: !!appConfig.facebookAutoPost
     },
     broadcastConfig: {
+      facebookReelsEnabled: appConfig.facebookReelsEnabled === true,
       facebookPostTimes: appConfig.facebookPostTimes || ['14:00', '18:00', '22:00'],
       minBroadcastIntervalMinutes: appConfig.minBroadcastIntervalMinutes ?? 20,
       minPriceChangeThreshold: appConfig.minPriceChangeThreshold ?? 0.015,
@@ -685,6 +687,7 @@ dashboardRouter.post("/api/dashboard/broadcast/settings/save", async (req: Reque
     smartConsolidatedPost,
     telegramAutoPost,
     facebookAutoPost,
+    facebookReelsEnabled,
     quietHoursEnabled,
     quietHoursStart,
     quietHoursEnd,
@@ -714,7 +717,7 @@ dashboardRouter.post("/api/dashboard/broadcast/settings/save", async (req: Reque
     }
     candidate[key] = value;
   }
-  for (const [key, value] of Object.entries({ smartConsolidatedPost, telegramAutoPost, facebookAutoPost, quietHoursEnabled })) {
+  for (const [key, value] of Object.entries({ smartConsolidatedPost, telegramAutoPost, facebookAutoPost, facebookReelsEnabled, quietHoursEnabled })) {
     if (value === undefined) continue;
     if (typeof value !== 'boolean') return res.status(400).json({ success: false, error: 'حالة التفعيل يجب أن تكون منطقية.' });
     candidate[key] = value;
@@ -737,6 +740,7 @@ dashboardRouter.post("/api/dashboard/broadcast/settings/save", async (req: Reque
     success: true,
     message: "تم حفظ إعدادات وشروط النشر التلقائي بنجاح",
     config: {
+      facebookReelsEnabled: appConfig.facebookReelsEnabled === true,
       facebookPostTimes: appConfig.facebookPostTimes,
       minBroadcastIntervalMinutes: appConfig.minBroadcastIntervalMinutes,
       minPriceChangeThreshold: appConfig.minPriceChangeThreshold,

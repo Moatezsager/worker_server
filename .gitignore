@@ -11,3 +11,4 @@ coverage/
 *.db-wal
 *.sqlite
 whatsapp_auth/
+assets/private-fonts/

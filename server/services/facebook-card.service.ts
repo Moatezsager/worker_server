@@ -67,6 +67,8 @@ const EDITORIAL_THEMES: EditorialTheme[] = [
 ];
 
 let cachedFontFiles: string[] | null = null;
+let editorialFontFamily = 'IBM Plex Sans Arabic';
+let brandLogo: string | null = null;
 
 function escapeXml(value: string): string {
   return String(value || '')
@@ -78,27 +80,35 @@ function escapeXml(value: string): string {
 }
 
 /**
- * Cache static Tajawal fonts once per container, away from session storage.
+ * Cache static IBM Plex Sans Arabic fonts once per container, away from session storage.
  */
 async function ensureEditorialFonts(): Promise<string[]> {
   if (cachedFontFiles && cachedFontFiles.every(p => fs.existsSync(p))) {
     return cachedFontFiles;
   }
 
-  const fontDir = path.join(os.tmpdir(), 'lyd-fonts-tajawal');
-  const boldPath = path.join(fontDir, 'Tajawal-Bold.ttf');
-  const regPath = path.join(fontDir, 'Tajawal-Regular.ttf');
+  const privateFonts = ['Regular', 'Bold'].map(weight => path.resolve(`assets/private-fonts/thmanyahsans-${weight}.otf`));
+  if (privateFonts.every(file => fs.existsSync(file))) {
+    editorialFontFamily = 'thmanyah sans';
+    cachedFontFiles = privateFonts;
+    return privateFonts;
+  }
+  editorialFontFamily = 'IBM Plex Sans Arabic';
+
+  const fontDir = path.join(os.tmpdir(), 'lyd-fonts-plex-arabic');
+  const boldPath = path.join(fontDir, 'IBMPlexSansArabic-Bold.ttf');
+  const regPath = path.join(fontDir, 'IBMPlexSansArabic-Regular.ttf');
 
   try {
     if (!fs.existsSync(fontDir)) fs.mkdirSync(fontDir, { recursive: true });
 
     const downloads: Array<{ url: string; dest: string }> = [
       {
-        url: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/tajawal/Tajawal-Bold.ttf',
+        url: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/ibmplexsansarabic/IBMPlexSansArabic-Bold.ttf',
         dest: boldPath
       },
       {
-        url: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/tajawal/Tajawal-Regular.ttf',
+        url: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/ibmplexsansarabic/IBMPlexSansArabic-Regular.ttf',
         dest: regPath
       }
     ];
@@ -287,19 +297,21 @@ function buildEditorialMarketCardSvg(
   const remaining = [...primary.slice(3), ...secondary];
   const columns = 2, cellWidth = (width - margin * 2 - gap) / columns;
   const detailsY = 590;
-  const height = Math.max(1200, detailsY + Math.ceil(remaining.length / columns) * 164 + 150);
+  const contentBottom = remaining.length ? detailsY + Math.ceil(remaining.length / columns) * 164 : 565;
+  const height = contentBottom + 270;
+  brandLogo ??= fs.readFileSync(path.resolve('assets/brand-logo.png')).toString('base64');
   const stamp = (item: CardItem) => item.changedAt
-    ? new Date(item.changedAt).toLocaleString('ar-LY-u-nu-latn', { timeZone: 'Africa/Tripoli', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
+    ? new Date(item.changedAt).toLocaleString('ar-LY-u-nu-latn', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hour12: false })
     : 'وقت الرصد غير متاح';
   const heroWidth = (width - margin * 2 - gap * (featured.length - 1)) / Math.max(1, featured.length);
   const hero = featured.map((item, index) => {
     const x = width - margin - heroWidth - index * (heroWidth + gap), y = 240;
     return `<line x1="${x}" y1="${y}" x2="${x + heroWidth}" y2="${y}" stroke="${theme.accent}" stroke-width="4"/>
       <text x="${x + heroWidth - 12}" y="${y + 58}" text-anchor="end" font-size="40" font-weight="700" fill="${theme.textPrimary}">${escapeXml(item.label)}</text>
-      <text x="${x + heroWidth - 12}" y="${y + 158}" text-anchor="end" font-size="96" font-weight="700" fill="${theme.textPrimary}">${item.price.toFixed(item.decimals)}</text>
+      <text x="${x + heroWidth - 12}" y="${y + 158}" text-anchor="end" font-size="92" font-weight="700" fill="${theme.textPrimary}">${item.price.toFixed(item.decimals)}</text>
       ${renderDeltaPill(item, x + 8, y + 177, true)}
       <text x="${x + heroWidth - 12}" y="${y + 203}" text-anchor="end" font-size="28" fill="${theme.textMuted}">د.ل لكل وحدة</text>
-      <text x="${x + heroWidth - 12}" y="${y + 243}" text-anchor="end" font-size="25" fill="${theme.textMuted}">${escapeXml(stamp(item))}</text>`;
+      <text x="${x + heroWidth - 12}" y="${y + 243}" text-anchor="end" font-size="25" fill="${theme.textMuted}">آخر تغيّر · ${escapeXml(stamp(item))}</text>`;
   }).join('');
   const details = remaining.map((item, index) => {
     const x = width - margin - cellWidth - (index % columns) * (cellWidth + gap);
@@ -307,23 +319,42 @@ function buildEditorialMarketCardSvg(
     return `<line x1="${x}" y1="${y + 148}" x2="${x + cellWidth}" y2="${y + 148}" stroke="${theme.cardBorder}"/>
       <text x="${x + cellWidth - 12}" y="${y + 39}" text-anchor="end" font-size="34" font-weight="700" fill="${theme.textPrimary}">${escapeXml(item.label)}</text>
       <text x="${x + 12}" y="${y + 88}" font-size="52" font-weight="700" fill="${theme.textPrimary}">${item.price.toFixed(item.decimals)} <tspan font-size="24">د.ل</tspan></text>
-      <text x="${x + cellWidth - 12}" y="${y + 90}" text-anchor="end" font-size="24" fill="${theme.textMuted}">${escapeXml(stamp(item))}</text>
+      <text x="${x + cellWidth - 12}" y="${y + 90}" text-anchor="end" font-size="24" fill="${theme.textMuted}">آخر تغيّر · ${escapeXml(stamp(item))}</text>
       ${renderDeltaPill(item, x + cellWidth - 114, y + 105, true)}`;
   }).join('');
   const officialText = officialUsd ? `الدولار الرسمي: ${officialUsd.toFixed(4)} د.ل · مرجع مستقل عن السوق الموازي` : 'آخر الأسعار المرصودة · السوق الموازي';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     <rect width="${width}" height="${height}" fill="${theme.canvasBg}"/>
     <rect width="${width}" height="185" fill="${theme.headerBg}"/>
-    <text x="1528" y="83" text-anchor="end" font-size="64" font-weight="700" fill="${theme.headerText}">مؤشر الدينار</text>
+    <text x="1528" y="83" text-anchor="end" font-size="58" font-weight="700" fill="${theme.headerText}">مؤشر الدينار</text>
     <text x="1528" y="143" text-anchor="end" font-size="32" fill="${theme.headerSub}">${escapeXml(sessionTitle)} · أسعار العملات والمعادن</text>
     <text x="72" y="76" font-size="28" fill="${theme.headerText}">${escapeXml(dateDisplay)}</text>
     <text x="72" y="130" font-size="27" fill="${theme.headerSub}">إعداد ${escapeXml(timeDisplay)} · طرابلس</text>
     ${hero}
     <text x="1528" y="541" text-anchor="end" font-size="27" fill="${theme.textMuted}">${escapeXml(officialText)}</text>
     ${details}
-    <line x1="72" y1="${height - 130}" x2="1528" y2="${height - 130}" stroke="${theme.cardBorder}"/>
-    <text x="1528" y="${height - 82}" text-anchor="end" font-size="26" fill="${theme.textPrimary}">العملات للوحدة · المعادن للجرام · الأسعار للاسترشاد وليست عروض تنفيذ</text>
-    <text x="1528" y="${height - 36}" text-anchor="end" font-size="24" fill="${theme.textMuted}">الأوقات تخص آخر تغير محفوظ؛ لا تثبت توفر عرض حالي</text>
+    <line x1="72" y1="${contentBottom + 14}" x2="1528" y2="${contentBottom + 14}" stroke="${theme.cardBorder}"/>
+    <text x="1528" y="${contentBottom + 58}" text-anchor="end" font-size="25" fill="${theme.textPrimary}">العملات للوحدة · المعادن للجرام · أسعار استرشادية</text>
+    <text x="1528" y="${contentBottom + 100}" text-anchor="end" font-size="23" fill="${theme.textMuted}">التغير مقارنة بالسعر السابق المحفوظ · الأوقات لآخر تغير بتوقيت طرابلس</text>
+    <rect x="0" y="${height - 130}" width="1600" height="130" fill="${theme.headerBg}"/>
+    <rect x="1412" y="${height - 121}" width="112" height="112" rx="18" fill="#0B3D2E" stroke="#B6A24B" stroke-width="2"/>
+    <svg x="1420" y="${height - 113}" width="96" height="96" viewBox="250 200 1500 1500">
+      <image width="2000" height="2000" href="data:image/png;base64,${brandLogo}"/>
+    </svg>
+    <text x="1394" y="${height - 70}" text-anchor="end" font-size="28" font-weight="700" fill="white">مؤشر الدينار</text>
+    <text x="1394" y="${height - 30}" text-anchor="end" font-size="21" fill="${theme.headerSub}">تابع الأسعار والتحديثات</text>
+    <rect x="68" y="${height - 98}" width="42" height="42" rx="10" fill="#FFFFFF" fill-opacity="0.10"/>
+    <g transform="translate(72 ${height - 94})" fill="none" stroke="white" stroke-width="2.5">
+      <ellipse cx="17" cy="17" rx="16" ry="16"/><ellipse cx="17" cy="17" rx="7" ry="16"/><path d="M1 17h32M4 8h26M4 26h26"/>
+    </g>
+    <text x="122" y="${height - 68}" font-size="24" fill="white">dollar-price-qp14.onrender.com</text>
+    <rect x="68" y="${height - 50}" width="42" height="42" rx="10" fill="#FFFFFF" fill-opacity="0.10"/>
+    <g transform="translate(75 ${height - 46}) scale(1.3)" fill="white"><path d="M22 2 2 10l7 3 3 8 4-5 5 4 3-17zM9 13 20 6l-8 10"/></g>
+    <text x="122" y="${height - 22}" font-size="22" fill="white">t.me/libya_index_dollar</text>
+    <rect x="703" y="${height - 98}" width="42" height="42" rx="10" fill="#FFFFFF" fill-opacity="0.10"/>
+    <g transform="translate(714 ${height - 92}) scale(1.05)" fill="white"><path d="M18 2h-4c-4 0-6 3-6 6v4H4v5h4v13h6V17h4l1-5h-5V8c0-1 1-2 2-2h2z"/></g>
+    <text x="760" y="${height - 68}" font-size="24" fill="white">فيسبوك · مؤشر الدينار</text>
+    <text x="705" y="${height - 22}" font-size="18" fill="${theme.headerSub}">facebook.com/libyaindex</text>
   </svg>`;
 }
 
@@ -427,7 +458,7 @@ export async function requestFacebookMarketCard(): Promise<
     font: {
       fontFiles,
       loadSystemFonts: fontFiles.length === 0,
-      defaultFontFamily: 'Tajawal'
+      defaultFontFamily: editorialFontFamily
     }
   });
 

@@ -1,4 +1,5 @@
 import { requestFacebookMarketCard } from './facebook-card.service';
+import { prepareScheduledReel, publishScheduledReel } from './facebook-reel.service';
 import { TelegramManager, getTelegramManager } from '../../telegramClient';
 import { getTelegramCredentials } from './telegramSession.service';
 import { appConfig, telegramManager, setTelegramManager } from '../config';
@@ -1014,7 +1015,7 @@ export function getBroadcastQueueStatus() {
     checkpoint: { ...queueCheckpointStatus },
     weekly: { date: weeklyDelivery.date, delivered: weeklyDelivery.delivered, attempts: weeklyDelivery.attempts,
       retryAt: weeklyDelivery.retryAt, lastError: weeklyDelivery.lastError || '' },
-    facebookSchedule: { ...facebookSchedule, times: getFacebookPostTimes(appConfig.facebookPostTimes), enabled: !!appConfig.facebookAutoPost },
+    facebookSchedule: { ...facebookSchedule, times: getLibyaTimeInfo().dayIndex === 5 ? ['16:00'] : getFacebookPostTimes(appConfig.facebookPostTimes), enabled: !!appConfig.facebookAutoPost },
     items,
     lastSocialBroadcastTime,
     isCooldownActive,
@@ -1100,44 +1101,79 @@ export async function processFacebookSchedule(): Promise<boolean> {
   if (!appConfig.facebookAutoPost || publishingStopped || facebookScheduleSending || Date.now() < facebookScheduleRetryAt) return false;
   const now = new Date(), local = getLibyaTimeInfo(now);
   const minute = local.hour * 60 + local.minute;
+  const isFriday = local.dayIndex === 5;
   const times = getFacebookPostTimes(appConfig.facebookPostTimes);
-  const slot = times.find(time => { const start = Number(time.slice(0, 2)) * 60 + Number(time.slice(3)); return minute >= start && minute < start + 30; });
-  if (!slot || facebookSchedule.date === local.dateStr && facebookSchedule.slots[slot]) return false;
+  const slot = isFriday ? (minute >= 16 * 60 ? '16:00' : undefined)
+    : times.find(time => { const start = Number(time.slice(0, 2)) * 60 + Number(time.slice(3)); return minute >= start && minute < start + 30; });
+  const dailyLimit = isFriday ? 1 : 3;
+  if (!slot || facebookSchedule.date === local.dateStr && (facebookSchedule.slots[slot] && (!isFriday || facebookSchedule.slots[slot] !== 'skipped') ||
+    Object.values(facebookSchedule.slots).filter(status => status !== 'skipped').length >= dailyLimit)) return false;
+  const expiresAt = isFriday ? Date.parse(`${local.dateStr}T00:00:00+02:00`) + 86400000
+    : Date.parse(`${local.dateStr}T${slot}:00+02:00`) + 30 * 60000;
   facebookScheduleSending = true;
   let sending = false;
   try {
+    // Waiting on Friday reads only local state; no repeated Web/database calls for absent prices.
+    const fridayCard = isFriday ? await requestFacebookMarketCard() : null;
+    if (fridayCard?.empty) return false;
     if (!await ensurePublishingOwnership()) return false;
     if (facebookSchedule.date !== local.dateStr) facebookSchedule = { date: local.dateStr, slots: {}, revision: facebookSchedule.revision, lastError: '' };
-    if (facebookSchedule.slots[slot] || Object.values(facebookSchedule.slots).filter(status => status !== 'skipped').length >= 3) return false;
+    if (facebookSchedule.slots[slot] && (!isFriday || facebookSchedule.slots[slot] !== 'skipped') ||
+      Object.values(facebookSchedule.slots).filter(status => status !== 'skipped').length >= dailyLimit) return false;
     if (!appConfig.facebookPageId || !appConfig.facebookAccessToken || !supabase) throw new Error('إعدادات صفحة فيسبوك أو قاعدة البيانات غير مكتملة.');
     if (!await ensureWebRatesReady('parallel')) throw new Error(getWebRatesSyncError('parallel'));
-    const card = await requestFacebookMarketCard();
+    const card = fridayCard || await requestFacebookMarketCard();
     if (card.empty || card.revision === facebookSchedule.revision) {
+      if (isFriday) return false;
       facebookSchedule.slots[slot] = 'skipped';
       addLog('info', 'نشرات فيسبوك', card.empty ? 'تجاوز الموعد: لا أسعار بتحديث مؤكد اليوم.' : 'تجاوز الموعد: الأسعار المنشورة لم تتغير.', { stage: 'facebook-schedule', date: local.dateStr, slot });
       persistBroadcastQueue(); await flushBroadcastQueueState(); return false;
     }
-    if (Date.now() >= Date.parse(`${local.dateStr}T${slot}:00+02:00`) + 30 * 60000) return false;
+    if (Date.now() >= expiresAt) return false;
+    let reel: Awaited<ReturnType<typeof prepareScheduledReel>> | undefined;
+    if (appConfig.facebookReelsEnabled === true && (isFriday || slot === times[0])) {
+      const snapshot = structuredClone(rates);
+      try {
+        reel = await prepareScheduledReel(snapshot, local.dateStr);
+      } catch {
+        addLog('warn', 'نشرات فيسبوك', 'تعذر تجهيز الريلز؛ ستُستخدم صورة النشرة.', { stage: 'facebook-reel', slot });
+      }
+    }
+    if (Date.now() >= expiresAt || !ownsAccountLease() || publishingStopped) return false;
     // A crash after provider acceptance is ambiguous: never blindly replay this slot.
     facebookSchedule.slots[slot] = 'sending'; facebookSchedule.lastError = '';
     persistBroadcastQueue(); await flushBroadcastQueueState();
-    if (queueCheckpointStatus.lastError || !ownsAccountLease() || publishingStopped) {
+    if (queueCheckpointStatus.lastError || !ownsAccountLease() || publishingStopped || Date.now() >= expiresAt) {
       delete facebookSchedule.slots[slot]; throw new Error(queueCheckpointStatus.lastError || 'توقفت ملكية النشر.');
     }
-    const form = new FormData();
-    form.set('source', new Blob([card.image], { type: 'image/png' }), `market-${local.dateStr}-${slot.replace(':', '')}.png`);
-    form.set('caption', facebookPostText(card.caption));
-    form.set('alt_text_custom', card.caption.slice(0, 1000));
-    sending = true;
-    const response = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(appConfig.facebookPageId)}/photos`, {
-      method: 'POST', headers: { Authorization: `Bearer ${appConfig.facebookAccessToken}` }, body: form, signal: AbortSignal.timeout(20000)
-    });
-    const result: any = await response.json();
-    if (!response.ok || result?.error || !result?.id) throw new Error(result?.error?.message || `Facebook photo upload failed (${response.status}).`);
+    let result: { id: string; post_id?: string };
+    if (reel && appConfig.facebookReelsEnabled !== true) reel = undefined;
+    if (reel) {
+      try {
+        result = await publishScheduledReel(reel.video, appConfig.facebookPageId, appConfig.facebookAccessToken, [facebookPostText(card.caption), reel.credit].filter(Boolean).join('\n\n'),
+          () => Date.now() < expiresAt && ownsAccountLease() && !publishingStopped && appConfig.facebookReelsEnabled === true && !!appConfig.facebookAutoPost,
+          () => { sending = true; });
+      } catch (error) {
+        if (!sending) delete facebookSchedule.slots[slot];
+        throw error;
+      }
+    } else {
+      const form = new FormData();
+      form.set('source', new Blob([card.image], { type: 'image/png' }), `market-${local.dateStr}-${slot.replace(':', '')}.png`);
+      form.set('caption', facebookPostText(card.caption));
+      form.set('alt_text_custom', card.caption.slice(0, 1000));
+      sending = true;
+      const response = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(appConfig.facebookPageId)}/photos`, {
+        method: 'POST', headers: { Authorization: `Bearer ${appConfig.facebookAccessToken}` }, body: form, signal: AbortSignal.timeout(20000)
+      });
+      result = await response.json() as { id: string; post_id?: string };
+      if (!response.ok || 'error' in (result || {}) || !result?.id) throw new Error(`Facebook photo upload failed (${response.status}).`);
+    }
     facebookSchedule.slots[slot] = 'posted'; facebookSchedule.revision = card.revision;
     facebookBroadcastStatus.status = 'ok'; facebookBroadcastStatus.lastError = ''; facebookBroadcastStatus.lastSuccessTime = new Date().toISOString();
     persistBroadcastQueue(); await flushBroadcastQueueState();
-    await addFacebookLinksComment(result.post_id || result.id, `نشرة ${slot}`);
+    const commentTarget = result.post_id || (!reel ? result.id : undefined);
+    if (commentTarget) await addFacebookLinksComment(commentTarget, `نشرة ${slot}`);
     addBroadcastLog({ platform: 'facebook', currency_ids: ['MARKET_SNAPSHOT'], status: 'success', attempts: 1 });
     addLog('info', 'نشرات فيسبوك', `نُشرت نشرة ${slot}؛ الروابط في أول تعليق.`, { stage: 'facebook-schedule', date: local.dateStr, slot });
     persistBroadcastQueue(); await flushBroadcastQueueState();
@@ -1180,7 +1216,7 @@ export async function processWeeklyBroadcastQueue(): Promise<boolean> {
     if (!await ensurePublishingOwnership()) return false;
     const dueAt = Date.parse(`${weeklyDelivery.date}T00:00:00+02:00`) + 86400000 + 5 * 60000;
     if (!Number.isFinite(dueAt) || Date.now() < dueAt || Date.now() >= dueAt + 7 * 86400000) return false;
-    const pending = required.filter(platform => !weeklyDelivery.delivered[platform] &&
+    const pending = required.filter(platform => !(platform === 'facebook' && getLibyaTimeInfo().dayIndex === 5) && !weeklyDelivery.delivered[platform] &&
       (weeklyDelivery.attempts[platform] || 0) <= MAX_RETRY_ATTEMPTS && (weeklyDelivery.retryAt[platform] || 0) <= Date.now());
     if (!pending.length) return false;
     for (const platform of pending) {
@@ -1188,6 +1224,7 @@ export async function processWeeklyBroadcastQueue(): Promise<boolean> {
       await flushBroadcastQueueState();
       if (queueCheckpointStatus.lastError) return false;
       if (publishingStopped || !ownsAccountLease()) return false;
+      if (platform === 'facebook' && getLibyaTimeInfo().dayIndex === 5) continue;
       try {
         if (weeklyDelivery.imageBase64) {
           const plainCaption = facebookPostText(weeklyDelivery.message, false);

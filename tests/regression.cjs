@@ -31,6 +31,7 @@ function socialFixture(f, options = {}) {
   }) };
   const mocks = {
     './facebook-card.service': { requestFacebookMarketCard: options.requestCard || (async () => { throw new Error('Unexpected card request'); }) },
+    './facebook-reel.service': options.reel || {},
     './accountLease.service': options.lease || { ensureAccountLease: async () => true, ownsAccountLease: () => true, getAccountLeaseGeneration: () => 1 },
     '../../telegramClient': { getTelegramManager: () => ({
       sendMessage: async (...args) => { options.onTelegram?.(...args); counts.telegram++; return delayed ? await delayed : !failTG; },
@@ -43,6 +44,7 @@ function socialFixture(f, options = {}) {
     '../utils/logger': f.logger,
     '../utils/helpers': { ...f.helper, delay: async () => {} }
   };
+  f.config.facebookReelsEnabled = options.reelsEnabled ?? !!options.reel;
   const extra = { fetch: async (url, request) => {
     assert.ok(url.startsWith('https://graph.facebook.com/'));
     if (url.endsWith('/v20.0/')) return { ok: !failFB, json: async () => failFB
@@ -1500,6 +1502,112 @@ test('Facebook scheduled publication uploads PNG and a link-free caption; links 
   assert(comments[0].message.includes('https://tinyurl.com/'));
   assert.equal(env.counts.telegram, 0);
   assert.equal(await env.restore().processFacebookSchedule(), false, 'Comment failure never duplicates the image');
+});
+
+test('A scheduled Reel replaces one photo and an ambiguous finish is not repeated', async () => {
+  for (const ambiguous of [false, true]) {
+    const f = fixture();
+    let sends = 0;
+    const env = scheduledFixture(f, { reel: {
+      prepareScheduledReel: async () => ({ video: Buffer.from('video fixture'), credit: 'Music: Clean Soul — Kevin MacLeod' }),
+      publishScheduledReel: async (_video, _page, _token, caption, canPublish, markPublishing) => {
+        assert(caption.includes('Music: Clean Soul'));
+        assert.equal(canPublish(), true);
+        markPublishing(); sends++;
+        if (ambiguous) throw Error('Finish timed out');
+        return { id: '123' };
+      }
+    } });
+    f.advance(2 * 3600000);
+    assert.equal(await env.social.processFacebookSchedule(), !ambiguous);
+    assert.equal(env.social.getBroadcastQueueStatus().facebookSchedule.slots['14:00'], ambiguous ? 'uncertain' : 'posted');
+    assert.equal(await env.restore().processFacebookSchedule(), false);
+    assert.equal(sends, 1);
+    assert.equal(env.counts.facebook, 0, 'Never send a photo on top of a Reel finish attempt');
+  }
+});
+
+test('Disabling the Facebook Reel switch keeps the scheduled photo', async () => {
+  const f = fixture();
+  let renders = 0;
+  const env = scheduledFixture(f, { reelsEnabled: false, reel: {
+    prepareScheduledReel: async () => { renders++; throw Error('Reels are disabled'); }
+  } });
+  f.advance(2 * 3600000);
+  assert.equal(await env.social.processFacebookSchedule(), true);
+  assert.equal(renders, 0);
+  assert.equal(env.counts.facebook, 1);
+});
+
+test('Friday waits after 16:00 for fresh prices, then posts once even across restart', async () => {
+  const f = fixture();
+  f.advance(4 * 86400000 + 4 * 3600000 - 60000); // Friday 15:59 in Tripoli.
+  f.rates.lastUpdated = new f.Clock().toISOString();
+  let webReads = 0;
+  const options = { empty: true, dbService: { ensureWebRatesReady: async () => { webReads++; return true; }, getWebRatesSyncError: () => 'Fixture failure' } };
+  const env = scheduledFixture(f, options);
+  assert.deepEqual(Array.from(env.social.getBroadcastQueueStatus().facebookSchedule.times), ['16:00']);
+  assert.equal(await env.social.processFacebookSchedule(), false);
+  assert.equal(env.reads(), 0, 'Friday ignores configured slots before 16:00');
+  f.advance(60000);
+  assert.equal(await env.social.processFacebookSchedule(), false);
+  f.advance(2 * 3600000);
+  assert.equal(await env.social.processFacebookSchedule(), false);
+  assert.equal(webReads, 0, 'Waiting on absent prices never polls Web or the database');
+  options.empty = false;
+  f.rates.parallel.USD = 9.8; f.rates.lastUpdated = new f.Clock().toISOString();
+  const attempts = await Promise.all(Array.from({ length: 8 }, () => env.social.processFacebookSchedule()));
+  assert.equal(attempts.filter(Boolean).length, 1, 'Concurrent calls publish the first eligible update exactly once');
+  assert.equal(env.counts.facebook, 1); assert.equal(env.counts.telegram, 0);
+  const restored = env.restore();
+  f.advance(4 * 3600000); f.rates.parallel.USD = 9.9;
+  assert.equal(await restored.processFacebookSchedule(), false);
+  assert.equal(env.counts.facebook, 1, 'Later Friday prices cannot produce a second post');
+});
+
+test('Friday can publish at 16:00 and counts older Friday slots toward its one-post limit', async () => {
+  for (const previous of [undefined, 'posted', 'sending', 'uncertain', 'skipped']) {
+    const f = fixture(); f.advance(4 * 86400000 + 4 * 3600000);
+    f.rates.lastUpdated = new f.Clock().toISOString();
+    const env = scheduledFixture(f);
+    if (previous) env.checkpoints.set('worker_broadcast_queue', JSON.stringify({
+      items: [], facebookSchedule: { date: '2026-10-16', slots: { [previous === 'skipped' ? '16:00' : '14:00']: previous }, revision: '', lastError: '' }
+    }));
+    const allowed = !previous || previous === 'skipped';
+    assert.equal(await env.social.processFacebookSchedule(), allowed, `${previous || 'No'} previous slot`);
+    assert.equal(env.counts.facebook, allowed ? 1 : 0);
+  }
+});
+
+test('Friday ambiguous uploads are not retried and preparation cannot run into Saturday', async () => {
+  const f = fixture(); f.advance(4 * 86400000 + 4 * 3600000);
+  f.rates.lastUpdated = new f.Clock().toISOString();
+  const env = scheduledFixture(f); env.failFB(true);
+  assert.equal(await env.social.processFacebookSchedule(), false);
+  assert.equal(env.counts.facebook, 1);
+  f.advance(2 * 3600000); env.failFB(false);
+  assert.equal(await env.restore().processFacebookSchedule(), false);
+  assert.equal(env.counts.facebook, 1);
+
+  const midnight = fixture(); midnight.advance(4 * 86400000 + 12 * 3600000 - 60000);
+  midnight.rates.lastUpdated = new midnight.Clock().toISOString();
+  const late = scheduledFixture(midnight, { dbService: {
+    ensureWebRatesReady: async () => { midnight.advance(60000); return true; }, getWebRatesSyncError: () => 'Fixture failure'
+  } });
+  assert.equal(await late.social.processFacebookSchedule(), false);
+  assert.equal(late.counts.facebook, 0, 'No Friday catch-up after Tripoli midnight');
+});
+
+test('Delayed weekly Facebook reports wait through Friday without blocking Telegram', async () => {
+  const f = fixture(); f.advance(4 * 86400000 + 4 * 3600000);
+  const env = socialFixture(f); env.failFB(false);
+  await env.social.queueWeeklyReport('Delayed weekly report', '2026-10-09', weeklyPng);
+  assert.equal(env.counts.facebook, 0, 'Friday is reserved for one fresh market post');
+  assert.equal(env.counts.telegram, 1);
+  f.advance(8 * 3600000);
+  await env.social.processWeeklyBroadcastQueue();
+  assert.equal(env.counts.facebook, 1, 'The pending report retains its existing retry and expiry policy on Saturday');
+  assert.equal(env.counts.telegram, 1);
 });
 
 test('Facebook empty or failed card never falls back to stale text or sends Telegram', async () => {

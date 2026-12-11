@@ -7,6 +7,7 @@ export let appConfig: AppConfig = {
   channels: ["dollarr_ly", "musheermarket", "lydollar", "suqalmushir"],
   telegramPostChannel: "lydollar",
   telegramAutoPost: false,
+  facebookReelsEnabled: true,
   facebookPostTimes: ['14:00', '18:00', '22:00'],
   telegramTemplateStyle: "classic",
   enableHttpScraper: true,
@@ -73,6 +74,7 @@ export function updateAppConfig(newConfig: Partial<AppConfig>) {
     delete (appConfig as any)[key];
   }
   Object.assign(appConfig, newConfig);
+  appConfig.facebookReelsEnabled = newConfig.facebookReelsEnabled !== false;
   appConfig.facebookPostTimes = getFacebookPostTimes(newConfig.facebookPostTimes);
 
   // Preserve critical authentication credentials

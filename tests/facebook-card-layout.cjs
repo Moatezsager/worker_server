@@ -15,15 +15,20 @@ async function main() {
   for (const id of Object.keys(f.rates.parallel)) f.rates.lastChanged.parallel[id] = at;
   let svg = '', networkReads = 0;
   const font = process.env.FACEBOOK_TEST_FONT || 'C:/Windows/Fonts/tahoma.ttf';
+  const useThmanyah = font.endsWith('thmanyahsans-Regular.otf');
+  const fontFamily = useThmanyah ? 'thmanyah sans' : 'IBM Plex Sans Arabic';
   const service = f.load('server/services/facebook-card.service.ts', {
     '../state': { rates: f.rates }, '../utils/helpers': f.helper,
-    fs: { existsSync: () => true },
+    fs: { existsSync: file => file.includes('private-fonts') ? useThmanyah : true, readFileSync: fs.readFileSync },
     os,
     '@resvg/resvg-js': { Resvg: class {
-      constructor(input, options) { svg = input; assert.equal(options.font.defaultFontFamily, 'Tajawal'); }
+      constructor(input, options) {
+        svg = input; assert.equal(options.font.defaultFontFamily, fontFamily);
+        if (useThmanyah) assert(options.font.fontFiles.every(file => file.includes('private-fonts')));
+      }
       render() {
-        const bold = font.replace('Regular.ttf', 'Bold.ttf');
-        return new Resvg(svg, { font: { fontFiles: [...new Set([font, bold])], loadSystemFonts: false, defaultFontFamily: 'Tajawal' } }).render();
+        const bold = font.replace(/Regular\.(ttf|otf)$/, 'Bold.$1');
+        return new Resvg(svg, { font: { fontFiles: [...new Set([font, bold])], loadSystemFonts: false, defaultFontFamily: fontFamily } }).render();
       }
     } },
   }, { fetch: async () => { networkReads++; throw Error('Unexpected network access'); } });
@@ -35,7 +40,12 @@ async function main() {
   assert(height >= 1200 && height <= 5000);
   assert(first.image.length < 5 * 1024 * 1024);
   assert(svg.includes('0.2045'), 'EGP keeps four-decimal precision');
-  assert(!svg.includes('<clipPath') && !svg.includes('<circle'), 'Publication contains no currency flags');
+  assert(!svg.includes('<clipPath'), 'Publication contains no currency flags');
+  assert(svg.includes('viewBox="250 200 1500 1500"'), 'Logo viewport removes excess internal padding without stretching');
+  assert(svg.includes('width="112" height="112"'), 'Brand badge stays square');
+  assert(svg.includes('data:image/png;base64,'), 'Brand logo is embedded without network access');
+  assert(svg.includes('t.me/libya_index_dollar') && svg.includes('facebook.com/libyaindex'));
+  assert(svg.includes('dollar-price-qp14.onrender.com'));
   for (const label of ['دينار تونسي', 'درهم إماراتي', 'مسبوك فضة', 'ذهب مسبوك 18']) {
     assert(svg.includes(label), `${label} must not be silently clipped from the image`);
   }
@@ -78,12 +88,17 @@ async function main() {
   const metalOnly = await service.requestFacebookMarketCard();
   assert.equal(metalOnly.empty, false);
   assert(metalOnly.caption.includes('ذهب كسر 18'));
-  assert(!svg.includes('Infinity') && !svg.includes('NaN'));
+  assert(!/=["'](?:Infinity|NaN)/.test(svg), 'SVG coordinates remain finite');
   stamps.GOLD_SCRAP_18 = '2026-10-11T21:59:59Z';
   const empty = await service.requestFacebookMarketCard();
   assert.equal(empty.empty, true, 'Global lastUpdated cannot refresh stale currencies');
   assert.equal(empty.caption, '');
   assert.equal(empty.image.length, 0);
+  stamps.USD = at; stamps.USD_CHECKS = at; stamps.EUR = at;
+  const compact = await service.requestFacebookMarketCard();
+  assert(compact.image.readUInt32BE(20) < 900, 'Three-price card avoids a large blank area');
+  assert(compact.image.readUInt32BE(20) < height);
+  fs.writeFileSync(path.join(os.tmpdir(), 'Dollar-worker-facebook-compact.png'), compact.image);
   const output = path.join(os.tmpdir(), 'Dollar-worker-facebook-preview.png');
   fs.writeFileSync(output, savedImage);
   console.log('PASS Worker Facebook PNG layout, all currencies, precision, dates, deterministic caption and zero network reads');
