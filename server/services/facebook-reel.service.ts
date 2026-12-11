@@ -10,6 +10,19 @@ const ids = ['USD', 'USD_CHECKS', 'EUR'];
 const maxRows = 500;
 const maxBytes = 8 * 1024 * 1024;
 
+export function reelRenderFailure(error: unknown): string {
+  const failure = error as { killed?: boolean; signal?: string; stderr?: string; stdout?: string } | null;
+  const stderr = String(failure?.stderr || '');
+  const progress = String(failure?.stdout || '').match(/Rendering \d{1,3}%/g)?.at(-1);
+  const stage = progress ? ` (آخر تقدّم: ${progress.slice(10)})` : '';
+  if (failure?.killed) return 'انتهت مهلة توليد الريلز بعد 150 ثانية' + stage + '.';
+  if (failure?.signal === 'SIGKILL') return 'أوقف الخادم عملية توليد الريلز (SIGKILL)' + stage + '.';
+  if (/spawn .*ENOENT/i.test(stderr)) return 'تعذر العثور على FFmpeg في الخادم. تحقق من FFMPEG_PATH.';
+  if (/Unknown encoder.*libx264/i.test(stderr)) return 'نسخة FFmpeg على الخادم لا تدعم ترميز H.264.';
+  if (failure?.signal && /^SIG[A-Z0-9]+$/.test(failure.signal)) return `توقفت عملية توليد الريلز (${failure.signal}).`;
+  return 'تعذر توليد الريلز في عملية ترميز الفيديو' + stage + '.';
+}
+
 export function reelHistory(rows: { usd?: number; rates?: Record<string, number>; recorded_at: string; last_changed?: Record<string, string> }[], now: number) {
   const points = new Map<number, { time: string; ratesParallel: Record<string, number>; observed: { parallel: string[] }; sharedPair: boolean }>();
   for (const row of rows) {
@@ -70,9 +83,13 @@ export async function prepareScheduledReel(date: string, admit: (revision: strin
     const day = Date.parse(date + 'T00:00:00Z') / 86400000;
     const template = day % 2 ? 'briefing' : 'pulse';
     await writeFile(input, JSON.stringify({ generatedAt, rates, history, template }));
-    await promisify(execFile)(process.execPath, [path.resolve('scripts/market-reel.cjs'), '--input', input, '--output', output], {
-      timeout: 150000, windowsHide: true, maxBuffer: 96 * 1024
-    });
+    try {
+      await promisify(execFile)(process.execPath, [path.resolve('scripts/market-reel.cjs'), '--input', input, '--output', output], {
+        timeout: 150000, windowsHide: true, maxBuffer: 96 * 1024
+      });
+    } catch (error) {
+      throw new Error(reelRenderFailure(error));
+    }
     const size = (await stat(output)).size;
     if (!size || size > maxBytes) throw new Error('حجم فيديو الريلز غير صالح.');
     return { video: await readFile(output), revision, caption, credit: template === 'briefing'

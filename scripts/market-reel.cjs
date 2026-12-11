@@ -81,13 +81,19 @@ const soundtrack = require('./market-reel-audio.cjs');
 
 async function renderVideo(input, output, ffmpeg) {
   const data = prepareData(input), art = assets();
-  const width = data.demo ? WIDTH : 720, height = data.demo ? HEIGHT : 1280;
+  const width = data.demo ? WIDTH : 540, height = data.demo ? HEIGHT : 960;
+  const renderFps = data.demo ? FPS : FPS / 2;
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const audioPath = data.template === 'briefing'
     ? path.join(ROOT, 'assets/clean-soul-briefing.m4a') : output.replace(/\.mp4$/i, '-audio.wav');
   if (data.template === 'pulse') fs.writeFileSync(audioPath, soundtrack(SECONDS, timelines.pulse));
   const started = performance.now();
-  const encoder = spawn(ffmpeg || 'ffmpeg', ['-hide_banner', '-loglevel', 'info', '-benchmark', '-y', '-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', `${width}x${height}`, '-framerate', String(FPS), '-i', 'pipe:0', '-i', audioPath, '-c:a', data.template === 'briefing' ? 'copy' : 'aac', ...(data.template === 'pulse' ? ['-b:a', '160k'] : []), '-c:v', 'libx264', '-threads', data.demo ? '2' : '1', '-filter_threads', '1', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+  const encoder = spawn(ffmpeg || 'ffmpeg', ['-hide_banner', '-loglevel', 'info', '-benchmark', '-y', '-f', 'rawvideo',
+    '-pixel_format', 'rgba', '-video_size', `${width}x${height}`, '-framerate', String(renderFps), '-i', 'pipe:0',
+    '-i', audioPath, '-c:a', data.template === 'briefing' ? 'copy' : 'aac', ...(data.template === 'pulse' ? ['-b:a', '160k'] : []),
+    '-c:v', 'libx264', '-r', String(FPS), '-threads', data.demo ? '2' : '1', '-filter_threads', '1',
+    '-preset', 'veryfast', ...(!data.demo ? ['-tune', 'zerolatency'] : []),
+    '-crf', '22', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
   const stopEncoder = () => { encoder.kill(); process.exit(1); };
   process.once('SIGTERM', stopEncoder);
   let stderr = '', encoderError;
@@ -96,17 +102,22 @@ async function renderVideo(input, output, ffmpeg) {
   const completion = new Promise((resolve, reject) => { encoder.once('error', reject); encoder.once('close', code => code === 0 ? resolve() : reject(Error(`FFmpeg failed (${code}): ${stderr.slice(-2500)}`))); });
   completion.catch(() => {});
   try {
-    for (let frame = 0; frame < FPS * SECONDS; frame++) {
+    await once(encoder, 'spawn');
+    for (let frame = 0; frame < renderFps * SECONDS; frame++) {
       if (encoderError) throw encoderError;
-      const svg = frameSvg(data, frame / FPS, art).replace('font-family="thmanyah sans"', 'font-family="'+art.fontFamily+'"');
+      const svg = frameSvg(data, frame / renderFps, art).replace('font-family="thmanyah sans"', 'font-family="'+art.fontFamily+'"');
       const render = new Resvg(svg, { fitTo: { mode: 'width', value: width }, font: { fontFiles: art.fontFiles, loadSystemFonts: false, defaultFontFamily: art.fontFamily } }).render();
       if (input.demo && [36, 120, 264, 360, 432].includes(frame)) fs.writeFileSync(output.replace(/\.mp4$/i, `-frame-${frame}.png`), render.asPng());
       if (!encoder.stdin.write(render.pixels)) await once(encoder.stdin, 'drain');
-      if (frame % 72 === 0) console.log(`Rendering ${Math.round(frame / (FPS * SECONDS) * 100)}%`);
+      if (frame % (3 * renderFps) === 0) console.log(`Rendering ${Math.round(frame / (renderFps * SECONDS) * 100)}%`);
     }
     encoder.stdin.end();
     await completion;
-  } catch (error) { encoder.kill(); throw error; }
+  } catch (error) {
+    if (error.code === 'EPIPE') await completion;
+    encoder.kill();
+    throw error;
+  }
   finally { process.removeListener('SIGTERM', stopEncoder); }
   const metrics = { width, height, fps: FPS, seconds: SECONDS, wallSeconds: +((performance.now() - started) / 1000).toFixed(2), rendererPeakMiB: +(process.resourceUsage().maxRSS / 1024).toFixed(1), fileMiB: +(fs.statSync(output).size / 1048576).toFixed(2), encoder: stderr.split(/[\r\n]+/).filter(line => line.startsWith('bench:')), databaseRequests: 0, networkRequests: 0 };
   fs.writeFileSync(output.replace(/\.mp4$/i, '-metrics.json'), JSON.stringify(metrics, null, 2));
