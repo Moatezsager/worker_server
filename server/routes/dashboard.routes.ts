@@ -19,7 +19,9 @@ import {
   broadcastRateChanges,
   broadcastOfficialRates,
   getBroadcastDisplayRank,
-  getBroadcastQueueStatus, 
+  getBroadcastQueueStatus,
+  getFacebookReelStatus,
+  startFacebookReel,
   flushBroadcastQueueImmediately, 
   clearBroadcastQueue,
   resetBroadcastCooldown,
@@ -195,6 +197,7 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
     },
     broadcastConfig: {
       facebookReelsEnabled: appConfig.facebookReelsEnabled === true,
+      facebookReel: getFacebookReelStatus(),
       facebookPostTimes: appConfig.facebookPostTimes || ['14:00', '18:00', '22:00'],
       minBroadcastIntervalMinutes: appConfig.minBroadcastIntervalMinutes ?? 20,
       minPriceChangeThreshold: appConfig.minPriceChangeThreshold ?? 0.015,
@@ -272,6 +275,7 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
     },
     broadcastConfig: {
       facebookReelsEnabled: appConfig.facebookReelsEnabled === true,
+      facebookReel: getFacebookReelStatus(),
       facebookPostTimes: appConfig.facebookPostTimes || ['14:00', '18:00', '22:00'],
       minBroadcastIntervalMinutes: appConfig.minBroadcastIntervalMinutes ?? 20,
       minPriceChangeThreshold: appConfig.minPriceChangeThreshold ?? 0.015,
@@ -575,6 +579,18 @@ dashboardRouter.post("/api/dashboard/broadcast-custom", async (req: Request, res
     addLog("error", "البث والنشر", `فشل إرسال المنشور: ${err?.message || err}`);
     return res.status(500).json({ success: false, error: err?.message || String(err) });
   }
+});
+
+dashboardRouter.get('/api/dashboard/broadcast/reel', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(getFacebookReelStatus());
+});
+
+dashboardRouter.post('/api/dashboard/broadcast/reel', (_req, res) => {
+  if (!startFacebookReel(true)) {
+    return res.status(409).json({ success: false, error: 'تعذر بدء الريلز: تحقق من حالة النشر وإعدادات صفحة فيسبوك.', ...getFacebookReelStatus() });
+  }
+  return res.status(202).json({ success: true, ...getFacebookReelStatus() });
 });
 
 // ─── 5b. Smart Broadcast Queue Telemetry & Management ───

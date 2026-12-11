@@ -6,7 +6,7 @@ async function main() {
   const f = fixture(), calls = [];
   let wrongPage = false, marked = false;
   const service = f.load('server/services/facebook-reel.service.ts', {
-    '../db': {}, ...Object.fromEntries(['child_process','fs/promises','os','path','util'].map(name => ['node:' + name, require('node:' + name)]))
+    '../db': {}, ...Object.fromEntries(['child_process','fs/promises','os','path','util','crypto'].map(name => ['node:' + name, require('node:' + name)]))
   }, { URLSearchParams, fetch: async (url, options) => {
     const phase = url.includes('rupload.') ? 'bytes' : options.body?.get('upload_phase') || 'identity';
     calls.push(phase);

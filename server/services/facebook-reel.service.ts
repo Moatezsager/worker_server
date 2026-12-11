@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { supabase } from '../db';
-import type { Rates } from '../types';
+import { createHash } from 'node:crypto';
 
 const ids = ['USD', 'USD_CHECKS', 'EUR'];
 const maxRows = 500;
@@ -34,7 +34,7 @@ export function reelHistory(rows: { usd?: number; rates?: Record<string, number>
   return [...points.values()];
 }
 
-export async function prepareScheduledReel(rates: Rates, date: string) {
+export async function prepareScheduledReel(date: string, admit: (revision: string) => void) {
   const generatedAt = new Date();
   const { data, error } = await supabase!.from('parallel_rates')
     .select('usd,rates,recorded_at,last_changed')
@@ -42,6 +42,26 @@ export async function prepareScheduledReel(rates: Rates, date: string) {
     .lte('recorded_at', generatedAt.toISOString())
     .order('recorded_at', { ascending: false }).limit(maxRows + 1).abortSignal(AbortSignal.timeout(8000));
   if (error || !data || data.length > maxRows) throw new Error('تعذر قراءة سجل الريلز ضمن الحد المسموح.');
+  const latest = data[0];
+  const recorded = Date.parse(latest?.recorded_at || '');
+  if (!Number.isFinite(recorded) || recorded > +generatedAt) throw new Error('لا توجد لقطة أسعار صالحة.');
+  const parallel = { ...latest.rates, USD: latest.usd };
+  const changed = latest?.last_changed || {};
+  const midnight = Date.parse(date + 'T00:00:00+02:00');
+  const labels = { USD: 'دولار كاش', USD_CHECKS: 'دولار صكوك', EUR: 'يورو', GOLD_SCRAP_18: 'ذهب كسر 18' };
+  const eligible = Object.entries(labels).flatMap(([id, label]) => {
+    const stamp = Date.parse(changed[id] || '');
+    const value = parallel[id];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 ||
+      !Number.isFinite(stamp) || stamp < midnight || stamp > recorded) return [];
+    return [{ id, label, price: value.toFixed(2) }];
+  });
+  if (!eligible.some(item => ids.includes(item.id))) throw new Error('لا توجد أسعار عملات بتحديث مؤكد اليوم.');
+  const revision = createHash('sha256').update(JSON.stringify(eligible)).digest('hex');
+  admit(revision);
+  const caption = ['ملخص السوق الموازي', ...eligible.map(item =>
+    `${item.label}: ${item.price} د.ل${item.id === 'GOLD_SCRAP_18' ? ' للجرام' : ''}`), 'أسعار استرشادية.'].join('\n');
+  const rates = { parallel, lastChanged: { parallel: changed } };
   const history = reelHistory(data, +generatedAt);
   if (history.length < 2) throw new Error('لا توجد نقاط كافية لرسم حركة السوق.');
   const dir = await mkdtemp(path.join(os.tmpdir(), 'market-reel-'));
@@ -55,7 +75,7 @@ export async function prepareScheduledReel(rates: Rates, date: string) {
     });
     const size = (await stat(output)).size;
     if (!size || size > maxBytes) throw new Error('حجم فيديو الريلز غير صالح.');
-    return { video: await readFile(output), credit: template === 'briefing'
+    return { video: await readFile(output), revision, caption, credit: template === 'briefing'
       ? (await readFile(path.resolve('assets/clean-soul-credit.txt'), 'utf8')).trim() : '' };
   } finally {
     await rm(dir, { recursive: true, force: true });

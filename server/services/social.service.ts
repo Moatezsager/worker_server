@@ -1130,15 +1130,6 @@ export async function processFacebookSchedule(): Promise<boolean> {
       persistBroadcastQueue(); await flushBroadcastQueueState(); return false;
     }
     if (Date.now() >= expiresAt) return false;
-    let reel: Awaited<ReturnType<typeof prepareScheduledReel>> | undefined;
-    if (appConfig.facebookReelsEnabled === true && (isFriday || slot === times[0])) {
-      const snapshot = structuredClone(rates);
-      try {
-        reel = await prepareScheduledReel(snapshot, local.dateStr);
-      } catch {
-        addLog('warn', 'نشرات فيسبوك', 'تعذر تجهيز الريلز؛ ستُستخدم صورة النشرة.', { stage: 'facebook-reel', slot });
-      }
-    }
     if (Date.now() >= expiresAt || !ownsAccountLease() || publishingStopped) return false;
     // A crash after provider acceptance is ambiguous: never blindly replay this slot.
     facebookSchedule.slots[slot] = 'sending'; facebookSchedule.lastError = '';
@@ -1146,34 +1137,20 @@ export async function processFacebookSchedule(): Promise<boolean> {
     if (queueCheckpointStatus.lastError || !ownsAccountLease() || publishingStopped || Date.now() >= expiresAt) {
       delete facebookSchedule.slots[slot]; throw new Error(queueCheckpointStatus.lastError || 'توقفت ملكية النشر.');
     }
-    let result: { id: string; post_id?: string };
-    if (reel && appConfig.facebookReelsEnabled !== true) reel = undefined;
-    if (reel) {
-      try {
-        result = await publishScheduledReel(reel.video, appConfig.facebookPageId, appConfig.facebookAccessToken, [facebookPostText(card.caption), reel.credit].filter(Boolean).join('\n\n'),
-          () => Date.now() < expiresAt && ownsAccountLease() && !publishingStopped && appConfig.facebookReelsEnabled === true && !!appConfig.facebookAutoPost,
-          () => { sending = true; });
-      } catch (error) {
-        if (!sending) delete facebookSchedule.slots[slot];
-        throw error;
-      }
-    } else {
-      const form = new FormData();
-      form.set('source', new Blob([card.image], { type: 'image/png' }), `market-${local.dateStr}-${slot.replace(':', '')}.png`);
-      form.set('caption', facebookPostText(card.caption));
-      form.set('alt_text_custom', card.caption.slice(0, 1000));
-      sending = true;
-      const response = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(appConfig.facebookPageId)}/photos`, {
-        method: 'POST', headers: { Authorization: `Bearer ${appConfig.facebookAccessToken}` }, body: form, signal: AbortSignal.timeout(20000)
-      });
-      result = await response.json() as { id: string; post_id?: string };
-      if (!response.ok || 'error' in (result || {}) || !result?.id) throw new Error(`Facebook photo upload failed (${response.status}).`);
-    }
+    const form = new FormData();
+    form.set('source', new Blob([card.image], { type: 'image/png' }), `market-${local.dateStr}-${slot.replace(':', '')}.png`);
+    form.set('caption', facebookPostText(card.caption));
+    form.set('alt_text_custom', card.caption.slice(0, 1000));
+    sending = true;
+    const response = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(appConfig.facebookPageId)}/photos`, {
+      method: 'POST', headers: { Authorization: `Bearer ${appConfig.facebookAccessToken}` }, body: form, signal: AbortSignal.timeout(20000)
+    });
+    const result = await response.json() as { id?: string; post_id?: string; error?: { message?: string } };
+    if (!response.ok || result?.error || !result?.id) throw new Error(result?.error?.message || `Facebook photo upload failed (${response.status}).`);
     facebookSchedule.slots[slot] = 'posted'; facebookSchedule.revision = card.revision;
     facebookBroadcastStatus.status = 'ok'; facebookBroadcastStatus.lastError = ''; facebookBroadcastStatus.lastSuccessTime = new Date().toISOString();
     persistBroadcastQueue(); await flushBroadcastQueueState();
-    const commentTarget = result.post_id || (!reel ? result.id : undefined);
-    if (commentTarget) await addFacebookLinksComment(commentTarget, `نشرة ${slot}`);
+    await addFacebookLinksComment(result.post_id || result.id, `نشرة ${slot}`);
     addBroadcastLog({ platform: 'facebook', currency_ids: ['MARKET_SNAPSHOT'], status: 'success', attempts: 1 });
     addLog('info', 'نشرات فيسبوك', `نُشرت نشرة ${slot}؛ الروابط في أول تعليق.`, { stage: 'facebook-schedule', date: local.dateStr, slot });
     persistBroadcastQueue(); await flushBroadcastQueueState();
@@ -1195,6 +1172,74 @@ export async function processFacebookSchedule(): Promise<boolean> {
     return false;
   } finally { facebookScheduleSending = false; }
 }
+
+const REEL_HOUR = 20;
+let facebookReelDelivery: { date: string; revision: string; status: 'sending' | 'posted' | 'uncertain' } | undefined;
+let facebookReelBusy = false;
+let facebookReelLastAttempt = 0;
+let facebookReelMessage = '';
+
+export function getFacebookReelStatus() {
+  const today = getLibyaTimeInfo().dateStr;
+  const delivery = facebookReelDelivery?.date === today ? facebookReelDelivery.status : null;
+  return { enabled: appConfig.facebookReelsEnabled === true, time: '20:00', busy: facebookReelBusy,
+    delivery, message: facebookReelMessage || (delivery === 'posted' ? 'نُشر ريلز اليوم.' :
+      delivery ? 'نتيجة نشر سابقة غير مؤكدة. راجع صفحة فيسبوك قبل إعادة النشر.' : '') };
+}
+
+export function startFacebookReel(manual: boolean) {
+  const now = Date.now(), local = getLibyaTimeInfo(new Date(now));
+  if (!manual && (!appConfig.facebookReelsEnabled || local.hour !== REEL_HOUR || local.minute >= 30 ||
+    now - facebookReelLastAttempt < 5 * 60000 || facebookReelDelivery?.date === local.dateStr)) return false;
+  if (facebookReelBusy || publishingStopped || !supabase || !appConfig.facebookPageId || !appConfig.facebookAccessToken ||
+    facebookReelDelivery?.date === local.dateStr && facebookReelDelivery.status !== 'posted') return false;
+  facebookReelBusy = true;
+  facebookReelLastAttempt = now;
+  facebookReelMessage = 'جارٍ تجهيز أحدث الأسعار وتوليد الريلز…';
+  void publishFacebookReelJob(manual, local.dateStr);
+  return true;
+}
+
+async function publishFacebookReelJob(manual: boolean, date: string) {
+  let publishing = false;
+  let previous = facebookReelDelivery;
+  let revision = '';
+  let checkpointChanged = false;
+  const expires = Date.parse(date + (manual ? 'T00:00:00+02:00' : 'T20:30:00+02:00')) + (manual ? 86400000 : 0);
+  const canPublish = () => !publishingStopped && ownsAccountLease() && Date.now() < expires &&
+    (manual || appConfig.facebookReelsEnabled === true);
+  try {
+    if (!await ensurePublishingOwnership()) throw new Error('في انتظار استلام ملكية النشر.');
+    previous = facebookReelDelivery;
+    const sameDay = previous?.date === date;
+    if (sameDay && (!manual || previous.status !== 'posted')) throw new Error('سبق تسجيل محاولة نشر ريلز اليوم.');
+    const reel = await prepareScheduledReel(date, value => {
+      if (sameDay && value === previous.revision) throw new Error('سبق نشر ريلز بهذه الأسعار اليوم.');
+    });
+    revision = reel.revision;
+    if (!canPublish()) throw new Error('انتهت نافذة النشر أو أُوقف النشر.');
+    facebookReelMessage = 'جارٍ رفع الريلز إلى فيسبوك…';
+    // Save the checkpoint before contacting Meta, to prevent a duplicate after restart.
+    facebookReelDelivery = { date, revision, status: 'sending' };
+    checkpointChanged = true;
+    persistBroadcastQueue(); await flushBroadcastQueueState();
+    if (queueCheckpointStatus.lastError || !canPublish()) throw new Error('تعذر تأكيد حفظ حالة النشر.');
+    const result = await publishScheduledReel(reel.video, appConfig.facebookPageId!, appConfig.facebookAccessToken!,
+      [reel.caption, reel.credit].filter(Boolean).join('\n\n'), canPublish, () => { publishing = true; });
+    facebookReelDelivery = { date, revision, status: 'posted' };
+    facebookReelMessage = 'تم إرسال الريلز للنشر على فيسبوك.';
+    persistBroadcastQueue(); await flushBroadcastQueueState();
+    if (result.post_id) await addFacebookLinksComment(result.post_id, 'ملخص السوق');
+    addLog('info', 'ريلز فيسبوك', facebookReelMessage, { date, manual });
+  } catch (error) {
+    facebookReelDelivery = publishing ? { date, revision, status: 'uncertain' } : previous;
+    facebookReelMessage = publishing ? 'تعذر تأكيد النشر. راجع صفحة فيسبوك قبل إعادة المحاولة.'
+      : sanitizeErrorMessage(error) || 'تعذر تجهيز الريلز.';
+    addLog('warn', 'ريلز فيسبوك', facebookReelMessage, { date, manual });
+    if (checkpointChanged && ownsAccountLease()) { persistBroadcastQueue(); await flushBroadcastQueueState(); }
+  } finally { facebookReelBusy = false; }
+}
+
 
 export async function queueWeeklyReport(message: string, date: string, imageBase64: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !message || message.length > 10000 ||
@@ -1300,7 +1345,7 @@ export function stopSocialPublishing() {
 let queueBackupTimer: NodeJS.Timeout | null = null;
 let queueBackupWrite: Promise<unknown> = Promise.resolve();
 function queueSnapshot() {
-  return JSON.stringify({ items: [...smartBroadcastQueue.entries()], official: officialDelivery, weekly: weeklyDelivery, facebookSchedule,
+  return JSON.stringify({ items: [...smartBroadcastQueue.entries()], official: officialDelivery, weekly: weeklyDelivery, facebookSchedule, facebookReelDelivery,
     lastSocialBroadcastTime, savedAt: Date.now() });
 }
 function persistBroadcastQueue() {
@@ -1389,6 +1434,11 @@ export async function loadBroadcastQueueState(mergePending = false): Promise<boo
           /^([01]\d|2[0-3]):[0-5]\d$/.test(time) && ['sending', 'posted', 'skipped', 'uncertain'].includes(String(status))) &&
         typeof saved.facebookSchedule.revision === 'string' && saved.facebookSchedule.revision.length < 4000 &&
         typeof saved.facebookSchedule.lastError === 'string') facebookSchedule = saved.facebookSchedule;
+    const reel = saved?.facebookReelDelivery;
+    if (reel && /^\d{4}-\d{2}-\d{2}$/.test(reel.date) &&
+        ['sending', 'posted', 'uncertain'].includes(reel.status) && /^[a-f0-9]{64}$/.test(reel.revision)) {
+      facebookReelDelivery = reel;
+    }
     if (typeof saved?.official?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.official.date) &&
         saved.official.delivered && saved.official.attempts && saved.official.retryAt && validDeliveryProgress(saved.official)) {
       officialDelivery = saved.official;
@@ -1558,6 +1608,7 @@ export async function processSmartBroadcastQueue(): Promise<boolean> {
 // Queue watchdog timer running every 30 seconds
 if (!smartBroadcastWatchdogInterval) {
   smartBroadcastWatchdogInterval = setInterval(() => {
+    startFacebookReel(false);
     processFacebookSchedule().catch(e => console.error('[Facebook Schedule]', sanitizeErrorMessage(e)));
     processWeeklyBroadcastQueue().catch(e => console.error('[Weekly Queue] Retry failed:', sanitizeErrorMessage(e)));
     if (smartBroadcastQueue.size > 0 && !smartBroadcastAggregationTimer) {

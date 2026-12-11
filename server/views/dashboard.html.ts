@@ -1823,11 +1823,6 @@ export function renderDashboardHtml(initialState?: any): string {
               <label class="form-label" style="font-size:12px;" for="setting-facebook-time-1">النشرة الثانية<input type="time" dir="ltr" id="setting-facebook-time-1" class="form-input font-num" value="18:00" oninput="this.dataset.dirty='true'"></label>
               <label class="form-label" style="font-size:12px;" for="setting-facebook-time-2">النشرة الثالثة<input type="time" dir="ltr" id="setting-facebook-time-2" class="form-input font-num" value="22:00" oninput="this.dataset.dirty='true'"></label>
             </div>
-            <label class="form-label" style="display:flex; align-items:center; gap:8px; margin-top:14px;">
-              <input type="checkbox" id="setting-facebook-reels" onchange="this.dataset.dirty='true'" ${initialState?.broadcastConfig?.facebookReelsEnabled ? 'checked' : ''}>
-              نشر ريلز فيسبوك تلقائيًا
-            </label>
-            <p style="font-size:12px; color:#cbd5e1;">يستبدل الريلز أول نشرة سوق مجدولة عند تفعيل النشر التلقائي لفيسبوك. عند إيقافه تُنشر الصورة في الموعد نفسه.</p>
             <p id="facebook-schedule-status" role="status" style="font-size:12px; color:#cbd5e1; margin-bottom:8px;"></p>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="previewFacebookMarketCard()" id="btn-fb-card-preview">
@@ -1908,6 +1903,20 @@ export function renderDashboardHtml(initialState?: any): string {
         </div>
       </div>
 
+      <section class="section-card" aria-labelledby="facebook-reel-heading">
+        <h3 id="facebook-reel-heading" style="font-size:14px;margin:0 0 8px;color:#38bdf8;">ريلز فيسبوك</h3>
+        <label class="form-label" style="display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="setting-facebook-reels" onchange="this.dataset.dirty='true'" ${initialState?.broadcastConfig?.facebookReelsEnabled ? 'checked' : ''}>
+          نشر ريلز تلقائيًا
+        </label>
+        <p style="font-size:12px;color:#cbd5e1;line-height:1.8;">موعد الريلز 20:00 بتوقيت طرابلس، مستقل عن مواعيد الصور. احفظ إعدادات النشر لتطبيق التغيير.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          <button type="button" class="btn btn-primary" id="facebook-reel-now" onclick="publishFacebookReelNow()">توليد ونشر ريلز الآن</button>
+          <button type="button" class="btn btn-secondary" onclick="saveBroadcastSettings()">حفظ إعداد الريلز</button>
+        </div>
+        <p id="facebook-reel-status" role="status" style="font-size:12px;color:#cbd5e1;margin:10px 0 0;"></p>
+      </section>
+
       <div class="section-card">
         <div style="font-size: 13px; font-weight: 700; color: #38bdf8; margin-bottom: 8px;">
           📢 إرسال ونشر رسالة مخصصة
@@ -1918,16 +1927,24 @@ export function renderDashboardHtml(initialState?: any): string {
           <button class="btn btn-secondary btn-sm" onclick="setBroadcastText('gold')">قالب أسعار الذهب</button>
         </div>
 
-        <textarea id="broadcast-input" style="width:100%; min-height:90px; background:#0f172a; border:1px solid #334155; border-radius:8px; color:#fff; padding:10px; font-size:13px;" placeholder="اكتب نص الرسالة هنا..."></textarea>
+        <label for="broadcast-input" class="form-label">نص الرسالة <span id="broadcast-char-count" style="color:#94a3b8;">0 / 4000</span></label>
+        <textarea id="broadcast-input" maxlength="4000" oninput="updateBroadcastCount()" style="width:100%; min-height:90px; background:#0f172a; border:1px solid #334155; border-radius:8px; color:#fff; padding:10px; font-size:13px;" placeholder="اكتب نص الرسالة هنا..."></textarea>
 
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top:8px;">
           <label style="font-size: 12px; display: flex; align-items: center; gap: 4px; cursor: pointer; color: #f59e0b;">
             <input type="checkbox" id="broadcast-test-check" checked>
-            <span>وضع تجريبي (Test Mode)</span>
+            <span>إرسال مع وسم تجريبي</span>
           </label>
 
-          <button class="btn btn-primary" onclick="submitBroadcast()">
-            📢 إرسال للمجموعات الآن
+          <label style="font-size:12px;">وجهة النشر
+            <select id="broadcast-target" class="form-input">
+              <option value="all">تيليجرام وفيسبوك</option>
+              <option value="telegram">تيليجرام فقط</option>
+              <option value="facebook">فيسبوك فقط</option>
+            </select>
+          </label>
+          <button type="button" id="broadcast-send" class="btn btn-primary" onclick="submitBroadcast()">
+            نشر الرسالة الآن
           </button>
         </div>
       </div>
@@ -2889,6 +2906,7 @@ export function renderDashboardHtml(initialState?: any): string {
       if (data.broadcastConfig) {
         const reelsToggle = document.getElementById('setting-facebook-reels');
         if (reelsToggle && !reelsToggle.dataset.dirty) reelsToggle.checked = data.broadcastConfig.facebookReelsEnabled === true;
+        if (data.broadcastConfig.facebookReel) renderFacebookReelStatus(data.broadcastConfig.facebookReel);
         (data.broadcastConfig.facebookPostTimes || ['14:00', '18:00', '22:00']).forEach((time, i) => {
           const input = document.getElementById('setting-facebook-time-' + i);
           if (input && document.activeElement !== input && !input.dataset.dirty) input.value = time;
@@ -4379,23 +4397,58 @@ export function renderDashboardHtml(initialState?: any): string {
       }
     }
 
+    function renderFacebookReelStatus(state) {
+      const button = document.getElementById('facebook-reel-now');
+      button.disabled = Boolean(state.busy || state.delivery === 'uncertain' || state.delivery === 'sending');
+      document.getElementById('facebook-reel-status').textContent = state.message || '';
+    }
+
+    async function publishFacebookReelNow() {
+      if (!confirm('سيُنشر الريلز على صفحة فيسبوك بعد اكتمال توليده. متابعة؟')) return;
+      const button = document.getElementById('facebook-reel-now');
+      button.disabled = true;
+      try {
+        const url = '/api/dashboard/broadcast/reel';
+        const res = await fetch(url, { method: 'POST' });
+        let state = await res.json();
+        if (!res.ok) {
+          renderFacebookReelStatus(state);
+          showToast(state.message || state.error || 'تعذر بدء الريلز', true);
+          return;
+        }
+        renderFacebookReelStatus(state);
+        for (let i = 0; state.busy && i < 49; i++) {
+          await new Promise(resolve => setTimeout(resolve, 5000));
+          const check = await fetch(url, { cache: 'no-store' });
+          if (!check.ok) throw new Error('تعذر قراءة حالة الريلز');
+          state = await check.json();
+          renderFacebookReelStatus(state);
+        }
+      } catch {
+        showToast('تعذر متابعة حالة الريلز. راجع الحالة قبل إعادة الطلب.', true);
+        button.disabled = false;
+      }
+    }
+
+    function updateBroadcastCount() {
+      document.getElementById('broadcast-char-count').textContent =
+        document.getElementById('broadcast-input').value.length + ' / 4000';
+    }
+
     function setBroadcastText(type) {
       const input = document.getElementById('broadcast-input');
-      if (!input) return;
-      const usd = currentRates?.parallel?.USD || currentRates?.parallel?.usd || 0;
-      const eur = currentRates?.parallel?.EUR || currentRates?.parallel?.eur || 0;
-      const gold = currentRates?.parallel?.GOLD || currentRates?.parallel?.GOLD_SCRAP_18 || 0;
-      if (type === 'rates' ? !(usd > 0 && eur > 0) : !(gold > 0)) {
-        showToast('لا توجد أسعار مؤكدة لهذا القالب بعد', true);
-        return;
-      }
-      const time = new Date().toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' });
-
-      if (type === 'rates') {
-        input.value = '📢 نشرة أسعار الصرف في طرابلس:\\n💵 الدولار: ' + Number(usd).toFixed(2) + ' د.ل\\n💶 اليورو: ' + Number(eur).toFixed(2) + ' د.ل\\n🕒 التوقيت: ' + time;
-      } else if (type === 'gold') {
-        input.value = '🪙 أسعار الذهب:\\n🥇 كسر 18: ' + Number(gold).toFixed(2) + ' د.ل\\n🕒 التوقيت: ' + time;
-      }
+      const rates = currentRates?.parallel || {};
+      const currencies = type === 'rates'
+        ? [['USD', 'دولار كاش'], ['USD_CHECKS', 'دولار صكوك'], ['EUR', 'يورو']]
+        : [['GOLD_SCRAP_18', 'ذهب كسر 18']];
+      const lines = currencies.flatMap(([id, label]) => {
+        const price = Number(rates[id] ?? rates[id.toLowerCase()]);
+        if (!Number.isFinite(price) || price <= 0) return [];
+        return [label + ': ' + price.toFixed(2) + (type === 'gold' ? ' د.ل للجرام' : ' د.ل لكل وحدة')];
+      });
+      if (!lines.length) return showToast('لا توجد أسعار محفوظة لهذا القالب', true);
+      input.value = [type === 'rates' ? 'أسعار السوق الموازي' : 'أسعار الذهب', '', ...lines, '', 'أسعار استرشادية.'].join('\\n');
+      updateBroadcastCount();
     }
 
     async function submitBroadcast() {
@@ -4409,12 +4462,15 @@ export function renderDashboardHtml(initialState?: any): string {
         return;
       }
 
+      const button = document.getElementById('broadcast-send');
+      const target = document.getElementById('broadcast-target').value;
+      button.disabled = true;
       showToast('جاري الإرسال...');
       try {
         const res = await fetch('/api/dashboard/broadcast-custom', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message, isTest, target: 'all' })
+          body: JSON.stringify({ message, isTest, target })
         });
         const data = await res.json();
         if (data.success) {
@@ -4424,7 +4480,7 @@ export function renderDashboardHtml(initialState?: any): string {
         }
       } catch (err) {
         showToast('خطأ: ' + err.message, true);
-      }
+      } finally { button.disabled = false; }
     }
 
     async function clearLiveLogs() {

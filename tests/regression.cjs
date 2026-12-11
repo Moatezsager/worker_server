@@ -1504,39 +1504,69 @@ test('Facebook scheduled publication uploads PNG and a link-free caption; links 
   assert.equal(await env.restore().processFacebookSchedule(), false, 'Comment failure never duplicates the image');
 });
 
-test('A scheduled Reel replaces one photo and an ambiguous finish is not repeated', async () => {
+test('Photos retain their slots and a separate Reel runs at 20:00 only once, including after restart', async () => {
+  const settle = async social => {
+    for (let i = 0; i < 25 && social.getFacebookReelStatus().busy; i++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(social.getFacebookReelStatus().busy, false);
+  };
   for (const ambiguous of [false, true]) {
-    const f = fixture();
+    const f = fixture(), revision = 'a'.repeat(64);
     let sends = 0;
     const env = scheduledFixture(f, { reel: {
-      prepareScheduledReel: async () => ({ video: Buffer.from('video fixture'), credit: 'Music: Clean Soul — Kevin MacLeod' }),
+      prepareScheduledReel: async (_date, admit) => {
+        admit(revision);
+        return { video: Buffer.from('video fixture'), revision, caption: 'أسعار اليوم', credit: 'Music: Clean Soul' };
+      },
       publishScheduledReel: async (_video, _page, _token, caption, canPublish, markPublishing) => {
         assert(caption.includes('Music: Clean Soul'));
         assert.equal(canPublish(), true);
-        markPublishing(); sends++;
+        markPublishing();
+        sends++;
         if (ambiguous) throw Error('Finish timed out');
         return { id: '123' };
       }
     } });
     f.advance(2 * 3600000);
-    assert.equal(await env.social.processFacebookSchedule(), !ambiguous);
-    assert.equal(env.social.getBroadcastQueueStatus().facebookSchedule.slots['14:00'], ambiguous ? 'uncertain' : 'posted');
-    assert.equal(await env.restore().processFacebookSchedule(), false);
-    assert.equal(sends, 1);
-    assert.equal(env.counts.facebook, 0, 'Never send a photo on top of a Reel finish attempt');
+    assert.equal(env.social.startFacebookReel(false), false);
+    assert.equal(await env.social.processFacebookSchedule(), true);
+    assert.equal(env.counts.facebook, 1);
+    f.advance(6 * 3600000);
+    assert.equal(env.social.startFacebookReel(false), true);
+    assert.equal(env.social.startFacebookReel(true), false, 'Only one concurrent renderer');
+    await settle(env.social);
+    assert.equal(env.social.getFacebookReelStatus().delivery, ambiguous ? 'uncertain' : 'posted');
+    assert.equal(env.counts.facebook, 1, 'Reel activity does not post photos');
+    assert.equal(env.social.getBroadcastQueueStatus().facebookSchedule.slots['14:00'], 'posted');
+    const restored = env.restore();
+    if (restored.startFacebookReel(true)) await settle(restored);
+    assert.equal(sends, 1, 'A restart cannot repeat identical prices or an uncertain upload');
+    f.advance(2 * 3600000);
+    f.rates.parallel.USD = 9.8;
+    f.rates.lastUpdated = new f.Clock().toISOString();
+    assert.equal(await restored.processFacebookSchedule(), true, 'The later photo slot is unaffected');
+    assert.equal(env.counts.facebook, 2);
   }
 });
 
-test('Disabling the Facebook Reel switch keeps the scheduled photo', async () => {
-  const f = fixture();
-  let renders = 0;
+test('Manual Reel can publish outside its window even when automatic Reels and automatic photos are off', async () => {
+  const f = fixture(), revision = 'b'.repeat(64);
+  let renders = 0, sends = 0;
   const env = scheduledFixture(f, { reelsEnabled: false, reel: {
-    prepareScheduledReel: async () => { renders++; throw Error('Reels are disabled'); }
+    prepareScheduledReel: async (_date, admit) => { renders++; admit(revision); return { video: Buffer.from('video'), revision, caption: 'أسعار اليوم' }; },
+    publishScheduledReel: async (_video, _page, _token, _caption, canPublish, markPublishing) => {
+      assert(canPublish()); markPublishing(); sends++; return { id: '123' };
+    }
   } });
-  f.advance(2 * 3600000);
-  assert.equal(await env.social.processFacebookSchedule(), true);
+  f.advance(8 * 3600000);
+  assert.equal(env.social.startFacebookReel(false), false);
   assert.equal(renders, 0);
-  assert.equal(env.counts.facebook, 1);
+  f.config.facebookAutoPost = false;
+  f.advance(3600000);
+  assert.equal(env.social.startFacebookReel(true), true);
+  for (let i = 0; i < 25 && env.social.getFacebookReelStatus().busy; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(env.social.getFacebookReelStatus().delivery, 'posted');
+  assert.equal(sends, 1);
+  assert.equal(env.counts.facebook, 0);
 });
 
 test('Friday waits after 16:00 for fresh prices, then posts once even across restart', async () => {
