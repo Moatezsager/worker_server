@@ -31,9 +31,9 @@ function prepareData(input) {
   const currentDay = tripoliDate(now);
   const quotes = [...IDS, 'GOLD_SCRAP_18'].map(id => {
     const price = input.rates?.parallel?.[id], at = Date.parse(input.rates?.lastChanged?.parallel?.[id]);
-    return positive(price) && Number.isFinite(at) && at <= now && tripoliDate(at) === currentDay ? { id, price, at } : null;
+    return positive(price) && Number.isFinite(at) && at <= now ? { id, price, at } : null;
   }).filter(Boolean);
-  if (!quotes.some(q => IDS.includes(q.id))) throw Error('No currency has an eligible changed-today price');
+  if (!quotes.some(q => IDS.includes(q.id))) throw Error('No currency has an eligible recorded price');
   const rows = input.history.map(row => ({ ...row, at: Date.parse(row.time) }))
     .filter(row => Number.isFinite(row.at) && row.at <= now && row.at >= now - 48 * 3600000)
     .sort((a, b) => a.at - b.at);

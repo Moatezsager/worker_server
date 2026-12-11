@@ -21,7 +21,7 @@ module.exports = function createEditorial({ xml, clock, weekday, ease, IDS, LABE
       if(scene===0){
         const pair=data.spread;
         const quote=data.quotes.find(item=>IDS.includes(item.id));
-        base+=text(994,465,72,pair ? 'كم فرق الكاش عن الصكوك؟' : LABELS[quote.id]+' اليوم',paper,700);
+        base+=text(994,465,72,pair ? 'كم فرق الكاش عن الصكوك؟' : LABELS[quote.id],paper,700);
         if(!pair) base+=show(text(994,788,144,quote.price.toFixed(2),mint,700)+
           text(994,880,38,'د.ل لكل وحدة','#c1baca')+text(994,1090,43,'كيف تحرّك السعر اليوم؟',paper,700),-.2);
         if(pair){
@@ -33,7 +33,6 @@ module.exports = function createEditorial({ xml, clock, weekday, ease, IDS, LABE
           base+=show(path('M86 1035H994 M540 1090V1306','none','#4b4c5f',2)+
             text(948,1137,36,'دولار كاش',mint,700)+text(947,1252,72,pair.cash.toFixed(2),paper,700)+
             text(497,1137,36,'دولار صكوك',red,700)+text(496,1252,72,pair.checks.toFixed(2),paper,700),.68,0,25);
-          base+=show(text(994,1430,27,'وقت الرصد المشترك · '+clock(pair.at)+' بتوقيت طرابلس','#c1baca'),1.0);
         }
       } else if(scene===1){
         base+=show(text(994,465,76,'حركة السوق',paper,700)+text(994,540,30,'د.ل لكل وحدة · مقياس مشترك','#c1baca'));
@@ -64,14 +63,13 @@ module.exports = function createEditorial({ xml, clock, weekday, ease, IDS, LABE
         graph+=IDS.map((id,i)=>path('M'+(975-i*270)+' 634h-30','none',colors[i],6)+text(929-i*270,644,29,LABELS[id],colors[i],700)).join('');
         base+=show(graph,.10,0,24);
       } else if(scene===2){
-        base+=show(text(994,465,76,'أسعار اليوم',paper,700)+text(994,540,30,'د.ل لكل وحدة من العملة','#c1baca'));
+        base+=show(text(994,465,76,'أحدث الأسعار',paper,700)+text(994,540,30,'د.ل لكل وحدة من العملة','#c1baca'));
         for(const [i,id] of IDS.entries()){
           const quote=data.quotes.find(item=>item.id===id), y=724+i*214;
           base+=show(path('M86 '+(y-97)+'H994','none','#4b4c5f',2)+
             path('M989 '+(y-57)+'v91','none',colors[i],5)+
-            text(956,y-8,40,LABELS[id],colors[i],700)+
-            text(89,y+27,84,quote?quote.price.toFixed(2):'—',paper,700,'start')+
-            text(956,y+51,27,quote?'آخر تغيّر · '+clock(quote.at):'لا تحديث مؤهل','#c1baca'),i*.12,0,24);
+            text(956,y+18,44,LABELS[id],colors[i],700)+
+            text(89,y+27,84,quote?quote.price.toFixed(2):'—',paper,700,'start'),i*.12,0,24);
         }
         const metal=data.quotes.find(item=>item.id==='GOLD_SCRAP_18');
         if(metal) base+=show(path('M86 1274H994','none','#4b4c5f',2)+text(956,1390,37,'ذهب كسر 18',red,700)+

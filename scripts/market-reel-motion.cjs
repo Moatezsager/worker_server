@@ -29,14 +29,14 @@ function frameSvg(data, seconds, art) {
     body = '<g transform="translate('+(-95+orbit*120)+' 0)" opacity=".28">'+[310,365,420].map(r =>
       '<circle cx="815" cy="1070" r="'+r+'" fill="none" stroke="#6aa78b" stroke-width="2"/>').join('')+'</g>';
     body += text(930,672,76,'إلى أين تحرّك السعر؟',white,700);
-    body += move(-.1,box(88,820,844,390,'#174b3c',28)+text(872,933,50,LABELS[cash.id]+' اليوم',white,700)+
+    body += move(-.1,box(88,820,844,390,'#174b3c',28)+text(872,933,50,LABELS[cash.id],white,700)+
       text(872,1082,146,cash.price.toFixed(2),lime,700)+text(872,1150,36,'د.ل لكل وحدة',white),-38,10);
   } else if (scene === 1) {
     body = move(0,text(930,495,83,'أسعار السوق',ink,700)+text(930,562,34,'د.ل لكل وحدة من العملة',muted));
     body += IDS.map((id,i) => {
       const q=quote(id), y=635+i*196;
       return move(.19+i*.18,box(86,y,846,169,i===0?'#e3eccd':'#fffdf3',21)+box(915,y+23,6,122,['#327859','#aa7531','#4478a8'][i],3)+
-        text(875,y+66,44,LABELS[id],ink,700)+text(875,y+121,29,q ? 'آخر تغيّر '+clock(q.at) : 'لا تحديث مؤهل اليوم',muted)+
+        text(875,y+101,44,LABELS[id],ink,700)+
         text(128,y+111,78,q ? q.price.toFixed(2) : '—',ink,700,'start'),-45,0);
     }).join('');
     if(goldQuote) body += move(.85,box(86,1242,846,122,ink,19)+text(875,1317,36,'ذهب كسر 18',gold,700)+
@@ -82,8 +82,7 @@ function frameSvg(data, seconds, art) {
     body+=move(.22,box(86,629,846,302,ink,28)+text(869,807,150,amount,lime,700)+text(869,880,39,'د.ل لكل دولار',white),-45,8);
     if(pair) body+=move(.55,
       line(86,1005,931,1005,'#95a884')+text(927,1070,32,'دولار كاش',muted,700)+text(87,1073,51,pair.cash.toFixed(2),ink,700,'start')+
-      line(86,1122,931,1122,'#95a884')+text(927,1187,32,'دولار صكوك',muted,700)+text(87,1190,51,pair.checks.toFixed(2),ink,700,'start')+
-      line(86,1238,931,1238,'#95a884')+text(927,1314,29,'لقطة مشتركة · توقيت طرابلس',muted,700)+text(87,1314,33,clock(pair.at),ink,700,'start'));
+      line(86,1122,931,1122,'#95a884')+text(927,1187,32,'دولار صكوك',muted,700)+text(87,1190,51,pair.checks.toFixed(2),ink,700,'start'));
   } else {
     const scale = .82 + .18 * ease(t / .7);
     body = move(0, '<g transform="translate(540 840) scale('+scale+') translate(-540 -840)">'+

@@ -48,6 +48,9 @@ async function main() {
     last_changed: { USD: '2026-10-12T10:05:00Z', USD_CHECKS: at } };
   assert(service.ambiguousReelChecks([carried, duplicated]).has(Date.parse(at)));
   assert(!service.reelHistory([carried, duplicated], Date.parse(carried.recorded_at)).some(p => p.observed.parallel.includes('USD_CHECKS')));
+  assert.equal(service.latestReelQuotes([carried, duplicated, row]).get('USD_CHECKS').value, 12);
+  assert.equal(service.latestReelQuotes([carried, duplicated, row]).get('USD_CHECKS').at, Date.parse(earlier));
+  assert.equal(service.latestReelQuotes([carried, duplicated, row]).get('USD').value, 11.70);
   console.log('PASS Meta Reel phases, Page ownership, publication guard and stored observation provenance');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

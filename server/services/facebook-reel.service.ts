@@ -7,6 +7,7 @@ import { supabase } from '../db';
 import { createHash } from 'node:crypto';
 
 const ids = ['USD', 'USD_CHECKS', 'EUR'];
+const labels = { USD: 'دولار كاش', USD_CHECKS: 'دولار صكوك', EUR: 'يورو', GOLD_SCRAP_18: 'ذهب كسر 18' };
 const maxRows = 500;
 const maxBytes = 8 * 1024 * 1024;
 const renderTimeoutMs = 240_000;
@@ -33,6 +34,22 @@ export function ambiguousReelChecks(rows: ReelRateRow[]) {
     return Number.isFinite(observedAt) && observedAt === Date.parse(row.last_changed?.USD || '') &&
       row.usd !== undefined && row.usd === row.rates?.USD_CHECKS ? [observedAt] : [];
   }));
+}
+
+export function latestReelQuotes(rows: ReelRateRow[], ambiguousChecks = ambiguousReelChecks(rows)) {
+  const latest = new Map<string, { value: number; at: number }>();
+  for (const row of rows) {
+    const recorded = Date.parse(row.recorded_at);
+    if (!Number.isFinite(recorded)) continue;
+    for (const id of Object.keys(labels)) {
+      const at = Date.parse(row.last_changed?.[id] || '');
+      const value = id === 'USD' ? row.usd : row.rates?.[id];
+      if (!Number.isFinite(at) || at > recorded || typeof value !== 'number' || !Number.isFinite(value) || value <= 0 ||
+        (id === 'USD_CHECKS' && ambiguousChecks.has(at)) || at <= (latest.get(id)?.at ?? -Infinity)) continue;
+      latest.set(id, { value, at });
+    }
+  }
+  return latest;
 }
 
 export function reelHistory(rows: ReelRateRow[], now: number, ambiguousChecks = ambiguousReelChecks(rows)) {
@@ -71,24 +88,19 @@ export async function prepareScheduledReel(date: string, admit: (revision: strin
   const latest = data[0];
   const recorded = Date.parse(latest?.recorded_at || '');
   if (!Number.isFinite(recorded) || recorded > +generatedAt) throw new Error('لا توجد لقطة أسعار صالحة.');
-  const parallel = { ...latest.rates, USD: latest.usd };
-  const changed = latest?.last_changed || {};
   const ambiguousChecks = ambiguousReelChecks(data);
-  if (ambiguousChecks.has(Date.parse(changed.USD_CHECKS || ''))) delete parallel.USD_CHECKS;
-  const midnight = Date.parse(date + 'T00:00:00+02:00');
-  const labels = { USD: 'دولار كاش', USD_CHECKS: 'دولار صكوك', EUR: 'يورو', GOLD_SCRAP_18: 'ذهب كسر 18' };
+  const quotes = latestReelQuotes(data, ambiguousChecks);
   const eligible = Object.entries(labels).flatMap(([id, label]) => {
-    const stamp = Date.parse(changed[id] || '');
-    const value = parallel[id];
-    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 ||
-      !Number.isFinite(stamp) || stamp < midnight || stamp > recorded) return [];
-    return [{ id, label, price: value.toFixed(2) }];
+    const quote = quotes.get(id);
+    return quote ? [{ id, label, price: quote.value.toFixed(2) }] : [];
   });
-  if (!eligible.some(item => ids.includes(item.id))) throw new Error('لا توجد أسعار عملات بتحديث مؤكد اليوم.');
+  if (!eligible.some(item => ids.includes(item.id))) throw new Error('لا توجد أسعار عملات مؤكدة للنشرة.');
   const revision = createHash('sha256').update(JSON.stringify(eligible)).digest('hex');
   admit(revision);
   const caption = ['ملخص السوق الموازي', ...eligible.map(item =>
     `${item.label}: ${item.price} د.ل${item.id === 'GOLD_SCRAP_18' ? ' للجرام' : ''}`), 'أسعار استرشادية.'].join('\n');
+  const parallel = Object.fromEntries([...quotes].map(([id, quote]) => [id, quote.value]));
+  const changed = Object.fromEntries([...quotes].map(([id, quote]) => [id, new Date(quote.at).toISOString()]));
   const rates = { parallel, lastChanged: { parallel: changed } };
   const history = reelHistory(data, +generatedAt, ambiguousChecks);
   const dir = await mkdtemp(path.join(os.tmpdir(), 'market-reel-'));

@@ -29,7 +29,8 @@ assert(prepareData(negative).spread.amount < 0, 'Do not silently assume checks a
 const stale = structuredClone(input);
 stale.rates.lastChanged.parallel.EUR = '2026-12-10T17:00:00Z';
 stale.rates.lastChanged.parallel.USD_CHECKS = '2026-12-12T17:00:00Z';
-assert.deepEqual(prepareData(stale).quotes.map(q => q.id), ['USD', 'GOLD_SCRAP_18']);
+assert.deepEqual(prepareData(stale).quotes.map(q => q.id), ['USD', 'EUR', 'GOLD_SCRAP_18']);
+assert(!prepareData(stale).changes.some(q => q.id === 'EUR'), 'Yesterday’s latest quote cannot create a change today');
 const invalid = structuredClone(input); invalid.generatedAt = 'invalid';
 assert.throws(() => prepareData(invalid));
 assert.throws(() => prepareData({ ...input, history: new Array(5001).fill({}) }));
@@ -43,7 +44,7 @@ assert(svg.includes('11 / 12 / 2026'));
 assert(svg.includes('تابعنا لأسعار السوق كل يوم'));
 const editorial = prepareData({ ...input, template: 'briefing' });
 const at = second => frameSvg(editorial, second, { logo: '' });
-assert(at(2).includes('0.24') && at(2).includes('وقت الرصد المشترك'));
+assert(at(2).includes('0.24') && !at(2).includes('وقت الرصد المشترك'));
 assert(at(8).includes('مقياس مشترك'));
 assert(at(13).includes('د.ل لكل وحدة من العملة') && at(13).includes('12.30'));
 assert(at(18).includes('facebook.com/libyaindex') && at(18).includes('11/12/2026'));
@@ -66,7 +67,8 @@ for (const template of ['board', 'session']) {
   assert(content.includes('لا توجد نقاط رصد موثّقة'));
   assert(!content.includes('مقارنة بأول رصد اليوم'));
   assert(content.includes('facebook.com/libyaindex'));
-  assert(!content.includes('12.30'));
+  if (template === 'board') assert(content.includes('12.30'), 'The preceding day’s latest EUR remains in the quote table');
+  assert(!content.includes('آخر تغيّر'));
   assert(!/NaN|Infinity|100 دولار/.test(content));
 }
 console.log('PASS Reel prices, exact paired spread, observation admission, timestamps, limits and unit-only design');

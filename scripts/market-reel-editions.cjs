@@ -77,13 +77,13 @@ module.exports = function createEditions({ xml, clock, weekday, ease, IDS, LABEL
       const trendColor = change?.percent < 0 ? (board ? '#9d3432' : '#ff9c91') : (board ? '#176b52' : '#78e3b7');
       body = rect(92, 420, 842, 833, panel, board ? 28 : 4) +
         rect(92, 420, 842 * reveal, 9, accent) +
-        text(880, 596, 68, LABELS[hero.id] + ' اليوم', ink, 700) +
+        text(880, 596, 68, LABELS[hero.id], ink, 700) +
         enter(text(880, 865, 177, hero.price.toFixed(2), ink, 700) +
           text(880, 954, 49, 'دينار ليبي لكل وحدة', muted), seconds + .15, 0, 35) +
         (trend ? line(change.percent > 0 ? 'M153 1071V1037 M140 1050l13-13 13 13' : 'M153 1037V1071 M140 1058l13 13 13-13', trendColor, 6) +
           text(179, 1070, 52, Math.abs(change.percent).toFixed(2) + '%', trendColor, 700, 'start') : '') +
         (trend ? text(880, 1070, 31, 'مقارنة بأول رصد اليوم', muted) : '') +
-        text(880, 1158, 39, trend ? 'هل يستمر ' + direction + ' غدًا؟' : 'كيف تحرك السوق اليوم؟', ink, 700);
+        text(880, 1158, 39, trend ? 'هل يستمر ' + direction + ' غدًا؟' : 'كيف تحرك السوق؟', ink, 700);
     } else if (board && seconds < transitionAt) {
       const local = seconds - opening;
       body = text(914, 423, 74, 'أحدث الأسعار', ink, 700) +
@@ -91,7 +91,7 @@ module.exports = function createEditions({ xml, clock, weekday, ease, IDS, LABEL
       body += quotes.map((q, i) => {
         const y = 566 + i * 182;
         return enter(rect(92, y, 842, 159, panel, board ? 28 : 4) + rect(901, y + 37, 7, 72, palette[IDS.indexOf(q.id)], 3) +
-          text(871, y + 68, 39, LABELS[q.id], ink, 700) + text(871, y + 114, 27, clock(q.at), muted) +
+          text(871, y + 96, 44, LABELS[q.id], ink, 700) +
           text(119, y + 101, 83, q.price.toFixed(2), ink, 700, 'start'), local - i * .10, board ? 52 : 0, board ? 0 : 32);
       }).join('');
       if (gold) {
@@ -104,7 +104,7 @@ module.exports = function createEditions({ xml, clock, weekday, ease, IDS, LABEL
         text(882, 555, 66, 'ما الذي تغيّر اليوم؟', ink, 700) +
         text(882, 652, 42, LABELS[hero.id], accent, 700) +
         enter(text(882, 840, 137, hero.price.toFixed(2), ink, 700) +
-          text(882, 908, 41, 'د.ل · آخر رصد ' + clock(hero.at), muted), local) +
+          text(882, 908, 41, 'دينار ليبي لكل وحدة', muted), local) +
         (change ? enter(text(882, 1070, 39, 'أول رصد اليوم ' + change.firstPrice.toFixed(2) + ' د.ل', muted), local - .15)
           : text(882, 1070, 37, 'لا تتوفر قراءة سابقة مؤكدة اليوم', muted)) +
         text(902, 1400, 39, 'هل لاحظت حركة مماثلة في مدينتك؟', ink, 700);
