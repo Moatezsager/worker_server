@@ -33,6 +33,7 @@ const MAX_BANNED_IPS = 10000;
 let lastBanCleanup = 0;
 
 function banIp(ip: string, until: number) {
+  if (!ip || ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return;
   const now = Date.now();
   if (now - lastBanCleanup >= 60000) {
     for (const [key, expiry] of bannedIPs) if (expiry <= now) bannedIPs.delete(key);
@@ -266,7 +267,7 @@ export const premiumApiLimiter = rateLimit({
 
 export const publicApiLimiter = rateLimit({
   windowMs: appConfig.apiConfig?.rateLimitWindowMs || 60000,
-  max: appConfig.apiConfig?.rateLimitMaxRequests || 20,
+  limit: () => appConfig.apiConfig?.rateLimitMaxRequests || 20,
   handler: (req, res, next, options) => {
     const ip = req.ip || req.socket.remoteAddress;
     if (ip) {

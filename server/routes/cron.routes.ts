@@ -9,6 +9,7 @@ import {
   cronOfficialLimiter, 
   cronCleanupLimiter 
 } from "../middleware/security";
+import { sanitizeErrorMessage } from "../utils/logger";
 
 const router = express.Router();
 
@@ -63,7 +64,7 @@ router.get("/refresh-parallel", cronParallelLimiter, async (req: express.Request
       }
     });
   } catch (err) {
-    console.error("[Cron-Job] Parallel refresh failed:", err);
+    console.error("[Cron-Job] Parallel refresh failed:", sanitizeErrorMessage(err));
     if (!res.headersSent) {
       res.status(500).json({ success: false, error: "Internal server error during refresh" });
     }
@@ -114,10 +115,10 @@ router.get("/refresh-official", cronOfficialLimiter, async (req: express.Request
         last_sync: new Date().toISOString()
       }
     });
-  } catch (err) {
-    console.error("[Cron-Job-Official] Official refresh failed:", err);
+  } catch (err: any) {
+    console.error("[Cron-Job-Official] Official refresh failed:", sanitizeErrorMessage(err));
     if (!res.headersSent) {
-      res.status(500).json({ success: false, error: "Internal server error during official refresh", details: err ? String(err) : "Unknown", stack: err && err.stack ? err.stack : "" });
+      res.status(500).json({ success: false, error: "Internal server error during official refresh" });
     }
   }
 });
@@ -140,7 +141,7 @@ router.get("/cleanup-db", cronCleanupLimiter, async (req: express.Request, res: 
       details
     });
   } catch (err) {
-    console.error("[Maintenance] Cleanup failed:", err);
+    console.error("[Maintenance] Cleanup failed:", sanitizeErrorMessage(err));
     if (!res.headersSent && !res.destroyed) {
       res.status(500).json({ success: false, error: "Internal server error during cleanup" });
     }

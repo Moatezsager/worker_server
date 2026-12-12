@@ -10,8 +10,8 @@ import {
   isTelegramFetchEnabled, setTelegramFetchEnabled, 
   isWhatsAppFetchEnabled, setWhatsAppFetchEnabled, sourceHealth
 } from "../services/scraper.service";
-import { cleanupOldData, commitParallelRates, pipelineStatus, getRejectedRates } from "../services/db.service";
-import { cleanupUserLogs, monitorMemory } from "../services/maintenance.service";
+import { cleanupOldData, commitParallelRates, pipelineStatus, getRejectedRates, getRecentPersistedErrors } from "../services/db.service";
+import { cleanupUserLogs, monitorMemory, getMemoryHealth } from "../services/maintenance.service";
 import { extractRatesWithAI } from "../services/ai.service";
 import { 
   broadcastToSocialMedia, 
@@ -35,7 +35,7 @@ import { activeClient, initializeTelegram, disconnectTelegram } from "../../tele
 import { whatsappManager, isAutomaticWhatsAppSource } from "../services/whatsapp.service";
 import { requestFacebookMarketCard } from "../services/facebook-card.service";
 import { getTelegramCredentials, saveTelegramSession } from '../services/telegramSession.service';
-import { addLog, getRecentLogs, clearLogs } from "../utils/logger";
+import { addLog, getRecentLogs, clearLogs, getLogSummary, sanitizeErrorMessage } from "../utils/logger";
 import { renderDashboardHtml, renderLoginHtml } from "../views/dashboard.html";
 import { getRecentIngestedRecords } from "../services/ingestion.service";
 import { loginLimiter } from "../middleware/security";
@@ -52,6 +52,92 @@ import {
 } from "../middleware/auth";
 
 const dashboardRouter = Router();
+
+function safeErrorText(err: unknown): string {
+  const msg = typeof sanitizeErrorMessage === 'function'
+    ? sanitizeErrorMessage(err)
+    : ((err as any)?.message || String(err || ''));
+  return msg || 'حدث خطأ داخلي غير متوقع';
+}
+
+function buildDashboardTelemetryMeta(queueStatus: any, waStatus: any, tgConnected: boolean) {
+  const memory = typeof getMemoryHealth === 'function'
+    ? getMemoryHealth()
+    : (() => {
+        const mem = process.memoryUsage();
+        const heapUsedMb = Math.round(mem.heapUsed / (1024 * 1024));
+        const heapTotalMb = Math.round(mem.heapTotal / (1024 * 1024));
+        const rssMb = Math.round(mem.rss / (1024 * 1024));
+        const pressure: 'normal' | 'elevated' | 'critical' =
+          rssMb >= 420 || heapUsedMb >= 360 ? 'critical'
+            : rssMb >= 340 || heapUsedMb >= 280 ? 'elevated'
+            : 'normal';
+        return { heapUsedMb, heapTotalMb, rssMb, pressure };
+      })();
+
+  const logSummary = typeof getLogSummary === 'function'
+    ? getLogSummary()
+    : { bufferedErrors: 0, bufferedWarnings: 0, totalBuffered: 0, totalErrorsSinceBoot: 0, totalWarningsSinceBoot: 0, lastError: null };
+
+  const alerts: Array<{ level: 'critical' | 'error' | 'warn'; code: string; title: string; detail: string }> = [];
+  if (memory.pressure === 'critical') {
+    alerts.push({
+      level: 'critical',
+      code: 'high_memory',
+      title: 'استهلاك الذاكرة حرج على Render',
+      detail: `RSS ${memory.rssMb}MB / Heap ${memory.heapUsedMb}MB (حد الحاوية 512MB)`
+    });
+  } else if (memory.pressure === 'elevated') {
+    alerts.push({
+      level: 'warn',
+      code: 'elevated_memory',
+      title: 'ارتفاع ملحوظ في استهلاك الذاكرة',
+      detail: `RSS ${memory.rssMb}MB / Heap ${memory.heapUsedMb}MB`
+    });
+  }
+
+  if (pipelineStatus?.lastWebSyncError) {
+    alerts.push({
+      level: 'error',
+      code: 'web_sync_failed',
+      title: 'تعذر تأكيد مزامنة Web',
+      detail: pipelineStatus.lastWebSyncError
+    });
+  }
+
+  const hasTgCreds = !!(process.env.TELEGRAM_SESSION || appConfig.telegramSessionString);
+  if (hasTgCreds && !tgConnected) {
+    alerts.push({
+      level: 'warn',
+      code: 'telegram_disconnected',
+      title: 'جلسة تيليجرام غير متصلة',
+      detail: 'تحقق من حالة الاتصال أو صلاحية الجلسة في تبويبة الحسابات'
+    });
+  }
+
+  if (waStatus?.status === 'error' || waStatus?.status === 'scan_qr' || waStatus?.lastError) {
+    alerts.push({
+      level: 'warn',
+      code: 'whatsapp_issue',
+      title: waStatus?.status === 'scan_qr' ? 'واتساب بانتظار مسح رمز QR' : 'تنبيه اتصال واتساب',
+      detail: waStatus?.lastError || 'يرجى مراجعة حالة واتساب في تبويبة الحسابات'
+    });
+  }
+
+  const needsQueueReview = Array.isArray(queueStatus?.items) && queueStatus.items.some((item: any) =>
+    item?.lastError || Object.values(item?.attempts || {}).some((a: any) => Number(a) >= 4)
+  );
+  if (needsQueueReview || queueStatus?.facebookSchedule?.lastError) {
+    alerts.push({
+      level: 'warn',
+      code: 'broadcast_review',
+      title: 'نشر في الطابور يحتاج مراجعة',
+      detail: queueStatus?.facebookSchedule?.lastError || 'توجد عناصر تعذر إرسالها تلقائياً في تبويبة البث والنشر'
+    });
+  }
+
+  return { memory, logSummary, alerts };
+}
 
 // ─── 0. Public Authentication Endpoints (Rate Limited & Anti-Brute-Force) ───
 
@@ -152,7 +238,11 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
   }
 
   // If authenticated: render full administrative dashboard
-  const mem = process.memoryUsage();
+  const tgConnected = !!(activeClient && activeClient.connected);
+  const waStatusObj = whatsappManager.getStatus();
+  const queueStatus = getBroadcastQueueStatus();
+  const telemetryMeta = buildDashboardTelemetryMeta(queueStatus, waStatusObj, tgConnected);
+
   const uptimeSeconds = Math.floor((Date.now() - serverStartTime.getTime()) / 1000);
   const initialState = {
     status: "online",
@@ -160,13 +250,11 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
     timestamp: new Date().toISOString(),
     uptimeSeconds,
     buildSignature: getAppBuildSignature(),
-    memory: {
-      rssMb: Math.round(mem.rss / (1024 * 1024)),
-      heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
-      heapTotalMb: Math.round(mem.heapTotal / (1024 * 1024)),
-    },
-    telegramConnected: !!(activeClient && activeClient.connected),
-    whatsappStatus: whatsappManager.getStatus().status,
+    memory: telemetryMeta.memory,
+    logSummary: telemetryMeta.logSummary,
+    alerts: telemetryMeta.alerts,
+    telegramConnected: tgConnected,
+    whatsappStatus: waStatusObj.status,
     rates: {
       parallel: rates.parallel,
       official: rates.official,
@@ -176,13 +264,13 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
     recentLogs: getRecentLogs(60),
     accounts: {
       telegram: {
-        connected: !!(activeClient && activeClient.connected),
+        connected: tgConnected,
         channel: appConfig.telegramPostChannel || 'lydollar',
         hasSession: !!(process.env.TELEGRAM_SESSION || appConfig.telegramSessionString),
         apiId: process.env.TELEGRAM_API_ID || appConfig.telegramApiId || '',
         hasApiHash: !!(process.env.TELEGRAM_API_HASH || appConfig.telegramApiHash)
       },
-      whatsapp: whatsappManager.getStatus(),
+      whatsapp: waStatusObj,
       facebook: {
         pageId: appConfig.facebookPageId || '',
         hasToken: !!appConfig.facebookAccessToken,
@@ -211,7 +299,7 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
       telegramAutoPost: !!appConfig.telegramAutoPost,
       facebookAutoPost: !!appConfig.facebookAutoPost
     },
-    broadcastQueue: getBroadcastQueueStatus(),
+    broadcastQueue: queueStatus,
     pipeline: { sources: sourceHealth, ...pipelineStatus, telegram: telegramBroadcastStatus, facebook: facebookBroadcastStatus },
     rejectedRates: getRejectedRates(),
     terms: appConfig.terms.filter(t => t && t.id !== 'OFFICIAL_USD'),
@@ -229,7 +317,10 @@ dashboardRouter.use("/api/dashboard", requireAdmin);
 dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
   delete rates.parallel.OFFICIAL_USD;
   delete (rates.parallel as any).official_usd;
-  const mem = process.memoryUsage();
+  const tgConnected = !!(activeClient && activeClient.connected);
+  const waStatusObj = whatsappManager.getStatus();
+  const queueStatus = getBroadcastQueueStatus();
+  const telemetryMeta = buildDashboardTelemetryMeta(queueStatus, waStatusObj, tgConnected);
   const uptimeSeconds = Math.floor((Date.now() - serverStartTime.getTime()) / 1000);
 
   res.json({
@@ -238,13 +329,11 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
     timestamp: new Date().toISOString(),
     uptimeSeconds,
     buildSignature: getAppBuildSignature(),
-    memory: {
-      rssMb: Math.round(mem.rss / (1024 * 1024)),
-      heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
-      heapTotalMb: Math.round(mem.heapTotal / (1024 * 1024)),
-    },
-    telegramConnected: !!(activeClient && activeClient.connected),
-    whatsappStatus: whatsappManager.getStatus().status,
+    memory: telemetryMeta.memory,
+    logSummary: telemetryMeta.logSummary,
+    alerts: telemetryMeta.alerts,
+    telegramConnected: tgConnected,
+    whatsappStatus: waStatusObj.status,
     rates: {
       parallel: Object.fromEntries(Object.entries(rates.parallel).filter(([k]) => k !== 'OFFICIAL_USD')),
       official: rates.official,
@@ -254,13 +343,13 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
     recentLogs: getRecentLogs(60),
     accounts: {
       telegram: {
-        connected: !!(activeClient && activeClient.connected),
+        connected: tgConnected,
         channel: appConfig.telegramPostChannel || 'lydollar',
         hasSession: !!(process.env.TELEGRAM_SESSION || appConfig.telegramSessionString),
         apiId: process.env.TELEGRAM_API_ID || appConfig.telegramApiId || '',
         hasApiHash: !!(process.env.TELEGRAM_API_HASH || appConfig.telegramApiHash)
       },
-      whatsapp: whatsappManager.getStatus(),
+      whatsapp: waStatusObj,
       facebook: {
         pageId: appConfig.facebookPageId || '',
         hasToken: !!appConfig.facebookAccessToken,
@@ -289,7 +378,7 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
       telegramAutoPost: !!appConfig.telegramAutoPost,
       facebookAutoPost: !!appConfig.facebookAutoPost
     },
-    broadcastQueue: getBroadcastQueueStatus(),
+    broadcastQueue: queueStatus,
     pipeline: { sources: sourceHealth, ...pipelineStatus, telegram: telegramBroadcastStatus, facebook: facebookBroadcastStatus },
     rejectedRates: getRejectedRates(),
     terms: appConfig.terms.filter(t => t && t.id !== 'OFFICIAL_USD'),
@@ -427,7 +516,7 @@ dashboardRouter.post("/api/dashboard/trigger", async (req: Request, res: Respons
     }
   } catch (err: any) {
     addLog("error", "لوحة التحكم", `خطأ أثناء تنفيذ الإجراء ${action}: ${err?.message || err}`);
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -578,7 +667,7 @@ dashboardRouter.post("/api/dashboard/broadcast-custom", async (req: Request, res
     return res.json({ success: true, message: "تم إرسال الرسالة إلى قنوات النشر", result });
   } catch (err: any) {
     addLog("error", "البث والنشر", `فشل إرسال المنشور: ${err?.message || err}`);
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -620,7 +709,7 @@ dashboardRouter.post("/api/dashboard/broadcast/queue/flush", async (req: Request
     return res.json(result);
   } catch (err: any) {
     addLog("error", "البث والنشر", `فشل تفريغ طابور التحديثات: ${err?.message || err}`);
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -663,7 +752,7 @@ dashboardRouter.get("/api/dashboard/broadcast/queue/preview", (req: Request, res
     const preview = getBroadcastQueuePreview();
     res.json({ success: true, ...preview });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || String(err) });
+    res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -698,7 +787,7 @@ dashboardRouter.get("/api/dashboard/broadcast/facebook-card-preview", async (req
       imageBase64: card.empty ? null : `data:image/png;base64,${card.image.toString("base64")}`
     });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -794,7 +883,7 @@ dashboardRouter.get("/api/dashboard/sources", async (req: Request, res: Response
       whatsappReachableChats: reachableChats
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || String(err) });
+    res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -822,7 +911,7 @@ dashboardRouter.post("/api/dashboard/sources/telegram/add", async (req: Request,
       channels: appConfig.channels
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || String(err) });
+    res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -850,7 +939,7 @@ dashboardRouter.post("/api/dashboard/sources/telegram/edit", async (req: Request
       channels: appConfig.channels
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || String(err) });
+    res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -874,7 +963,7 @@ dashboardRouter.post("/api/dashboard/sources/telegram/delete", async (req: Reque
       channels: appConfig.channels
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || String(err) });
+    res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -889,7 +978,7 @@ dashboardRouter.post("/api/dashboard/sources/whatsapp/refresh", async (req: Requ
       chats
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || String(err) });
+    res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -920,7 +1009,7 @@ dashboardRouter.post("/api/dashboard/sources/whatsapp/toggle", async (req: Reque
 
     res.json({ success: true, item, whatsappSources: whatsappManager.getSources() });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || String(err) });
+    res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -947,7 +1036,7 @@ dashboardRouter.post("/api/dashboard/sources/whatsapp/add", async (req: Request,
 
     res.json({ success: true, message: "تم إضافة مصدر واتساب بنجاح", whatsappSources: whatsappManager.getSources() });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || String(err) });
+    res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -968,11 +1057,28 @@ dashboardRouter.post("/api/dashboard/sources/whatsapp/delete", async (req: Reque
 
     res.json({ success: true, message: "تم حذف المصدر بنجاح", whatsappSources: whatsappManager.getSources() });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || String(err) });
+    res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
-// ─── 6. Clear In-Memory Live Logs ───
+// ─── 6. Clear In-Memory Live Logs & On-Demand Logs Endpoint ───
+dashboardRouter.get("/api/dashboard/logs", async (req: Request, res: Response) => {
+  const source = req.query.source === 'persisted' ? 'persisted' : 'live';
+  const limit = Math.min(Math.max(1, Number(req.query.limit) || 60), 200);
+  const level = typeof req.query.level === 'string' ? req.query.level : 'all';
+  if (source === 'persisted') {
+    const rows = typeof getRecentPersistedErrors === 'function' ? await getRecentPersistedErrors(Math.min(limit, 30)) : [];
+    return res.json({ success: true, source: 'persisted', logs: rows });
+  }
+  const summary = typeof getLogSummary === 'function' ? getLogSummary() : undefined;
+  return res.json({
+    success: true,
+    source: 'live',
+    logs: typeof getRecentLogs === 'function' ? getRecentLogs(limit, level) : [],
+    summary
+  });
+});
+
 dashboardRouter.post("/api/dashboard/clear-logs", (req: Request, res: Response) => {
   clearLogs();
   addLog("info", "السجلات", "تم مسح السجلات الحية من الذاكرة");
@@ -1073,7 +1179,7 @@ dashboardRouter.post("/api/dashboard/accounts/telegram/send-code", async (req: R
     });
   } catch (err: any) {
     addLog("error", "تسجيل دخول تيليجرام", `فشل إرسال كود التحقق: ${err?.message || err}`);
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -1090,7 +1196,7 @@ dashboardRouter.post("/api/dashboard/accounts/telegram/verify-code", async (req:
     return res.json(result);
   } catch (err: any) {
     addLog("error", "تسجيل دخول تيليجرام", `فشل التحقق من الكود: ${err?.message || err}`);
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -1107,7 +1213,7 @@ dashboardRouter.post("/api/dashboard/accounts/telegram/verify-2fa", async (req: 
     return res.json(result);
   } catch (err: any) {
     addLog("error", "تسجيل دخول تيليجرام", `فشل التحقق من كلمة المرور الثنائية: ${err?.message || err}`);
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -1122,7 +1228,7 @@ dashboardRouter.post("/api/dashboard/accounts/telegram/reconnect", async (req: R
       connected: !!(activeClient && activeClient.connected)
     });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -1133,7 +1239,7 @@ dashboardRouter.post("/api/dashboard/accounts/telegram/disconnect", async (req: 
     await disconnectTelegram();
     return res.json({ success: true, message: "تم قطع اتصال تيليجرام" });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -1160,7 +1266,7 @@ dashboardRouter.post("/api/dashboard/accounts/whatsapp/init", async (req: Reques
       status: whatsappManager.getStatus()
     });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -1176,7 +1282,7 @@ dashboardRouter.post("/api/dashboard/accounts/whatsapp/reset-reconnect", async (
       status: whatsappManager.getStatus()
     });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -1191,7 +1297,7 @@ dashboardRouter.post("/api/dashboard/accounts/whatsapp/disconnect", async (req: 
       status: whatsappManager.getStatus()
     });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 
@@ -1219,7 +1325,7 @@ dashboardRouter.post("/api/dashboard/accounts/facebook/test", async (req: Reques
     const result = await broadcastToSocialMedia("منشور تجريبي من لوحة تحكم مؤشر الدينار الليبي", true, "facebook", true);
     return res.json({ success: true, message: "تم نشر الرسالة التجريبية على فيسبوك بنجاح!", result });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message || String(err) });
+    return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
 });
 

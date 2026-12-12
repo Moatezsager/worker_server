@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import { broadcastRateChanges } from '../services/social.service';
+import { sanitizeErrorMessage } from '../utils/logger';
 
 const router = express.Router();
 
@@ -78,11 +79,12 @@ router.post('/manual-broadcast', requireWorkerSecret, async (
     }
 
   } catch (err: any) {
-    console.error('[Manual Broadcast] ❌ فشل النشر:', err);
+    const safeMsg = sanitizeErrorMessage(err) || 'خطأ غير معروف';
+    console.error('[Manual Broadcast] ❌ فشل النشر:', safeMsg);
     if (!res.headersSent) {
       res.status(500).json({
         success: false,
-        message: `فشل النشر: ${err?.message || 'خطأ غير معروف'}`
+        message: `فشل النشر: ${safeMsg}`
       });
     }
   }
@@ -108,7 +110,7 @@ router.get('/whatsapp/status', requireWorkerSecret, (
     const status = whatsappManager.getStatus();
     res.json({ success: true, data: status });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: sanitizeErrorMessage(err) || 'Internal error' });
   }
 });
 
@@ -117,10 +119,10 @@ router.post('/whatsapp/init', requireWorkerSecret, async (
   res: express.Response
 ): Promise<void> => {
   try {
-    whatsappManager.initClient().catch(console.error);
+    whatsappManager.initClient().catch(err => console.error('[WhatsApp] init error:', sanitizeErrorMessage(err)));
     res.json({ success: true, message: 'جاري تهيئة واتساب...' });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: sanitizeErrorMessage(err) || 'Internal error' });
   }
 });
 
@@ -132,7 +134,7 @@ router.post('/whatsapp/disconnect', requireWorkerSecret, async (
     await whatsappManager.disconnect();
     res.json({ success: true, message: 'تم قطع الاتصال بنجاح' });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: sanitizeErrorMessage(err) || 'Internal error' });
   }
 });
 
@@ -144,7 +146,7 @@ router.get('/whatsapp/qr', requireWorkerSecret, (
     const status = whatsappManager.getStatus();
     res.json({ success: true, data: { qr: status.qrCodeUrl || null } });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: sanitizeErrorMessage(err) || 'Internal error' });
   }
 });
 

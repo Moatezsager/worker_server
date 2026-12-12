@@ -12,6 +12,9 @@ export interface LogEntry {
 const MAX_LOGS = 200;
 const logsBuffer: LogEntry[] = [];
 let logCounter = 0;
+let totalErrorsSinceBoot = 0;
+let totalWarningsSinceBoot = 0;
+let lastErrorEntry: { timestamp: string; category: string; message: string } | null = null;
 
 export function sanitizeErrorMessage(rawError: any, limit = 500): string | null {
   if (!rawError) return null;
@@ -61,6 +64,13 @@ export function addLog(
     details: safeDetails,
   };
 
+  if (level === 'error') {
+    totalErrorsSinceBoot++;
+    lastErrorEntry = { timestamp: entry.timestamp, category: entry.category, message: entry.message };
+  } else if (level === 'warn') {
+    totalWarningsSinceBoot++;
+  }
+
   logsBuffer.unshift(entry);
   if (logsBuffer.length > MAX_LOGS) {
     logsBuffer.pop();
@@ -74,6 +84,23 @@ export function getRecentLogs(limit = 100, filterLevel?: string): LogEntry[] {
     return logsBuffer.filter((l) => l.level === filterLevel).slice(0, limit);
   }
   return logsBuffer.slice(0, limit);
+}
+
+export function getLogSummary() {
+  let bufferedErrors = 0;
+  let bufferedWarnings = 0;
+  for (const entry of logsBuffer) {
+    if (entry.level === 'error') bufferedErrors++;
+    else if (entry.level === 'warn') bufferedWarnings++;
+  }
+  return {
+    bufferedErrors,
+    bufferedWarnings,
+    totalBuffered: logsBuffer.length,
+    totalErrorsSinceBoot,
+    totalWarningsSinceBoot,
+    lastError: lastErrorEntry
+  };
 }
 
 export function clearLogs(): void {

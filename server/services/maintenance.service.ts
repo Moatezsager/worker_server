@@ -4,30 +4,51 @@ import { cleanupOldBroadcastLogs } from "./broadcastLog.service";
 import { clearDbCache, cleanupOldData } from "./db.service";
 import { DeviceLogEntry } from "../types";
 
+import { addLog } from "../utils/logger";
+
 export let userLogs: DeviceLogEntry[] = [];
+const MAX_USER_LOGS = 200;
+let lastMemoryAlertAt = 0;
 
 export function getUserLogs(): DeviceLogEntry[] {
   return userLogs;
 }
 
 export function setUserLogs(logs: DeviceLogEntry[]): void {
-  userLogs = logs;
+  userLogs = Array.isArray(logs) ? logs.slice(-MAX_USER_LOGS) : [];
 }
 
 export function clearUserLogs(): void {
   userLogs = [];
 }
 
-export const monitorMemory = () => {
+export function getMemoryHealth() {
   const mem = process.memoryUsage();
-  const heapUsedMB = Math.round(mem.heapUsed / 1024 / 1024);
-  const rssMB = Math.round(mem.rss / 1024 / 1024);
+  const heapUsedMb = Math.round(mem.heapUsed / 1024 / 1024);
+  const heapTotalMb = Math.round(mem.heapTotal / 1024 / 1024);
+  const rssMb = Math.round(mem.rss / 1024 / 1024);
+  const pressure: 'normal' | 'elevated' | 'critical' =
+    rssMb >= 420 || heapUsedMb >= 360 ? 'critical'
+      : rssMb >= 340 || heapUsedMb >= 280 ? 'elevated'
+      : 'normal';
+  return { heapUsedMb, heapTotalMb, rssMb, pressure };
+}
 
-  console.log(`[Watchdog] Memory Check: Heap=${heapUsedMB}MB, RSS=${rssMB}MB`);
+export const monitorMemory = () => {
+  const { heapUsedMb, rssMb, pressure } = getMemoryHealth();
+
+  console.log(`[Watchdog] Memory Check: Heap=${heapUsedMb}MB, RSS=${rssMb}MB (${pressure})`);
+
+  if (pressure !== 'normal' && Date.now() - lastMemoryAlertAt >= 15 * 60 * 1000) {
+    lastMemoryAlertAt = Date.now();
+    addLog('warn', 'مراقبة الذاكرة', `ارتفاع استهلاك الذاكرة على Render (RSS=${rssMb}MB, Heap=${heapUsedMb}MB)`, {
+      stage: 'memory', heapUsedMb, rssMb, pressure
+    });
+  }
 
   // If memory is getting high (Render free tier is 512MB), clear internal caches
-  if (heapUsedMB > 400 || rssMB > 450) {
-    console.warn(`[Watchdog] HIGH MEMORY DETECTED (${heapUsedMB}MB). Triggering emergency cache cleanup...`);
+  if (heapUsedMb > 360 || rssMb > 420) {
+    console.warn(`[Watchdog] HIGH MEMORY DETECTED (${heapUsedMb}MB / RSS ${rssMb}MB). Triggering emergency cache cleanup...`);
     clearDbCache();
     
     // Suggest GC to V8 if exposed
@@ -40,7 +61,7 @@ export const monitorMemory = () => {
 export const cleanupUserLogs = () => {
   const twentyFourHoursAgo = Date.now() - (24 * 60 * 60 * 1000);
   const initialCount = userLogs.length;
-  userLogs = userLogs.filter(log => new Date(log.timestamp).getTime() > twentyFourHoursAgo);
+  userLogs = userLogs.filter(log => new Date(log.timestamp).getTime() > twentyFourHoursAgo).slice(-MAX_USER_LOGS);
   if (userLogs.length !== initialCount) {
     console.log(`[Cleanup] Removed ${initialCount - userLogs.length} old user logs.`);
   }

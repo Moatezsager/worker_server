@@ -400,6 +400,7 @@ export function renderDashboardHtml(initialState?: any): string {
   const secs = uptimeSec % 60;
   const formattedUptime = `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   const heapMb = Number(initialState?.memory?.heapUsedMb || 55);
+  const rssMb = Number(initialState?.memory?.rssMb || 0);
   const tgConnected = Boolean(initialState?.accounts?.telegram?.connected || initialState?.telegramConnected);
   const waStatus = initialState?.accounts?.whatsapp?.status || initialState?.whatsappStatus || 'disconnected';
 
@@ -1181,7 +1182,7 @@ export function renderDashboardHtml(initialState?: any): string {
       <div class="kpi-card">
         <div class="kpi-title">⏱️ وقت التشغيل</div>
         <div class="kpi-val font-num" id="kpi-uptime">${formattedUptime}</div>
-        <div class="kpi-sub" id="kpi-date">نشط</div>
+        <div class="kpi-sub" id="kpi-date">${rssMb > 0 ? `الذاكرة: ${rssMb}MB RSS` : 'نشط'}</div>
       </div>
 
       <div class="kpi-card">
@@ -1197,6 +1198,9 @@ export function renderDashboardHtml(initialState?: any): string {
       </div>
     </div>
 
+    <!-- SYSTEM ALERTS BANNER -->
+    <div id="system-alerts-banner" class="hidden" role="alert" style="margin-bottom:14px; padding:12px 14px; border-radius:8px; background:rgba(127,29,29,0.35); border:1px solid #ef4444; color:#fecaca; font-size:13px; line-height:1.6;"></div>
+
     <!-- TABS BAR (EXPANDED TO INCLUDE SETTINGS, ACCOUNTS AND INGESTION) -->
     <div class="tabs-nav">
       <button class="tab-item active" onclick="switchTab('rates')" id="tab-btn-rates">📊 الأسعار</button>
@@ -1207,7 +1211,7 @@ export function renderDashboardHtml(initialState?: any): string {
       <button class="tab-item" onclick="switchTab('ingested')" id="tab-btn-ingested">📥 الرسائل الملتقطة</button>
       <button class="tab-item" onclick="switchTab('jobs')" id="tab-btn-jobs">⚡ المهام (8)</button>
       <button class="tab-item" onclick="switchTab('broadcast')" id="tab-btn-broadcast">📢 البث والنشر <span id="tab-badge-broadcast" class="tab-badge tab-badge-info ${(initialState?.broadcastQueue?.queueSize || 0) > 0 ? '' : 'hidden'}">${initialState?.broadcastQueue?.queueSize || 0}</span></button>
-      <button class="tab-item" onclick="switchTab('logs')" id="tab-btn-logs">📜 السجلات</button>
+      <button class="tab-item" onclick="switchTab('logs')" id="tab-btn-logs">📜 السجلات <span id="tab-badge-logs" class="tab-badge tab-badge-warn ${(initialState?.logSummary?.bufferedErrors || 0) > 0 ? '' : 'hidden'}">${initialState?.logSummary?.bufferedErrors || 0}</span></button>
     </div>
 
     <!-- TAB 1: RATES & MARKET -->
@@ -1957,10 +1961,16 @@ export function renderDashboardHtml(initialState?: any): string {
         <div style="font-size: 13px; font-weight: 700; color: #38bdf8;">
           📜 سجل الأحداث والعمليات (Live Logs)
         </div>
-        <button class="btn btn-secondary" style="min-height:44px;" onclick="clearLiveLogs()">
-          مسح السجلات
-        </button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary" style="min-height:44px;" onclick="loadPersistedErrors()">
+            🗄️ أخطاء ما قبل التشغيل
+          </button>
+          <button class="btn btn-secondary" style="min-height:44px;" onclick="clearLiveLogs()">
+            مسح السجلات
+          </button>
+        </div>
       </div>
+      <div id="persisted-errors-box" class="hidden" style="margin-bottom:12px; padding:12px; background:#0f172a; border:1px solid #475569; border-radius:8px; font-size:12px; line-height:1.7;"></div>
       <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-bottom:12px;">
         <label style="flex:1 1 180px; font-size:13px; color:#cbd5e1;" for="logs-search">بحث في السجل
           <input id="logs-search" type="search" oninput="renderLiveLogs()" style="display:block; width:100%; min-height:44px; margin-top:6px; padding:8px; background:#0f172a; border:1px solid #475569; border-radius:6px; color:#f1f5f9;" />
@@ -2608,6 +2618,35 @@ export function renderDashboardHtml(initialState?: any): string {
       renderLiveLogs();
     }
 
+    function hidePersistedErrors() {
+      const box = document.getElementById('persisted-errors-box');
+      if (box) box.classList.add('hidden');
+    }
+
+    async function loadPersistedErrors() {
+      const box = document.getElementById('persisted-errors-box');
+      if (!box) return;
+      box.classList.remove('hidden');
+      box.textContent = '⏳ جاري جلب آخر الأخطاء المسجلة في قاعدة البيانات...';
+      try {
+        const res = await fetch('/api/dashboard/logs?source=persisted&limit=30');
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || ('HTTP ' + res.status));
+        const rows = Array.isArray(data.logs) ? data.logs : [];
+        if (!rows.length) {
+          box.textContent = '✅ لا توجد أخطاء مسجلة في قاعدة البيانات.';
+          return;
+        }
+        box.innerHTML = '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;"><strong style="color:#fca5a5;">آخر ' + rows.length + ' خطأ محفوظ قبل/بعد التشغيل</strong><button type="button" class="btn btn-secondary btn-sm" onclick="hidePersistedErrors()">إخفاء</button></div>' +
+          rows.map(row => {
+            const t = row.created_at ? new Date(row.created_at).toLocaleString('ar-LY', { timeZone: 'Africa/Tripoli' }) : '--';
+            return '<div style="padding:6px 0; border-top:1px solid #334155;"><span style="color:#94a3b8;">' + escapeHtml(t) + '</span> · <strong>' + escapeHtml(row.context || 'النظام') + '</strong>: ' + escapeHtml(row.message || '') + '</div>';
+          }).join('');
+      } catch (err) {
+        box.textContent = '❌ تعذر جلب الأخطاء المحفوظة: ' + (err.message || err);
+      }
+    }
+
     async function previewFacebookMarketCard() {
       const box = document.getElementById('fb-card-preview-box');
       const statusEl = document.getElementById('fb-card-preview-status');
@@ -2798,6 +2837,25 @@ export function renderDashboardHtml(initialState?: any): string {
         }
       }
 
+      if (data.memory && document.getElementById('kpi-date')) {
+        const rss = Number(data.memory.rssMb || 0);
+        const heap = Number(data.memory.heapUsedMb || 0);
+        const pLabel = data.memory.pressure === 'critical' ? ' · 🔴 ضغط حرج' : data.memory.pressure === 'elevated' ? ' · 🟡 مرتفع' : '';
+        document.getElementById('kpi-date').textContent = (rss > 0 ? 'الذاكرة: ' + rss + 'MB (Heap ' + heap + 'MB)' : 'نشط') + pLabel;
+      }
+
+      const alertBanner = document.getElementById('system-alerts-banner');
+      if (alertBanner) {
+        const alerts = Array.isArray(data.alerts) ? data.alerts : [];
+        if (alerts.length > 0) {
+          alertBanner.innerHTML = alerts.map(a => '<div><strong>' + (a.level === 'critical' || a.level === 'error' ? '🚨 ' : '⚠️ ') + escapeHtml(a.title || '') + ':</strong> ' + escapeHtml(a.detail || '') + '</div>').join('');
+          alertBanner.classList.remove('hidden');
+        } else {
+          alertBanner.innerHTML = '';
+          alertBanner.classList.add('hidden');
+        }
+      }
+
       const tabBadgeBroadcast = document.getElementById('tab-badge-broadcast');
       if (tabBadgeBroadcast) {
         const qSize = Number(data.broadcastQueue?.queueSize || 0);
@@ -2806,6 +2864,17 @@ export function renderDashboardHtml(initialState?: any): string {
           tabBadgeBroadcast.classList.remove('hidden');
         } else {
           tabBadgeBroadcast.classList.add('hidden');
+        }
+      }
+
+      const tabBadgeLogs = document.getElementById('tab-badge-logs');
+      if (tabBadgeLogs) {
+        const errCount = Number(data.logSummary?.bufferedErrors ?? (Array.isArray(data.recentLogs) ? data.recentLogs.filter(l => l.level === 'error').length : 0));
+        tabBadgeLogs.textContent = String(errCount);
+        if (errCount > 0) {
+          tabBadgeLogs.classList.remove('hidden');
+        } else {
+          tabBadgeLogs.classList.add('hidden');
         }
       }
 

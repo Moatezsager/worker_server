@@ -3,6 +3,7 @@ import { cleanupOldData, logErrorArabic, saveWorkerStateToSupabase } from "../se
 import { 
   fetchOfficialRates, 
   fetchParallelRatesFromTelegram, 
+  getCblStatusInfo,
   lastSuccessfulFetchTime, 
   setLastSuccessfulFetchTime, 
   clearLiveFeed 
@@ -294,6 +295,9 @@ export function initBackgroundTasks(port: number) {
         const hoursSinceSuccess = (Date.now() - (lastSuccessfulFetchTime || monitoringStartedAt)) / (1000 * 60 * 60);
         if (hoursSinceSuccess > 4) {
           console.warn(`[Watchdog] ⚠️ No successful scrape for ${hoursSinceSuccess.toFixed(1)} hours!`);
+          addLog('warn', 'مراقب الطوارئ', `لم يُسجّل جلب ناجح للسوق الموازي منذ ${hoursSinceSuccess.toFixed(1)} ساعة`, {
+            stage: 'watchdog', hoursSinceSuccess: Number(hoursSinceSuccess.toFixed(1))
+          });
           const tgMgr = getOrInitTelegramManager();
           if (tgMgr) {
             try {
@@ -309,7 +313,7 @@ export function initBackgroundTasks(port: number) {
   activeIntervals.push(adminWatchdogInterval);
 
   // 5. Memory Heap GC Trigger (Every 1 min if heap > 500MB)
-  const MEMORY_THRESHOLD = 500 * 1024 * 1024; // 500MB
+  const MEMORY_THRESHOLD = 420 * 1024 * 1024; // 420MB for Render 512MB tier
   const heapInterval = setInterval(() => {
     const mem = process.memoryUsage();
     if (mem.heapUsed > MEMORY_THRESHOLD) {
@@ -338,21 +342,16 @@ export function initBackgroundTasks(port: number) {
 
       console.log("[Auto-Refresh] Triggering automatic rates update cycle...");
       const parallelChanged = await fetchParallelRatesFromTelegram();
-      const officialChanged = await fetchOfficialRates();
+      const cblInfo = typeof getCblStatusInfo === 'function' ? getCblStatusInfo() : null;
+      const shouldCheckCbl = !cblInfo || (cblInfo.enabled && cblInfo.isInActiveWindow && !cblInfo.isTodayFetched);
+      const officialChanged = shouldCheckCbl ? await fetchOfficialRates() : false;
 
       if (parallelChanged || officialChanged) console.log("[Auto-Refresh] Sources saved the updated rates.");
     }, { timeoutMs: 90000 }); // 90 seconds timeout for full scraper cycle
   }, 10 * 60 * 1000);
   activeIntervals.push(ratesAutoRefreshInterval);
 
-  // 7. Keep-alive ping for Render / Cloud Run
-  const keepAliveInterval = setInterval(() => {
-    const url = `http://127.0.0.1:${port}/health`;
-    fetch(url).catch(() => {});
-  }, 4 * 60 * 1000);
-  activeIntervals.push(keepAliveInterval);
-
-  // 8. Start global reconnection monitoring
+  // 7. Start global reconnection monitoring
   startMonitoring();
 
   console.log(`[WorkerTasks] Successfully initialized ${activeIntervals.length} background intervals.`);

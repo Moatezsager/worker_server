@@ -180,6 +180,7 @@ async function main() {
     '../schedulers/tasks.scheduler': scheduler, '../services/scraper.service': source,
     '../services/db.service': db, '../services/maintenance.service': {}, '../services/ai.service': {},
     '../services/social.service': {}, '../../telegramClient': { initializeTelegram: async () => null }, '../services/whatsapp.service': waSources,
+    '../services/facebook-card.service': {},
     '../services/telegramAuth.service': {},
     '../services/telegramSession.service': { getTelegramCredentials: () => ({ apiId: 123, apiHash: 'fixture' }),
       saveTelegramSession: async () => { if (sessionSaveFails) throw new Error('Private checkpoint failed'); privateSessionSaves++; } },
@@ -253,8 +254,47 @@ async function main() {
     assert.equal(response.status, 200); assert.equal((await response.json()).success, true);
     assert.equal(f.rates.parallel.USD, 9.8);
     assert.equal((await adminPost('update-rate', { code: 'UNKNOWN', rate: 9.8 })).status, 400);
+    assert.equal((await fetch(adminHttp.url + '/api/dashboard/logs')).status, 401);
+    const logsRes = await fetch(adminHttp.url + '/api/dashboard/logs?source=persisted', { headers: { Authorization: 'Bearer ' + token } });
+    assert.equal(logsRes.status, 200);
+    assert.equal((await logsRes.json()).source, 'persisted');
   } finally { await adminHttp.close(); }
   console.log('PASS actual manual admin route commits only saved prices, with authorization and validation');
+
+  const securityCron = f.load('server/middleware/security.ts', {
+    express, 'express-rate-limit': require('express-rate-limit'), helmet: require('helmet'), '../config': { appConfig: f.config }
+  }, { process: { env: { CRON_SECRET: 'fixture-cron-only-secret' } } });
+  const failingCron = f.load('server/routes/cron.routes.ts', {
+    express, '../middleware/security': securityCron, '../state': { rates: f.rates },
+    '../services/scraper.service': { fetchOfficialRates: async () => { throw new Error('Bearer secret-leak-test'); }, fetchParallelRatesFromTelegram: async () => false },
+    '../services/db.service': { cleanupOldData: async () => ({}) }, '../utils/logger': f.logger
+  }).default;
+  const cronApp = express(); cronApp.use('/api', failingCron);
+  const cronHttp = await listen(cronApp);
+  try {
+    const res = await fetch(cronHttp.url + '/api/refresh-official?key=fixture-cron-only-secret');
+    assert.equal(res.status, 500);
+    const payload = await res.json();
+    assert.equal(payload.stack, undefined);
+    assert.equal(payload.details, undefined);
+  } finally { await cronHttp.close(); }
+
+  const recordedLimits = [];
+  const recordedErrors = [];
+  const boundedDb = f.load('server/services/db.service.ts', {
+    '../db': { db: noopDb, supabaseKey: 'fixture', supabase: fakeSupabase(q => {
+      if (q.op === 'select' && (q.table === 'parallel_rates' || q.table === 'official_rates')) recordedLimits.push(q.args.limit?.[0]);
+      if (q.op === 'insert' && q.table === 'error_logs') recordedErrors.push(q.args.insert?.[0]?.[0]);
+      return { data: [], error: null };
+    }) },
+    '../state': { rates: f.rates, history: [] }, '../config': { appConfig: f.config },
+    '../utils/helpers': f.helper, './reporting.service': {}, '../utils/logger': f.logger
+  });
+  await boundedDb.initializeRatesFromDB(true);
+  assert.deepEqual(recordedLimits, [60, 60]);
+  await boundedDb.logErrorArabic('Token Bearer super-secret-fixture', 'اختبار', 'stack Bearer super-secret-fixture');
+  assert(!JSON.stringify(recordedErrors).includes('super-secret-fixture'));
+  console.log('PASS bounded boot rate reads and sanitized error responses/logs');
 
   let attempts = 0;
   const notificationRequests = [];

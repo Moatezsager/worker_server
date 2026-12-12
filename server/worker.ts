@@ -14,6 +14,7 @@ import {
 import { 
   initializeRatesFromDB, 
   loadLatestRatesFromSupabase, 
+  lastRatesFetchTime,
   logErrorArabic 
 } from "./services/db.service";
 import { loadConfigFromSupabase } from "./config";
@@ -221,20 +222,20 @@ export function createWorkerApp() {
     return res.status(404).end();
   });
 
+  // Global API Rate Limiter (covers dashboard, system, and cron /api/* routes)
+  app.use("/api/", apiLimiter);
+
   // Mount Interactive Dashboard UI and Telemetry API
   app.use(dashboardRouter);
 
   // Dedicated Worker Job Status endpoint
-  app.get("/api/worker/jobs", apiLimiter, requireAdmin, (req: express.Request, res: express.Response) => {
+  app.get("/api/worker/jobs", requireAdmin, (req: express.Request, res: express.Response) => {
     res.json({
       success: true,
       timestamp: new Date().toISOString(),
       jobs: getWorkerJobsStatus()
     });
   });
-
-  // Global API Rate Limiter
-  app.use("/api/", apiLimiter);
 
   // Cron triggers & Worker System status routes
   app.use("/api", cronRouter);
@@ -296,7 +297,9 @@ export async function startWorkerServer() {
     // Initial startup data check and synchronization inside safe runner
     (async () => {
       await runJobSafely('initial_startup_sync', 'مزامنة الإقلاع الأولية وتحميل الأسعار', async () => {
-        await loadLatestRatesFromSupabase();
+        if (!lastRatesFetchTime) {
+          await loadLatestRatesFromSupabase();
+        }
         await loadRecentBroadcastTimestamps();
         for (const key in rates.parallel) {
           if (rates.parallel[key] > 0) {

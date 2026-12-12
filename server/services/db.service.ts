@@ -62,24 +62,50 @@ export async function loadWorkerStateFromSupabase<T = any>(key: string): Promise
 }
 
 export async function logErrorArabic(message: string, context = "النظام", stack?: string, url?: string) {
-  addLog("error", context, message, stack);
+  const safeMessage = sanitizeErrorMessage(message, 2000) || 'خطأ غير محدد';
+  const safeContext = sanitizeErrorMessage(context, 120) || 'النظام';
+  const safeStack = stack ? sanitizeErrorMessage(stack, 4000) || undefined : undefined;
+  const safeUrl = url ? sanitizeErrorMessage(url, 300) || undefined : undefined;
+  addLog("error", safeContext, safeMessage, safeStack);
   if (!supabase || !supabaseKey || supabaseKey.includes('dummy')) {
-    console.error(`[ArabicLog] ${context}: ${message}`);
+    console.error(`[ArabicLog] ${safeContext}: ${safeMessage}`);
     return;
   }
   
   try {
     const { error } = await supabase.from('error_logs').insert([{
-      message: message,
-      context: context,
-      stack: stack,
-      url: url,
+      message: safeMessage,
+      context: safeContext,
+      stack: safeStack,
+      url: safeUrl,
       created_at: new Date().toISOString()
     }]);
     
     if (error) console.error("Failed to save Arabic error log:", error.message);
   } catch (err) {
-    console.error("Critical error in logErrorArabic:", err);
+    console.error("Critical error in logErrorArabic:", sanitizeErrorMessage(err));
+  }
+}
+
+export async function getRecentPersistedErrors(limit = 30): Promise<Array<{ id?: string | number; context: string; message: string; created_at: string }>> {
+  if (!supabase || !supabaseKey || supabaseKey.includes('dummy')) return [];
+  const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 50);
+  try {
+    const { data, error } = await supabase
+      .from('error_logs')
+      .select('id, context, message, created_at')
+      .order('created_at', { ascending: false })
+      .limit(safeLimit)
+      .abortSignal(AbortSignal.timeout(5000));
+    if (error || !Array.isArray(data)) return [];
+    return data.map((row: any) => ({
+      id: row.id,
+      context: sanitizeErrorMessage(row.context || 'النظام', 120) || 'النظام',
+      message: sanitizeErrorMessage(row.message || '', 1000) || '',
+      created_at: row.created_at || ''
+    }));
+  } catch {
+    return [];
   }
 }
 
@@ -164,13 +190,13 @@ async function readRatesFromDB(force: boolean) {
       .from('parallel_rates')
       .select('usd,rates,recorded_at,last_changed')
       .order('recorded_at', { ascending: false })
-      .limit(1000);
+      .limit(60);
 
     const { data: officialData, error: officialError } = await supabase
       .from('official_rates')
       .select('usd,rates,recorded_at')
       .order('recorded_at', { ascending: false })
-      .limit(1000);
+      .limit(60);
 
     const isParallelTableMissing = parallelError && parallelError.message.includes('relation "parallel_rates" does not exist');
     const isOfficialTableMissing = officialError && officialError.message.includes('relation "official_rates" does not exist');
