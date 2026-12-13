@@ -298,9 +298,9 @@ async function main() {
 
   const pkg = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '../package.json'), 'utf8'));
   const buildExternals = Array.from(pkg.scripts.build.matchAll(/--external:([^\s]+)/g), m => m[1]);
-  assert.ok(buildExternals.includes('baileys-core'), 'package.json build script must externalize baileys-core');
-  const baileysCore = require('baileys-core');
-  assert.equal(typeof baileysCore.__wasmSimdActive, 'boolean');
+  const baileys = await import('@whiskeysockets/baileys');
+  assert.equal(typeof baileys.default, 'function');
+  assert.equal(typeof baileys.useMultiFileAuthState, 'function');
   const bundleResult = require('esbuild').buildSync({
     entryPoints: [path.join(__dirname, '../src/worker.ts')],
     bundle: true,
@@ -311,10 +311,8 @@ async function main() {
     logLevel: 'silent'
   });
   const bundleCode = bundleResult.outputFiles[0].text;
-  assert.ok(bundleCode.includes('require("baileys-core")'), 'CJS bundle keeps baileys-core as a runtime CommonJS require');
-  assert.ok(!bundleCode.includes('import_meta.url') && !bundleCode.includes('./wasm/simd.wasm') && !bundleCode.includes('./wasm/nosimd.wasm'),
-    'CJS bundle must not inline import.meta.url or relative WASM asset URLs');
-  console.log('PASS production CJS bundle externalizes baileys-core and initializes WASM cleanly');
+  assert.ok(!bundleCode.includes('require("baileys-core")'), 'Bundle must not require a package absent from the lockfile');
+  console.log('PASS locked WhatsApp SDK imports without connecting and the Worker bundle compiles');
 
   let attempts = 0;
   const notificationRequests = [];
