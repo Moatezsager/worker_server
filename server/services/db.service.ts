@@ -395,6 +395,30 @@ export async function saveToSupabase(
 let parallelWrite: Promise<unknown> = Promise.resolve();
 const lastObserved: Record<string, number> = {};
 
+export function refreshSavedParallelRates(updates: { id: string; newVal: number }[]): Promise<boolean> {
+  const refresh = parallelWrite.then(async () => {
+    if (!supabase) throw new Error('قاعدة بيانات الأسعار غير متاحة.');
+    const { data, error } = await withTimeout(supabase.from('parallel_rates')
+      .select('usd,rates,recorded_at,last_changed').order('recorded_at', { ascending: false }).limit(1), 4000);
+    if (error || !data?.[0]) throw new Error('تعذر تأكيد الأسعار المحفوظة في قاعدة البيانات.');
+    const row = data[0];
+    const saved = { ...row.rates, USD: row.usd };
+    if (updates.some(update => saved[update.id] !== update.newVal)) return false;
+    for (const [id, value] of Object.entries(saved)) {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || id.toUpperCase() === 'OFFICIAL_USD') continue;
+      const observed = row.last_changed?.[id];
+      if (observed && Date.parse(observed) < Date.parse(rates.lastChanged.parallel[id] || '')) continue;
+      if (rates.parallel[id] !== value) rates.previousParallel[id] = rates.parallel[id] || value;
+      rates.parallel[id] = value;
+      if (observed) rates.lastChanged.parallel[id] = observed;
+    }
+    if (Date.parse(row.recorded_at) > (Date.parse(rates.lastUpdated) || 0)) rates.lastUpdated = row.recorded_at;
+    return updates.every(update => rates.parallel[update.id] === update.newVal);
+  });
+  parallelWrite = refresh.catch(() => {});
+  return refresh;
+}
+
 export function commitParallelRates(extracted: { code: string; value: number; time: number; source: string }[], isManual = false) {
   const write = parallelWrite.then(async () => {
     const candidate = structuredClone(rates);

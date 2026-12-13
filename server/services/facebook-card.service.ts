@@ -96,7 +96,7 @@ function buildMarketCardSvg(sections: CardSection[], dateDisplay: string, timeDi
   const right = cardWidth - margin;
   const tile = (contentWidth - gap * (columns - 1)) / columns;
   const rowHeight = dense ? 126 : 184;
-  let y = total <= 2 ? 540 : dense ? 612 : 638;
+  let y = dense ? 628 : 638;
 
   const groups = sections.map((section, sectionIndex) => {
     const titleY = y - 38;

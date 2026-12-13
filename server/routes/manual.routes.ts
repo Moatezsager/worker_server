@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
+import { refreshSavedParallelRates } from '../services/db.service';
 import { broadcastRateChanges } from '../services/social.service';
 import { sanitizeErrorMessage } from '../utils/logger';
 
@@ -37,7 +38,7 @@ function requireWorkerSecret(
 
 // ─── POST /api/internal/manual-broadcast ───
 // يستقبل تحديثات يدوية من Web Server وينشرها على Facebook وTelegram
-router.post('/manual-broadcast', requireWorkerSecret, async (
+router.post(['/manual-broadcast', '/queue-saved-rates'], requireWorkerSecret, async (
   req: express.Request,
   res: express.Response
 ): Promise<void> => {
@@ -55,6 +56,17 @@ router.post('/manual-broadcast', requireWorkerSecret, async (
       if (!res.headersSent) {
         res.status(400).json({ success: false, message: 'لا توجد تحديثات للنشر' });
       }
+      return;
+    }
+
+    const queueOnly = req.path === '/queue-saved-rates';
+    if (!await refreshSavedParallelRates(updates)) {
+      if (!res.headersSent && !res.destroyed) res.status(409).json({ success: false, message: 'تغيّرت الأسعار المحفوظة قبل إضافة التحديثات إلى الطابور.' });
+      return;
+    }
+    if (queueOnly) {
+      await broadcastRateChanges(updates, false, 'all', false);
+      if (!res.headersSent && !res.destroyed) res.status(202).json({ success: true, message: 'تم تسليم الأسعار المحفوظة إلى مسار النشر التلقائي.' });
       return;
     }
 

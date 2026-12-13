@@ -45,9 +45,10 @@ async function main() {
     '../services/db.service': { cleanupOldData() {} }, '../services/maintenance.service': {},
     '../services/ai.service': {}, '../../telegramClient': {}, '../services/whatsapp.service': {}
   }, { process: { env: { WORKER_INTERNAL_SECRET: 'fixture-only-secret' } } }).default;
-  let published = 0, enabled = true;
+  let published = 0, queued = 0, enabled = true;
   const manual = f.load('server/routes/manual.routes.ts', {
-    express, '../services/social.service': { broadcastRateChanges: async () => { published++; } },
+    express, '../services/social.service': { broadcastRateChanges: async (_updates, _test, _target, manual) => { if (manual) published++; else queued++; } },
+    '../services/db.service': { refreshSavedParallelRates: async items => items.every(item => item.newVal === 9.8) },
     '../services/whatsapp.service': { whatsappManager: {
       setAutoProcess: v => { enabled = v; }, getStatus: () => ({ autoProcessEnabled: enabled })
     } }
@@ -70,6 +71,11 @@ async function main() {
     assert.equal((await post('/api/manual-broadcast', { updates: [u], target: 'invalid' }, auth)).status, 400);
     assert.equal((await post('/api/manual-broadcast', { updates: [u], target: 'telegram' }, auth)).status, 200);
     assert.equal(published, 1);
+    assert.equal((await post('/api/queue-saved-rates', { updates: [u] }, auth)).status, 202);
+    assert.equal(queued, 1);
+    assert.equal((await post('/api/queue-saved-rates', { updates: [{ ...u, newVal: 9.9 }] }, auth)).status, 409);
+    assert.equal(queued, 1);
+
   } finally { await http.close(); }
   console.log('PASS real internal HTTP routes: authentication, allowlist, dispatch, toggle and broadcast validation');
 
