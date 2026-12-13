@@ -647,8 +647,8 @@ dashboardRouter.post("/api/dashboard/manual-rates-batch", async (req: Request, r
       broadcastUpdates.sort((a, b) => getBroadcastDisplayRank(a) - getBroadcastDisplayRank(b));
 
       const title = isMetals
-        ? "✨ *مؤشر الدينار | نشرة أسعار الذهب والمعادن الثمينة* ✨"
-        : "📊 *مؤشر الدينار | نشرة أسعار العملات في السوق الموازي*";
+        ? "مؤشر الدينار — أسعار الذهب والمعادن"
+        : "مؤشر الدينار — السوق الموازي";
 
       const targetPlatform = (broadcastTarget === "telegram" || broadcastTarget === "facebook") 
         ? broadcastTarget 

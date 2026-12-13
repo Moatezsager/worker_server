@@ -234,10 +234,9 @@ export function getFacebookPostTimes(value: unknown): string[] {
 let fbFollowupVariant = 0;
 
 const FB_FOLLOWUP_VARIATIONS = [
-  'تابع كل التحديثات لحظة بلحظة؛ روابط الموقع وتيليجرام في أول تعليق.',
-  'للاطلاع على الرسوم البيانية والتفاصيل الفورية، ستجد الروابط في التعليق الأول.',
-  'الأسعار تتحدث باستمرار على منصتنا؛ روابط المتابعة المباشرة في أول تعليق.',
-  'لمقارنة الأسعار التاريخية وتنبيهات السوق، تصفح الروابط في التعليق الأول.'
+  'روابط الموقع وقناة تيليجرام في أول تعليق.',
+  'لمتابعة الأسعار والرسوم البيانية، تجدون الروابط في أول تعليق.',
+  'رابط الموقع وقناة تيليجرام للتحديثات الفورية في أول تعليق.'
 ];
 
 export function facebookPostText(message: string, includeFollowup = true): string {
@@ -247,7 +246,11 @@ export function facebookPostText(message: string, includeFollowup = true): strin
     .replace(/[*_`]/g, '')
     .split('\n')
     .map(line => line.replace(/(?:https?:\/\/|www\.)[^\s<>]+|\b(?:tinyurl\.com|t\.me|facebook\.com|dollar-price-qp14\.onrender\.com)\/[^\s<>]*/gi, '').trim())
-    .filter(line => !/^[\s🌐📱📢👉🔗:|─━-]*$/u.test(line) && !/^(?:الموقع|رابط الموقع|تابعنا|للمتابعة|التفاصيل|لمتابعة التحديثات|تيليجرام|فيسبوك|المتابعة الحية والرسوم البيانية)[\s:]*$/.test(line));
+    .filter(line => {
+      if (/^[\s🌐📱📢👉🔗:|─━-]*$/u.test(line)) return false;
+      const normalized = line.replace(/[:\s]+$/, '').trim();
+      return !/^(?:الموقع|رابط الموقع|تابعنا|للمتابعة|التفاصيل|لمتابعة التحديثات|تيليجرام|فيسبوك|المتابعة الحية والرسوم البيانية|الأسعار والرسوم الحية|لمتابعة المؤشر والرسوم البيانية|التحديثات المباشرة وحركة السوق)$/.test(normalized);
+    });
   const followup = includeFollowup
     ? `\n\n${FB_FOLLOWUP_VARIATIONS[fbFollowupVariant++ % FB_FOLLOWUP_VARIATIONS.length]}`
     : '';

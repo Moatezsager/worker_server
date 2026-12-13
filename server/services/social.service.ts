@@ -536,10 +536,9 @@ async function addFacebookLinksComment(postId: string, contextLabel?: string) {
     const timeTag = getLibyaTimeInfo().timeFormatted;
     const labelPart = contextLabel ? ` (${contextLabel} - ${timeTag})` : ` (${timeTag})`;
     const variants = [
-      `📢 لمتابعة التحديثات لحظة بلحظة على تيليجرام${labelPart}:\n👉 https://tinyurl.com/m3m4jrd2\n\n🌐 الرسوم البيانية والتفاصيل الكاملة:\n👉 https://tinyurl.com/2j7667u2`,
-      `⚡ الأسعار المحدّثة أولاً بأول عبر قناة تيليجرام${labelPart}:\n👉 https://tinyurl.com/m3m4jrd2\n\n📊 متابعة المؤشر المباشر والمقارنات:\n👉 https://tinyurl.com/2j7667u2`,
-      `🔔 انضم لقناة مؤشر الدينار على تيليجرام للتنبيهات الفورية${labelPart}:\n👉 https://tinyurl.com/m3m4jrd2\n\n💻 تصفح الموقع الرسمي للرسوم البيانية:\n👉 https://tinyurl.com/2j7667u2`,
-      `📲 تابع حركة السوق والتغيرات اللحظية من هنا${labelPart}:\n• تيليجرام: https://tinyurl.com/m3m4jrd2\n• الموقع: https://tinyurl.com/2j7667u2`
+      `لمتابعة التحديثات الفورية على تيليجرام${labelPart}:\nhttps://tinyurl.com/m3m4jrd2\n\nالأسعار والرسوم البيانية على الموقع:\nhttps://tinyurl.com/2j7667u2`,
+      `قناة مؤشر الدينار على تيليجرام${labelPart}:\nhttps://tinyurl.com/m3m4jrd2\n\nالمؤشر المباشر وسجل الأسعار:\nhttps://tinyurl.com/2j7667u2`,
+      `اشترك في قناة تيليجرام للتنبيهات${labelPart}:\nhttps://tinyurl.com/m3m4jrd2\n\nتصفح الموقع الرسمي للرسوم البيانية:\nhttps://tinyurl.com/2j7667u2`
     ];
     const commentText = variants[fbCommentVariant++ % variants.length];
     const response = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(postId)}/comments`, {
@@ -1503,7 +1502,7 @@ async function deliverQueuedUpdates(
       });
       try {
         const headers = new Set(pending.map(([, item]) => item.headerTitle));
-        const header = customHeaderTitle || (headers.size === 1 ? pending[0]?.[1].headerTitle : '📊 *مؤشر الدينار | نشرة الأسعار*');
+        const header = customHeaderTitle || (headers.size === 1 ? pending[0]?.[1].headerTitle : 'مؤشر الدينار — السوق الموازي');
         const sent = await executeBroadcast(pending.map(([, item]) => item), false, platform, true, isManual, header);
         if (!sent) { failed = true; continue; }
         for (const [, item] of pending) item.delivered = { ...item.delivered, [platform]: true };
@@ -1803,12 +1802,12 @@ export function formatSmartBroadcastMessage(
 ): string {
   const now = new Date();
   const libyaInfo = getLibyaTimeInfo(now);
-  const variant = smartPostVariantCounter++ % 4;
-  
+  const variant = smartPostVariantCounter++ % 3;
+
   const daysInArabic = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const dayName = daysInArabic[libyaInfo.dayIndex];
   const dateStr = `${libyaInfo.dateObj.getDate()}/${libyaInfo.dateObj.getMonth() + 1}/${libyaInfo.dateObj.getFullYear()}`;
-  
+
   let hours = libyaInfo.hour;
   const period = hours >= 12 ? 'م' : 'ص';
   hours = hours % 12 || 12;
@@ -1821,22 +1820,21 @@ export function formatSmartBroadcastMessage(
     libyaInfo.hour >= 17 && libyaInfo.hour < 22 ? 'الفترة المسائية' : 'متابعة السوق';
 
   const flagMap: Record<string, string> = {
-    'us': '🇺🇸', 'eu': '🇪🇺', 'gb': '🇬🇧', 'uk': '🇬🇧', 'eg': '🇪🇬', 'tn': '🇹🇳', 
-    'tr': '🇹🇷', 'ae': '🇦🇪', 'cn': '🇨🇳', 'sa': '🇸🇦', 'jo': '🇯🇴', 'kw': '🇰🇼', 
+    'us': '🇺🇸', 'eu': '🇪🇺', 'gb': '🇬🇧', 'uk': '🇬🇧', 'eg': '🇪🇬', 'tn': '🇹🇳',
+    'tr': '🇹🇷', 'ae': '🇦🇪', 'cn': '🇨🇳', 'sa': '🇸🇦', 'jo': '🇯🇴', 'kw': '🇰🇼',
     'qa': '🇶🇦', 'bh': '🇧🇭', 'ca': '🇨🇦', 'au': '🇦🇺', 'ch': '🇨🇭', 'jp': '🇯🇵',
-    'se': '🇸🇪', 'no': '🇳🇴', 'dk': '🇩🇰', 'gold': '🥇', 'silver': '🪙'
+    'se': '🇸🇪', 'no': '🇳🇴', 'dk': '🇩🇰'
   };
 
   const sorted = [...updates].sort((a, b) => getBroadcastDisplayRank(a) - getBroadcastDisplayRank(b));
 
-  const formatItemBlock = (u: typeof sorted[0]) => {
+  const formatItemLine = (u: typeof sorted[0]) => {
     const isUp = u.newVal > u.oldVal;
     const isDown = u.newVal < u.oldVal;
     const diff = Math.abs(u.newVal - u.oldVal);
 
-    let fe = flagMap[(u.flag || '').toLowerCase()] || '💰';
-    if (u.id === 'USD') fe = '🇺🇸';
-    else if (u.id === 'USD_CHECKS' || u.id === 'USD_JBANK' || u.id === 'USD_NCB' || u.id === 'USD_BCD' || u.id === 'USD_AB' || u.id === 'USD_WB' || u.id === 'USD_SUKUK') fe = '🏦';
+    let fe = flagMap[(u.flag || '').toLowerCase()] || '';
+    if (u.id === 'USD' || u.id === 'USD_CHECKS' || u.id === 'USD_JBANK' || u.id === 'USD_NCB' || u.id === 'USD_BCD' || u.id === 'USD_AB' || u.id === 'USD_WB' || u.id === 'USD_SUKUK') fe = '🇺🇸';
     else if (u.id === 'EUR') fe = '🇪🇺';
     else if (u.id === 'GBP') fe = '🇬🇧';
     else if (u.id === 'TRY' || u.id === 'USD_TR') fe = '🇹🇷';
@@ -1849,14 +1847,13 @@ export function formatSmartBroadcastMessage(
     else if (u.id === 'KWD') fe = '🇰🇼';
     else if (u.id === 'QAR') fe = '🇶🇦';
     else if (u.id === 'BHD') fe = '🇧🇭';
-    else if (u.id?.startsWith('GOLD') || u.flag === 'gold') fe = '🥇';
-    else if (u.id?.startsWith('SILVER') || u.flag === 'silver') fe = '🪙';
+    else if (u.id?.startsWith('GOLD') || u.id?.startsWith('SILVER') || u.flag === 'gold' || u.flag === 'silver') fe = '';
 
     let displayName = u.name;
     if (u.id === 'USD' && !displayName.includes('كاش')) {
-      displayName = 'دولار أمريكي (كاش)';
+      displayName = 'دولار كاش';
     } else if (u.id === 'USD_CHECKS' && !displayName.includes('صكوك')) {
-      displayName = 'دولار أمريكي (صكوك مصرفية)';
+      displayName = 'دولار صكوك';
     }
 
     const safeName = escapeTelegramHtml(displayName);
@@ -1865,70 +1862,62 @@ export function formatSmartBroadcastMessage(
     const priceTxt = u.newVal.toFixed(decimals);
     const oldTxt = u.oldVal.toFixed(decimals);
     const diffTxt = diff.toFixed(decimals);
+    const prefix = fe ? `${fe} ` : '';
 
     if (variant === 0) {
       const changeText = isUp
-        ? `🔺 صعود +${diffTxt} (السابق ${oldTxt})`
+        ? `صعد +${diffTxt} عن ${oldTxt}`
         : isDown
-          ? `🔻 هبوط -${diffTxt} (السابق ${oldTxt})`
-          : `🟢 استقرار عند ${priceTxt} د.ل`;
-      return `${fe} <b>${safeName}</b>\n💵 السعر: <b>${priceTxt} د.ل</b>\n📊 الحركة: ${changeText}`;
+          ? `تراجع -${diffTxt} عن ${oldTxt}`
+          : 'مستقر';
+      return `${prefix}<b>${safeName}</b>: <b>${priceTxt} د.ل</b> · ${changeText}`;
     }
 
     if (variant === 1) {
-      const arrow = isUp ? `⬆️ (+${diffTxt})` : isDown ? `⬇️ (-${diffTxt})` : `➖ (ثابت)`;
-      const prevNote = isUp || isDown ? ` · كان ${oldTxt}` : '';
-      return `${fe} <b>${safeName}:</b> <b>${priceTxt} د.ل</b> ${arrow}${prevNote}`;
-    }
-
-    if (variant === 2) {
-      const statusBadge = isUp
-        ? `📈 ارتفع بمقدار ${diffTxt} د.ل`
+      const changeText = isUp
+        ? `(+${diffTxt} مقارنة بـ ${oldTxt})`
         : isDown
-          ? `📉 تراجع بمقدار ${diffTxt} د.ل`
-          : `⚖️ مستقر دون تغيير`;
-      return `▪️ ${fe} <b>${safeName}</b> — <b>${priceTxt} د.ل</b>\n    ${statusBadge}${isUp || isDown ? ` (من ${oldTxt})` : ''}`;
+          ? `(-${diffTxt} مقارنة بـ ${oldTxt})`
+          : '(دون تغيير)';
+      return `${prefix}<b>${safeName}</b> — <b>${priceTxt} د.ل</b> ${changeText}`;
     }
 
-    const deltaTag = isUp ? `🔺 +${diffTxt}` : isDown ? `🔻 -${diffTxt}` : `▪️ مستقر`;
-    return `${fe} <b>${safeName}</b>\n   السعر الحالي: <b>${priceTxt} د.ل</b> | ${deltaTag}`;
+    const changeText = isUp
+      ? `(ارتفع +${diffTxt} من ${oldTxt})`
+      : isDown
+        ? `(انخفض -${diffTxt} من ${oldTxt})`
+        : '(ثابت)';
+    return `${prefix}<b>${safeName}</b>: <b>${priceTxt} د.ل</b> ${changeText}`;
   };
 
-  const cleanCustomHeader = customHeaderTitle
-    ? escapeTelegramHtml(customHeaderTitle.replace(/\*/g, '').trim())
+  const strippedCustomHeader = customHeaderTitle
+    ? customHeaderTitle
+        .replace(/^[\s📊✨⚡📌💹📢🔔💻📲]+|[\s📊✨⚡📌💹📢🔔💻📲]+$/gu, '')
+        .replace(/\*/g, '')
+        .trim()
     : '';
+  const cleanCustomHeader = strippedCustomHeader ? escapeTelegramHtml(strippedCustomHeader) : '';
 
   const headers = [
-    `📊 <b>مؤشر الدينار | تحديث السوق الموازي</b>`,
-    `⚡ <b>الموجز الفوري للأسعار | ${sessionLabel}</b>`,
-    `📌 <b>رصد حركة السوق الليبي | ${sessionLabel}</b>`,
-    `💹 <b>النشرة الحية للعملات والمعادن</b>`
+    `<b>مؤشر الدينار — السوق الموازي</b>`,
+    `<b>تحديث السوق الموازي · ${sessionLabel}</b>`,
+    `<b>رصد أسعار الصرف — ${sessionLabel}</b>`
   ];
-  const titleLine = cleanCustomHeader ? `📊 <b>${cleanCustomHeader}</b>` : headers[variant];
+  const titleLine = cleanCustomHeader ? `<b>${cleanCustomHeader}</b>` : headers[variant];
 
-  const separators = [
-    '━━━━━━━━━━━━━━━━━━━',
-    '───────────────────',
-    '═══════════════════',
-    '• • • • • • • • • • • • • • • •'
+  const dateLines = [
+    `${dayName} ${dateStr} · ${timeStr} بتوقيت طرابلس`,
+    `${dayName}، ${dateStr} — ${timeStr} (طرابلس)`,
+    `بتوقيت طرابلس · ${dayName} ${dateStr}، ${timeStr}`
   ];
 
   const footers = [
-    `🔗 <b>المتابعة الحية والرسوم البيانية:</b>\n🌐 https://tinyurl.com/2j7667u2\n📱 <b>المصدر:</b> شبكة مؤشر الدينار`,
-    `📈 <b>لمقارنة الأسعار والرسوم البيانية مباشرة:</b>\n🌐 https://tinyurl.com/2j7667u2\n📌 <b>مؤشر الدينار الليبي</b>`,
-    `🕒 <b>تحديثات مستمرة على مدار الساعة:</b>\n🌐 https://tinyurl.com/2j7667u2\n💡 الأسعار استرشادية حسب تداولات السوق`,
-    `🌐 <b>شاهد المؤشر المباشر والتاريخي:</b> https://tinyurl.com/2j7667u2\n📣 <b>شبكة مؤشر الدينار</b>`
+    `الأسعار والرسوم الحية: https://tinyurl.com/2j7667u2`,
+    `لمتابعة المؤشر والرسوم البيانية: https://tinyurl.com/2j7667u2`,
+    `التحديثات المباشرة وحركة السوق: https://tinyurl.com/2j7667u2`
   ];
 
-  const joiner = variant === 1 ? '\n' : '\n\n';
-  let message = `${titleLine}\n`;
-  message += `${separators[variant]}\n`;
-  message += `📅 ${dayName}، ${dateStr} · ⏰ ${timeStr} (طرابلس)\n\n`;
-  message += sorted.map(formatItemBlock).join(joiner) + `\n\n`;
-  message += `${separators[variant]}\n`;
-  message += footers[variant];
-
-  return message;
+  return `${titleLine}\n${dateLines[variant]}\n\n${sorted.map(formatItemLine).join('\n')}\n\n${footers[variant]}`;
 }
 
 export async function executeBroadcast(
