@@ -9,26 +9,50 @@ export interface LoginHtmlOptions {
 export function renderLoginHtml(options: LoginHtmlOptions = {}): string {
   const isLocked = Boolean(options.isLocked);
   const remainingSeconds = Number(options.remainingSeconds || 0);
-  const attemptsLeft = options.attemptsLeft ?? 5;
   const clientIp = escapeHtml(options.clientIp || '');
 
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#070b14">
   <title>بوابة الوصول المشفرة | LYD Shield v3.0</title>
   <style>
+    :root {
+      color-scheme: dark;
+      --bg-canvas: #070b14;
+      --bg-surface: #0f172a;
+      --bg-elevated: #162033;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --accent-sky: #38bdf8;
+      --accent-emerald: #10b981;
+      --accent-danger: #f43f5e;
+      --accent-amber: #f59e0b;
+      --text-primary: #f8fafc;
+      --text-muted: #94a3b8;
+    }
     *, *::before, *::after {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
       -webkit-tap-highlight-color: transparent;
     }
+    :focus-visible {
+      outline: 2px solid var(--accent-sky);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans Arabic", "Cairo", sans-serif;
-      background: radial-gradient(circle at 50% 20%, #0f172a 0%, #060913 100%);
-      color: #f8fafc;
+      background: radial-gradient(circle at 50% 15%, #111c33 0%, var(--bg-canvas) 75%);
+      color: var(--text-primary);
       min-height: 100vh;
       display: flex;
       align-items: center;
@@ -38,68 +62,62 @@ export function renderLoginHtml(options: LoginHtmlOptions = {}): string {
     }
     .shield-card {
       width: 100%;
-      max-width: 440px;
-      background: rgba(15, 23, 42, 0.85);
+      max-width: 432px;
+      background: rgba(15, 23, 42, 0.92);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(56, 189, 248, 0.2);
-      border-radius: 18px;
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      border-radius: 16px;
       padding: 28px 24px;
-      box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.7), 0 0 30px rgba(56, 189, 248, 0.1);
+      box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.72), 0 0 32px rgba(56, 189, 248, 0.08);
       position: relative;
     }
     .shield-card::before {
       content: '';
       position: absolute;
       top: -1px;
-      left: 20%;
-      right: 20%;
+      left: 18%;
+      right: 18%;
       height: 2px;
-      background: linear-gradient(90deg, transparent, #38bdf8, transparent);
+      background: linear-gradient(90deg, transparent, var(--accent-sky), transparent);
     }
     .icon-wrapper {
-      width: 64px;
-      height: 64px;
+      width: 58px;
+      height: 58px;
       margin: 0 auto 16px;
-      background: radial-gradient(circle, rgba(56, 189, 248, 0.15) 0%, rgba(15, 23, 42, 0.4) 100%);
-      border: 1px solid rgba(56, 189, 248, 0.4);
-      border-radius: 50%;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.16) 0%, rgba(15, 23, 42, 0.5) 100%);
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      border-radius: 14px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 28px;
-      box-shadow: 0 0 20px rgba(56, 189, 248, 0.25);
+      color: var(--accent-sky);
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.18);
     }
     .title {
       text-align: center;
-      font-size: 19px;
+      font-size: 20px;
       font-weight: 800;
-      color: #ffffff;
+      color: var(--text-primary);
       margin-bottom: 6px;
       letter-spacing: -0.3px;
     }
     .subtitle {
       text-align: center;
-      font-size: 12px;
-      color: #94a3b8;
-      margin-bottom: 22px;
-      line-height: 1.5;
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+      line-height: 1.55;
     }
-    .badge-bar {
-      display: flex;
-      justify-content: center;
-      gap: 6px;
-      margin-bottom: 20px;
-      flex-wrap: wrap;
-    }
-    .sec-badge {
-      font-size: 10px;
+    .sec-meta {
+      text-align: center;
+      font-size: 11px;
       font-weight: 600;
-      padding: 3px 8px;
-      border-radius: 999px;
-      background: rgba(30, 41, 59, 0.8);
-      border: 1px solid #334155;
       color: #cbd5e1;
+      padding: 8px 10px;
+      margin-bottom: 20px;
+      border-block: 1px solid var(--border);
+      letter-spacing: 0.1px;
     }
     .form-group {
       margin-bottom: 16px;
@@ -118,46 +136,58 @@ export function renderLoginHtml(options: LoginHtmlOptions = {}): string {
     }
     .input-field {
       width: 100%;
-      background: #090e17;
-      border: 1px solid #334155;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-strong);
       border-radius: 10px;
-      padding: 12px 42px 12px 14px;
-      color: #ffffff;
+      padding: 12px 14px 12px 44px;
+      color: var(--text-primary);
       font-size: 14px;
-      outline: none;
-      transition: all 0.2s ease;
-      letter-spacing: 1px;
+      min-height: 44px;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+      letter-spacing: 0.8px;
     }
     .input-field:focus {
-      border-color: #38bdf8;
+      outline: none;
+      border-color: var(--accent-sky);
       box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
     }
     .toggle-pass {
       position: absolute;
-      left: 10px;
-      background: none;
+      left: 6px;
+      min-width: 36px;
+      min-height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
       border: none;
-      color: #94a3b8;
+      border-radius: 6px;
+      color: var(--text-muted);
       cursor: pointer;
-      font-size: 16px;
-      padding: 4px;
+      transition: color 0.15s ease, background-color 0.15s ease;
+    }
+    .toggle-pass:hover {
+      color: var(--text-primary);
+      background: rgba(148, 163, 184, 0.12);
     }
     .btn-login {
       width: 100%;
+      min-height: 46px;
       background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
-      border: 1px solid #38bdf8;
+      border: 1px solid var(--accent-sky);
       border-radius: 10px;
       padding: 12px 16px;
       color: #ffffff;
       font-size: 14px;
       font-weight: 700;
+      font-family: inherit;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      transition: all 0.2s ease;
-      box-shadow: 0 4px 15px rgba(2, 132, 199, 0.35);
+      transition: background-color 0.18s ease, transform 0.15s ease;
+      box-shadow: 0 6px 18px rgba(2, 132, 199, 0.32);
     }
     .btn-login:hover:not(:disabled) {
       background: linear-gradient(135deg, #0369a1 0%, #075985 100%);
@@ -173,53 +203,49 @@ export function renderLoginHtml(options: LoginHtmlOptions = {}): string {
       padding: 12px 14px;
       margin-bottom: 16px;
       font-size: 12px;
-      line-height: 1.5;
+      line-height: 1.55;
       display: flex;
       align-items: flex-start;
-      gap: 8px;
+      gap: 10px;
     }
     .alert-danger {
-      background: rgba(239, 68, 68, 0.15);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      color: #fca5a5;
+      background: rgba(244, 63, 94, 0.14);
+      border: 1px solid rgba(244, 63, 94, 0.35);
+      color: #fecdd3;
     }
     .alert-warning {
-      background: rgba(245, 158, 11, 0.15);
-      border: 1px solid rgba(245, 158, 11, 0.3);
-      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      color: #fde68a;
     }
     .footer-note {
       text-align: center;
-      font-size: 10px;
+      font-size: 11px;
       color: #64748b;
       margin-top: 20px;
-      line-height: 1.6;
+      line-height: 1.65;
     }
     .hidden { display: none !important; }
   </style>
 </head>
 <body>
-  <div class="shield-card">
-    <div class="icon-wrapper">🛡️</div>
+  <main class="shield-card">
+    <div class="icon-wrapper">${svgIcon('shield', 28)}</div>
     <h1 class="title">بوابة الوصول المشفرة</h1>
     <p class="subtitle">منطقة إدارية مقيدة ومحمية بجدار ناري مشفر ضد الاختراق والتخمين</p>
 
-    <div class="badge-bar">
-      <span class="sec-badge">🔒 تشفير SHA-256</span>
-      <span class="sec-badge">🛑 حظر تلقائي للـ IP</span>
-      <span class="sec-badge">🔐 جلسات HMAC</span>
-    </div>
+    <div class="sec-meta">تشفير SHA-256 · حظر IP تلقائي · جلسات HMAC</div>
 
-    <div id="lockout-banner" class="alert-box alert-danger ${isLocked ? '' : 'hidden'}">
-      <span>🛑</span>
+    <div id="lockout-banner" class="alert-box alert-danger ${isLocked ? '' : 'hidden'}" role="alert">
+      <span style="flex-shrink:0; margin-top:1px; color:#fb7185;">${svgIcon('alert', 16)}</span>
       <div>
         <strong>تم حظر عنوان IP مؤقتاً</strong>
-        <div style="margin-top: 4px;">تجاوزت الحد الأقصى للمحاولات الخاطئة. يرجى الانتظار <span id="lock-countdown" style="font-weight: bold; font-family: monospace;">${remainingSeconds}</span> ثانية.</div>
+        <div style="margin-top: 4px;">تجاوزت الحد الأقصى للمحاولات الخاطئة. يرجى الانتظار <span id="lock-countdown" style="font-weight: 700; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums;">${remainingSeconds}</span> ثانية.</div>
       </div>
     </div>
 
-    <div id="error-banner" class="alert-box alert-warning hidden">
-      <span>⚠️</span>
+    <div id="error-banner" class="alert-box alert-warning hidden" role="alert">
+      <span style="flex-shrink:0; margin-top:1px; color:#fbbf24;">${svgIcon('alert', 16)}</span>
       <span id="error-text">كلمة المرور غير صحيحة.</span>
     </div>
 
@@ -227,31 +253,33 @@ export function renderLoginHtml(options: LoginHtmlOptions = {}): string {
       <div class="form-group">
         <label class="form-label" for="password">كلمة مرور الإدارة الرئيسية (Master Password)</label>
         <div class="input-wrap">
-          <input 
-            type="password" 
-            id="password" 
-            class="input-field" 
-            placeholder="أدخل كلمة المرور المشفرة..." 
+          <input
+            type="password"
+            id="password"
+            class="input-field"
+            placeholder="أدخل كلمة المرور المشفرة..."
             autocomplete="current-password"
             required
             ${isLocked ? 'disabled' : ''}
             autofocus
           />
-          <button type="button" class="toggle-pass" onclick="togglePassVisibility()" tabindex="-1" title="إظهار/إخفاء">👁️</button>
+          <button type="button" class="toggle-pass" id="toggle-pass-btn" onclick="togglePassVisibility()" aria-label="إظهار أو إخفاء كلمة المرور" title="إظهار/إخفاء">
+            ${svgIcon('eye', 17)}
+          </button>
         </div>
       </div>
 
       <button type="submit" id="btn-submit" class="btn-login" ${isLocked ? 'disabled' : ''}>
-        <span>🔐</span>
+        ${svgIcon('lock', 16)}
         <span id="btn-text">دخول آمن للنظام</span>
       </button>
     </form>
 
     <div class="footer-note">
       يتم تسجيل عنوان الـ IP والبيانات الأمنية لكل طلب لضمان سلامة قاعدة البيانات والخدمة.
-      ${clientIp ? `<div style="margin-top: 4px; font-family: monospace; color: #475569;">IP: ${clientIp}</div>` : ''}
+      ${clientIp ? `<div style="margin-top: 6px; font-family: ui-monospace, monospace; color: #64748b; direction: ltr;">IP: ${clientIp}</div>` : ''}
     </div>
-  </div>
+  </main>
 
   <script>
     let remainingLockTime = ${remainingSeconds};
@@ -263,11 +291,8 @@ export function renderLoginHtml(options: LoginHtmlOptions = {}): string {
 
     function togglePassVisibility() {
       const passInput = document.getElementById('password');
-      if (passInput.type === 'password') {
-        passInput.type = 'text';
-      } else {
-        passInput.type = 'password';
-      }
+      if (!passInput) return;
+      passInput.type = passInput.type === 'password' ? 'text' : 'password';
     }
 
     function startLockCountdown() {
@@ -321,10 +346,9 @@ export function renderLoginHtml(options: LoginHtmlOptions = {}): string {
         const data = await res.json();
 
         if (res.ok && data.success) {
-          btnText.textContent = '✅ تم التحقق، جارٍ الدخول...';
+          btnText.textContent = 'تم التحقق، جارٍ الدخول...';
           if (data.token) {
             localStorage.setItem('lyd_admin_token', data.token);
-            // Set cookie fallback
             document.cookie = 'lyd_admin_token=' + encodeURIComponent(data.token) + '; path=/; max-age=43200; SameSite=Lax';
           }
           setTimeout(() => {
@@ -333,7 +357,6 @@ export function renderLoginHtml(options: LoginHtmlOptions = {}): string {
           return;
         }
 
-        // Handle lock or failure
         if (data.isLocked) {
           remainingLockTime = data.remainingSeconds || 1800;
           startLockCountdown();
@@ -361,6 +384,49 @@ export function renderLoginHtml(options: LoginHtmlOptions = {}): string {
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+}
+
+const SVG_ICON_PATHS: Record<string, string> = {
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+  alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+  refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+  dollar: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  chart: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+  edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  antenna: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.2 19.1 19.1"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+  megaphone: '<path d="m3 11 18-5v12L3 13v-2z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  logs: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+  bank: '<line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/>',
+  coins: '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+  trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+  play: '<polygon points="5 3 19 12 5 21 5 3"/>',
+  moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
+  video: '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>',
+  terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+  flask: '<path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.52 16h12.96"/>',
+};
+
+function svgIcon(name: string, size = 16): string {
+  const path = SVG_ICON_PATHS[name] || SVG_ICON_PATHS.bolt;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0; display:inline-block; vertical-align:middle;">${path}</svg>`;
 }
 
 export function renderDashboardHtml(initialState?: any): string {
@@ -420,8 +486,8 @@ export function renderDashboardHtml(initialState?: any): string {
             <span class="rate-name">${escapeHtml(name)}</span>
             <span class="rate-code">${escapeHtml(code)}</span>
           </div>
-          <div class="rate-price font-num">${num.toFixed(isMetal ? 2 : 3)} <span style="font-size: 11px; font-weight: normal; color: #94a3b8;">د.ل</span></div>
-          <button class="rate-btn-edit" onclick="openRateModal(${escapeHtml(JSON.stringify(code))}, ${escapeHtml(JSON.stringify(name))}, ${num})">✏️ تعديل السعر</button>
+          <div class="rate-price font-num">${num.toFixed(isMetal ? 2 : 3)} <span class="rate-unit">د.ل</span></div>
+          <button class="rate-btn-edit" onclick="openRateModal(${escapeHtml(JSON.stringify(code))}, ${escapeHtml(JSON.stringify(name))}, ${num})">${svgIcon('edit', 13)} تعديل السعر</button>
         </div>
       `;
 
@@ -440,13 +506,13 @@ export function renderDashboardHtml(initialState?: any): string {
       const name = NAMES[code.toLowerCase()] || code;
 
       preCblHtml += `
-        <div class="rate-card">
+        <div class="rate-card cbl">
           <div class="rate-header">
             <span class="rate-name">${escapeHtml(name)} (رسمي)</span>
             <span class="rate-code">${escapeHtml(code)}</span>
           </div>
-          <div class="rate-price font-num" style="color: #38bdf8;">${buy.toFixed(4)} <span style="font-size: 11px; font-weight: normal; color: #94a3b8;">د.ل</span></div>
-          <div style="font-size: 10px; color: #94a3b8; display: flex; justify-content: space-between;">
+          <div class="rate-price font-num" style="color: #38bdf8;">${buy.toFixed(4)} <span class="rate-unit">د.ل</span></div>
+          <div style="font-size: 11px; color: #94a3b8; display: flex; justify-content: space-between; font-variant-numeric: tabular-nums;">
             <span>شراء: ${buy.toFixed(2)}</span>
             <span>بيع: ${sell > 0 ? sell.toFixed(2) : buy.toFixed(2)}</span>
           </div>
@@ -461,29 +527,29 @@ export function renderDashboardHtml(initialState?: any): string {
     for (const msg of initialState.ingestedMessages) {
       const time = new Date(msg.timestamp).toLocaleTimeString('ar-LY');
       const isExtracted = msg.status === 'extracted';
-      const badge = isExtracted 
-        ? '<span class="status-badge" style="color:#10b981; background:rgba(16,185,129,0.15);">✅ تم استخراج أسعار</span>'
-        : '<span class="status-badge" style="color:#f43f5e; background:rgba(244,63,94,0.15);">⚠️ تم التجاهل</span>';
+      const badge = isExtracted
+        ? `<span class="status-badge" style="color:#34d399; background:rgba(16,185,129,0.14); border-color:rgba(16,185,129,0.3);">${svgIcon('check', 12)} تم استخراج أسعار</span>`
+        : `<span class="status-badge" style="color:#fda4af; background:rgba(244,63,94,0.14); border-color:rgba(244,63,94,0.3);">${svgIcon('alert', 12)} تم التجاهل</span>`;
 
       let ratesHtml = '';
       if (isExtracted && msg.extractedRates && msg.extractedRates.length > 0) {
-        ratesHtml = '<div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:4px;">' + 
-          msg.extractedRates.map((r: any) => `<span class="extracted-pill font-num">💵 ${r.code}: ${Number(r.value).toFixed(2)}</span>`).join('') + 
+        ratesHtml = '<div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:6px;">' +
+          msg.extractedRates.map((r: any) => `<span class="extracted-pill font-num">${escapeHtml(r.code)}: ${Number(r.value).toFixed(2)}</span>`).join('') +
           '</div>';
       } else if (msg.ignoreReason) {
-        ratesHtml = `<div style="margin-top:4px; font-size:11px; color:#f43f5e;">سبب التجاهل: ${msg.ignoreReason}</div>`;
+        ratesHtml = `<div style="margin-top:4px; font-size:11px; color:#fda4af;">سبب التجاهل: ${escapeHtml(msg.ignoreReason)}</div>`;
       }
 
       preMessagesHtml += `
         <div class="feed-item">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-            <span style="font-weight:700; color:#38bdf8; font-size:12px;">${msg.source}</span>
-            <div style="display:flex; align-items:center; gap:6px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px; flex-wrap:wrap;">
+            <span style="font-weight:700; color:#38bdf8; font-size:12px;">${escapeHtml(msg.source)}</span>
+            <div style="display:flex; align-items:center; gap:8px;">
               ${badge}
-              <span style="color:#64748b; font-size:11px;" class="font-num">${time}</span>
+              <span style="color:#64748b; font-size:11px;" class="font-num">${escapeHtml(time)}</span>
             </div>
           </div>
-          <div style="font-size:12px; color:#cbd5e1; background:#0f172a; padding:8px; border-radius:6px; white-space:pre-wrap; word-break:break-all;">${msg.rawText}</div>
+          <div style="font-size:12px; color:#cbd5e1; background:#070b14; border:1px solid #1e293b; padding:8px 10px; border-radius:6px; white-space:pre-wrap; word-break:break-word;">${escapeHtml(msg.rawText)}</div>
           ${ratesHtml}
         </div>
       `;
@@ -494,12 +560,13 @@ export function renderDashboardHtml(initialState?: any): string {
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#070b14">
   <title>مؤشر الدينار | تحديث أسعار العملات والذهب في ليبيا</title>
-  
+
   <!-- OpenGraph & Social Link Preview Cards -->
   <meta property="og:site_name" content="مؤشر الدينار">
-  <meta property="og:title" content="📊 مؤشر الدينار | أسعار العملات والذهب في ليبيا">
+  <meta property="og:title" content="مؤشر الدينار | أسعار العملات والذهب في ليبيا">
   <meta property="og:description" content="تحديث حي ومباشر لأسعار الدولار واليورو والذهب والعملات في السوق الموازي والبنك المركزي طرابلس لحظة بلحظة.">
   <meta property="og:image" content="https://worker-server-89vz.onrender.com/banner.jpg">
   <meta property="og:image:secure_url" content="https://worker-server-89vz.onrender.com/banner.jpg">
@@ -507,86 +574,155 @@ export function renderDashboardHtml(initialState?: any): string {
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:type" content="website">
-  
+
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="📊 مؤشر الدينار | أسعار العملات والذهب في ليبيا">
+  <meta name="twitter:title" content="مؤشر الدينار | أسعار العملات والذهب في ليبيا">
   <meta name="twitter:description" content="تحديث حي ومباشر لأسعار الدولار واليورو والذهب والعملات في السوق الموازي طرابلس.">
   <meta name="twitter:image" content="https://worker-server-89vz.onrender.com/banner.jpg">
   <style>
-    /* ─── RESET & BASE CSS (100% Standalone - Zero Dependencies) ─── */
+    /* ─── DESIGN TOKENS & STANDALONE TERMINAL CSS ─── */
+    :root {
+      color-scheme: dark;
+      --bg-canvas: #070b14;
+      --bg-surface: #0f172a;
+      --bg-elevated: #162033;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --accent-emerald: #10b981;
+      --accent-gold: #f59e0b;
+      --accent-sky: #38bdf8;
+      --accent-danger: #f43f5e;
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+    }
+
     *, *::before, *::after {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
       -webkit-tap-highlight-color: transparent;
     }
-    
+
+    :focus-visible {
+      outline: 2px solid var(--accent-sky);
+      outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+
+    .skip-link {
+      position: absolute;
+      top: -48px;
+      right: 12px;
+      background: var(--accent-sky);
+      color: #020617;
+      font-weight: 800;
+      font-size: 13px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      z-index: 2000;
+      text-decoration: none;
+    }
+    .skip-link:focus {
+      top: 10px;
+    }
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans Arabic", "Cairo", sans-serif;
-      background-color: #0b1120;
-      color: #f1f5f9;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
       font-size: 14px;
-      line-height: 1.5;
-      padding-bottom: 40px;
+      line-height: 1.55;
+      padding-bottom: 48px;
+      overflow-x: hidden;
     }
 
     .font-num {
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
       font-variant-numeric: tabular-nums;
       direction: ltr;
+      unicode-bidi: isolate;
       display: inline-block;
     }
 
     .container {
-      max-width: 900px;
+      max-width: 960px;
       margin: 0 auto;
-      padding: 12px 14px;
+      padding: 14px 16px;
     }
 
-    /* ─── HEADER BAR ─── */
+    /* ─── FROSTED HEADER BAR ─── */
     .header {
-      background: #1e293b;
-      border-bottom: 1px solid #334155;
-      padding: 12px 14px;
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-strong);
+      padding: 11px 16px;
       position: sticky;
       top: 0;
       z-index: 100;
-      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3);
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
     }
     .header-content {
-      max-width: 900px;
+      max-width: 960px;
       margin: 0 auto;
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 10px;
     }
     .brand-title {
-      font-size: 16px;
-      font-weight: 700;
-      color: #ffffff;
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text-primary);
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
+      letter-spacing: -0.2px;
+    }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: var(--accent-emerald);
     }
     .status-badge {
       font-size: 11px;
-      font-weight: 600;
-      padding: 2px 8px;
+      font-weight: 700;
+      padding: 3px 9px;
       border-radius: 9999px;
-      background: rgba(16, 185, 129, 0.15);
-      color: #10b981;
-      border: 1px solid rgba(16, 185, 129, 0.3);
+      background: rgba(16, 185, 129, 0.14);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.32);
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #10b981;
+      display: inline-block;
     }
     .header-actions {
       display: flex;
       align-items: center;
       gap: 6px;
+      flex-wrap: wrap;
     }
 
     /* ─── BUTTONS ─── */
@@ -602,97 +738,111 @@ export function renderDashboardHtml(initialState?: any): string {
       align-items: center;
       justify-content: center;
       gap: 6px;
-      transition: all 0.15s ease;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
       touch-action: manipulation;
     }
     button:active, .btn:active {
-      transform: scale(0.97);
+      transform: scale(0.98);
     }
     .btn-primary {
-      background: #10b981;
-      color: #ffffff;
-      border-color: #059669;
-    }
-    .btn-primary:hover {
       background: #059669;
+      color: #ffffff;
+      border-color: #10b981;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: #047857;
     }
     .btn-secondary {
-      background: #334155;
-      color: #f8fafc;
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: #1e293b;
       border-color: #475569;
     }
-    .btn-secondary:hover {
-      background: #475569;
-    }
     .btn-danger {
-      background: #e11d48;
-      color: #ffffff;
-      border-color: #be123c;
-    }
-    .btn-danger:hover {
       background: #be123c;
+      color: #ffffff;
+      border-color: #e11d48;
+    }
+    .btn-danger:hover:not(:disabled) {
+      background: #9f1239;
     }
     .btn-action {
-      background: #1e293b;
-      color: #e2e8f0;
-      border: 1px solid #334155;
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-strong);
       padding: 10px 12px;
       font-size: 13px;
       width: 100%;
       text-align: center;
-      border-radius: 8px;
+      border-radius: 9px;
+      min-height: 42px;
     }
-    .btn-action:hover {
-      background: #334155;
-      border-color: #475569;
+    .btn-action:hover:not(:disabled) {
+      background: var(--bg-elevated);
+      border-color: var(--accent-sky);
+      color: var(--text-primary);
     }
     .btn-sm {
-      padding: 5px 10px;
+      padding: 6px 10px;
       font-size: 12px;
     }
 
-    /* ─── QUICK STATUS CARDS ─── */
+    /* ─── QUICK STATUS KPI CARDS ─── */
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 8px;
-      margin-bottom: 14px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
     }
     @media (min-width: 640px) {
       .kpi-grid {
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(4, minmax(0, 1fr));
       }
     }
     .kpi-card {
-      background: #1e293b;
-      border: 1px solid #334155;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-top: 2px solid var(--border-strong);
       border-radius: 10px;
-      padding: 10px 12px;
+      padding: 11px 13px;
+      min-width: 0;
     }
+    .kpi-card--emerald { border-top-color: var(--accent-emerald); }
+    .kpi-card--sky { border-top-color: var(--accent-sky); }
+    .kpi-card--gold { border-top-color: var(--accent-gold); }
     .kpi-title {
       font-size: 11px;
-      color: #94a3b8;
-      margin-bottom: 4px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
     }
     .kpi-val {
       font-size: 17px;
-      font-weight: 700;
-      color: #ffffff;
+      font-weight: 800;
+      color: var(--text-primary);
+      line-height: 1.25;
+      overflow-wrap: anywhere;
     }
     .kpi-sub {
       font-size: 11px;
       color: #64748b;
-      margin-top: 2px;
+      margin-top: 4px;
     }
 
-    /* ─── TABS ─── */
+    /* ─── TABS NAVIGATION ─── */
     .tabs-nav {
       display: flex;
       overflow-x: auto;
       gap: 6px;
-      padding-bottom: 6px;
-      margin-bottom: 14px;
-      border-bottom: 1px solid #334155;
+      padding-bottom: 8px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border-strong);
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
       -ms-overflow-style: none;
@@ -705,24 +855,25 @@ export function renderDashboardHtml(initialState?: any): string {
       border-radius: 8px;
       font-size: 12px;
       font-weight: 600;
-      color: #94a3b8;
-      background: #1e293b;
-      border: 1px solid #334155;
+      color: var(--text-muted);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
       white-space: nowrap;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: all 0.15s ease;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
     .tab-item:hover {
-      color: #e2e8f0;
+      color: var(--text-primary);
+      background: var(--bg-elevated);
       border-color: #475569;
     }
     .tab-item.active {
-      background: #10b981;
+      background: #059669;
       color: #ffffff;
-      border-color: #059669;
+      border-color: #10b981;
     }
     .tab-badge {
       display: inline-flex;
@@ -737,7 +888,7 @@ export function renderDashboardHtml(initialState?: any): string {
       line-height: 1;
     }
     .tab-badge-warn {
-      background: #ef4444;
+      background: #e11d48;
       color: #ffffff;
     }
     .tab-badge-info {
@@ -750,24 +901,34 @@ export function renderDashboardHtml(initialState?: any): string {
         padding: 7px 11px;
       }
       .tab-item {
-        min-height: 38px;
+        min-height: 40px;
       }
     }
 
-    .pipeline-strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; padding:14px 0; border-block:1px solid #334155; margin-bottom:14px; }
-    .pipeline-strip dt { font-size:13px; color:#94a3b8; margin-bottom:6px; }
-    .pipeline-strip dd { margin:0; color:#e2e8f0; font-size:13px; overflow-wrap:anywhere; }
-    .rejected-row { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding:12px 0; border-bottom:1px solid #334155; }
+    .pipeline-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      padding: 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      margin-bottom: 14px;
+    }
+    .pipeline-strip dt { font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; }
+    .pipeline-strip dd { margin: 0; color: var(--text-secondary); font-size: 12.5px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    .rejected-row { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding:12px 0; border-bottom:1px solid var(--border-strong); }
     .rejected-row button { min-height:44px; }
     .rejected-row > div { min-width:0; flex:1 1 200px; overflow-wrap:anywhere; }
+
     /* ─── DEDICATED MANUAL EDITABLE TABLE ─── */
     .manual-table-wrapper {
       width: 100%;
       overflow-x: auto;
-      border: 1px solid #334155;
+      border: 1px solid var(--border-strong);
       border-radius: 10px;
-      background: #0f172a;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+      background: var(--bg-surface);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
     }
     .manual-table {
       width: 100%;
@@ -776,128 +937,148 @@ export function renderDashboardHtml(initialState?: any): string {
       font-size: 13px;
     }
     .manual-table th {
-      background: #1e293b;
-      color: #94a3b8;
+      background: var(--bg-elevated);
+      color: var(--text-muted);
       font-weight: 700;
       font-size: 12px;
       padding: 12px 14px;
-      border-bottom: 1px solid #334155;
+      border-bottom: 1px solid var(--border-strong);
       white-space: nowrap;
     }
     .manual-table td {
       padding: 10px 14px;
-      border-bottom: 1px solid #1e293b;
+      border-bottom: 1px solid var(--border);
       vertical-align: middle;
     }
     .manual-table tr:hover {
       background: rgba(30, 41, 59, 0.45);
     }
     .manual-table tr.manual-row-selected {
-      background: rgba(16, 185, 129, 0.05);
+      background: rgba(16, 185, 129, 0.06);
     }
     .manual-table-input {
-      background: #020617;
-      border: 1px solid #38bdf8;
+      background: var(--bg-canvas);
+      border: 1px solid var(--accent-sky);
       border-radius: 6px;
       color: #ffffff;
       font-weight: 700;
       font-size: 15px;
       padding: 7px 12px;
-      width: 140px;
+      width: 136px;
+      max-width: 100%;
       text-align: center;
-      transition: all 0.15s ease;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
     }
     .manual-table-input:focus {
       outline: none;
-      border-color: #10b981;
+      border-color: var(--accent-emerald);
       box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25);
-      background: #0f172a;
+      background: var(--bg-surface);
     }
 
     /* ─── RATES CARDS ─── */
     .rates-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 8px;
-      margin-bottom: 14px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+      margin-bottom: 16px;
     }
     @media (min-width: 640px) {
       .rates-grid {
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(3, minmax(0, 1fr));
       }
     }
     .rate-card {
-      background: #1e293b;
-      border: 1px solid #334155;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-right: 3px solid var(--accent-emerald);
       border-radius: 10px;
-      padding: 10px;
+      padding: 11px 12px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       gap: 6px;
       position: relative;
+      min-width: 0;
     }
+    .rate-card.gold { border-right-color: var(--accent-gold); }
+    .rate-card.cbl { border-right-color: var(--accent-sky); }
     .rate-card:active {
-      border-color: #10b981;
+      border-color: var(--accent-emerald);
     }
     .rate-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 6px;
     }
     .rate-name {
       font-size: 12px;
       font-weight: 700;
-      color: #f8fafc;
+      color: var(--text-primary);
+      overflow-wrap: anywhere;
     }
     .rate-code {
       font-size: 10px;
-      color: #94a3b8;
-      font-family: monospace;
+      color: var(--text-muted);
+      font-family: ui-monospace, monospace;
       text-transform: uppercase;
+      flex-shrink: 0;
     }
     .rate-price {
       font-size: 18px;
       font-weight: 800;
-      color: #10b981;
+      color: #34d399;
+    }
+    .rate-unit {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
     }
     .rate-card.gold .rate-price {
       color: #fbbf24;
     }
     .rate-btn-edit {
-      font-size: 11px;
-      padding: 5px;
-      background: #334155;
-      color: #cbd5e1;
-      border-radius: 6px;
-      border: none;
+      font-size: 11.5px;
+      padding: 6px 8px;
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
       width: 100%;
       text-align: center;
-      margin-top: 4px;
+      margin-top: 2px;
       cursor: pointer;
+    }
+    .rate-btn-edit:hover {
+      background: #1e293b;
+      color: var(--text-primary);
+      border-color: #475569;
     }
 
     /* ─── ACCOUNTS & TOGGLES CARDS ─── */
     .section-card {
-      background: #1e293b;
-      border: 1px solid #334155;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
       border-radius: 12px;
-      padding: 14px;
-      margin-bottom: 12px;
+      padding: 15px;
+      margin-bottom: 14px;
     }
     .section-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
       margin-bottom: 10px;
+      gap: 8px;
+      flex-wrap: wrap;
     }
     .section-title {
       font-size: 14px;
       font-weight: 700;
-      color: #ffffff;
+      color: var(--text-primary);
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
     }
 
     .form-group {
@@ -905,23 +1086,28 @@ export function renderDashboardHtml(initialState?: any): string {
     }
     .form-label {
       display: block;
-      font-size: 11px;
-      color: #94a3b8;
+      font-size: 11.5px;
+      color: var(--text-muted);
       margin-bottom: 4px;
     }
     .form-input {
       width: 100%;
-      background: #0f172a;
-      border: 1px solid #334155;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-strong);
       border-radius: 8px;
-      color: #f1f5f9;
+      color: var(--text-primary);
       padding: 8px 10px;
       font-size: 13px;
       font-family: inherit;
+      transition: border-color 0.15s ease;
+    }
+    select.form-input {
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
     }
     .form-input:focus {
       outline: none;
-      border-color: #10b981;
+      border-color: var(--accent-emerald);
     }
 
     /* Toggle Switch */
@@ -929,8 +1115,9 @@ export function renderDashboardHtml(initialState?: any): string {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 8px 0;
-      border-bottom: 1px solid rgba(51, 65, 85, 0.4);
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(51, 65, 85, 0.45);
+      gap: 12px;
     }
     .toggle-row:last-child {
       border-bottom: none;
@@ -938,17 +1125,18 @@ export function renderDashboardHtml(initialState?: any): string {
     .toggle-title {
       font-size: 13px;
       font-weight: 600;
-      color: #f1f5f9;
+      color: var(--text-primary);
     }
     .toggle-desc {
       font-size: 11px;
-      color: #64748b;
+      color: var(--text-muted);
     }
     .switch {
       position: relative;
       display: inline-block;
       width: 44px;
       height: 24px;
+      flex-shrink: 0;
     }
     .switch input {
       opacity: 0;
@@ -960,7 +1148,7 @@ export function renderDashboardHtml(initialState?: any): string {
       cursor: pointer;
       inset: 0;
       background-color: #334155;
-      transition: .2s;
+      transition: background-color 0.2s ease;
       border-radius: 24px;
     }
     .slider:before {
@@ -970,40 +1158,49 @@ export function renderDashboardHtml(initialState?: any): string {
       width: 18px;
       left: 3px;
       bottom: 3px;
-      background-color: white;
-      transition: .2s;
+      background-color: #ffffff;
+      transition: transform 0.2s ease;
       border-radius: 50%;
     }
     input:checked + .slider {
-      background-color: #10b981;
+      background-color: var(--accent-emerald);
     }
     input:checked + .slider:before {
       transform: translateX(20px);
     }
 
-    /* ─── INGESTED FEED ITEMS ─── */
+    /* ─── INGESTED FEED & LOGS PERF ─── */
     .feed-item {
-      background: #1e293b;
-      border: 1px solid #334155;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
       border-radius: 10px;
-      padding: 10px 12px;
+      padding: 11px 13px;
       margin-bottom: 8px;
+      content-visibility: auto;
+      contain-intrinsic-size: 0 96px;
+    }
+    #logs-feed article {
+      content-visibility: auto;
+      contain-intrinsic-size: 0 72px;
     }
     .extracted-pill {
       font-size: 11px;
       font-weight: 700;
       padding: 3px 8px;
       border-radius: 6px;
-      background: rgba(16, 185, 129, 0.2);
+      background: rgba(16, 185, 129, 0.16);
       color: #34d399;
-      border: 1px solid rgba(16, 185, 129, 0.4);
+      border: 1px solid rgba(16, 185, 129, 0.35);
     }
 
     /* ─── MODAL & TOAST ─── */
     .modal-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(0,0,0,0.75);
+      background: rgba(4, 7, 15, 0.8);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      overscroll-behavior: contain;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1011,24 +1208,24 @@ export function renderDashboardHtml(initialState?: any): string {
       z-index: 999;
     }
     .modal-box {
-      background: #1e293b;
+      background: var(--bg-surface);
       border: 1px solid #475569;
       border-radius: 12px;
-      max-width: 360px;
+      max-width: 380px;
       width: 100%;
       padding: 16px;
-      box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5);
+      box-shadow: 0 24px 36px -8px rgba(0,0,0,0.65);
     }
     .modal-input {
       width: 100%;
-      background: #0f172a;
+      background: var(--bg-canvas);
       border: 1px solid #475569;
       border-radius: 8px;
-      color: #10b981;
+      color: #34d399;
       font-size: 20px;
       font-weight: 700;
       padding: 8px 12px;
-      font-family: monospace;
+      font-family: ui-monospace, monospace;
       margin: 8px 0 14px 0;
     }
     .toast-box {
@@ -1036,15 +1233,15 @@ export function renderDashboardHtml(initialState?: any): string {
       bottom: 16px;
       left: 16px;
       right: 16px;
-      max-width: 360px;
+      max-width: 380px;
       margin: 0 auto;
-      background: #1e293b;
-      border: 1px solid #10b981;
-      color: #ffffff;
-      padding: 10px 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--accent-emerald);
+      color: var(--text-primary);
+      padding: 11px 14px;
       border-radius: 10px;
-      box-shadow: 0 10px 15px -3px rgba(0,0,0,0.5);
-      font-size: 12px;
+      box-shadow: 0 12px 24px -4px rgba(0,0,0,0.6);
+      font-size: 12.5px;
       font-weight: 600;
       display: flex;
       align-items: center;
@@ -1055,55 +1252,56 @@ export function renderDashboardHtml(initialState?: any): string {
     /* ─── TERMS & CURRENCY SETTINGS ─── */
     .terms-grid {
       display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 10px;
       margin-bottom: 16px;
     }
     @media (min-width: 640px) {
       .terms-grid {
-        grid-template-columns: repeat(2, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
     @media (min-width: 1024px) {
       .terms-grid {
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(3, minmax(0, 1fr));
       }
     }
     .term-card {
-      background: #1e293b;
-      border: 1px solid #334155;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
       border-radius: 12px;
       padding: 12px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       gap: 10px;
-      transition: border-color 0.2s;
+      transition: border-color 0.2s ease;
     }
     .term-card:hover {
-      border-color: #38bdf8;
+      border-color: var(--accent-sky);
     }
     .term-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 6px;
     }
     .term-title {
       font-size: 13px;
       font-weight: 700;
-      color: #f8fafc;
+      color: var(--text-primary);
       display: flex;
       align-items: center;
       gap: 6px;
     }
     .term-badge {
       font-size: 10px;
-      font-family: monospace;
+      font-family: ui-monospace, monospace;
       padding: 2px 6px;
       border-radius: 4px;
-      background: #0f172a;
-      color: #38bdf8;
-      border: 1px solid #334155;
+      background: var(--bg-canvas);
+      color: var(--accent-sky);
+      border: 1px solid var(--border-strong);
     }
     .term-range-badge {
       background: rgba(16, 185, 129, 0.12);
@@ -1118,13 +1316,13 @@ export function renderDashboardHtml(initialState?: any): string {
       gap: 4px;
     }
     .term-regex-box {
-      font-family: monospace;
+      font-family: ui-monospace, monospace;
       font-size: 10px;
-      color: #94a3b8;
-      background: #0f172a;
+      color: var(--text-muted);
+      background: var(--bg-canvas);
       padding: 6px 8px;
       border-radius: 6px;
-      border: 1px solid #334155;
+      border: 1px solid var(--border-strong);
       max-height: 48px;
       overflow-y: auto;
       word-break: break-all;
@@ -1135,10 +1333,32 @@ export function renderDashboardHtml(initialState?: any): string {
       max-width: 520px !important;
     }
 
+    .quick-actions-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .quick-actions-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .section-kicker {
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
     .hidden { display: none !important; }
   </style>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">انتقل إلى المحتوى</a>
 
   <!-- EMBEDDED INITIAL STATE -->
   <script id="initial-dashboard-state" type="application/json">
@@ -1149,51 +1369,51 @@ export function renderDashboardHtml(initialState?: any): string {
   <header class="header">
     <div class="header-content">
       <div class="brand-title">
-        <span>⚡ لوحة العمليات والحسابات</span>
-        <span class="status-badge" id="badge-server-status">● متصل</span>
+        <span class="brand-mark">${svgIcon('bolt', 16)}</span>
+        <span>لوحة العمليات والحسابات</span>
+        <span class="status-badge" id="badge-server-status"><span class="status-dot"></span> متصل</span>
       </div>
 
       <div class="header-actions">
-        <span class="status-badge" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; border-color: rgba(56, 189, 248, 0.3); font-size: 11px;">🛡️ جلسة آمنة</span>
         <button class="btn btn-secondary btn-sm" onclick="fetchDashboardData(true)" id="btn-refresh">
-          🔄 تحديث
+          ${svgIcon('refresh', 14)} تحديث
         </button>
         <button class="btn btn-primary btn-sm" onclick="triggerJob('refresh', 'تحديث شامل للأسعار')">
-          ⚡ جلب الآن
+          ${svgIcon('bolt', 14)} جلب الآن
         </button>
-        <button class="btn btn-secondary btn-sm" onclick="logoutAdmin()" style="border-color: rgba(239, 68, 68, 0.4); color: #fca5a5;" title="تسجيل الخروج وإنهاء الجلسة">
-          🚪 خروج
+        <button class="btn btn-secondary btn-sm" onclick="logoutAdmin()" style="border-color: rgba(244, 63, 94, 0.4); color: #fda4af;" title="تسجيل الخروج وإنهاء الجلسة">
+          ${svgIcon('logout', 14)} خروج
         </button>
       </div>
     </div>
   </header>
 
   <!-- MAIN CONTAINER -->
-  <div class="container">
+  <main id="main-content" class="container">
 
     <!-- KPI STRIP -->
     <div class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-title">💵 الدولار الموازي</div>
+      <div class="kpi-card kpi-card--emerald">
+        <div class="kpi-title">${svgIcon('dollar', 13)} الدولار الموازي</div>
         <div class="kpi-val font-num" id="kpi-usd">${usdParallel > 0 ? usdParallel.toFixed(2) + ' د.ل' : 'غير متاح'}</div>
         <div class="kpi-sub">المركزي: <span class="font-num" id="kpi-cbl">${usdCbl > 0 ? usdCbl.toFixed(2) : 'غير متاح'}</span></div>
       </div>
 
-      <div class="kpi-card">
-        <div class="kpi-title">⏱️ وقت التشغيل</div>
+      <div class="kpi-card kpi-card--sky">
+        <div class="kpi-title">${svgIcon('clock', 13)} وقت التشغيل</div>
         <div class="kpi-val font-num" id="kpi-uptime">${formattedUptime}</div>
         <div class="kpi-sub" id="kpi-date">${rssMb > 0 ? `الذاكرة: ${rssMb}MB RSS` : 'نشط'}</div>
       </div>
 
       <div class="kpi-card">
-        <div class="kpi-title">📱 اتصال تيليجرام</div>
-        <div class="kpi-val" id="kpi-tg">${tgConnected ? '🟢 متصل' : '⚠️ غير متصل'}</div>
+        <div class="kpi-title">${svgIcon('send', 13)} اتصال تيليجرام</div>
+        <div class="kpi-val" id="kpi-tg">${tgConnected ? 'متصل' : 'غير متصل'}</div>
         <div class="kpi-sub">قنوات الصرف</div>
       </div>
 
       <div class="kpi-card">
-        <div class="kpi-title">💬 اتصال واتساب</div>
-        <div class="kpi-val" id="kpi-wa">${waStatus === 'connected' ? '🟢 متصل' : waStatus === 'scan_qr' ? '📱 امسح الرمز' : waStatus === 'connecting' ? '⏳ جاري الاتصال' : waStatus === 'error' ? '❌ خطأ' : '⚠️ غير متصل'}</div>
+        <div class="kpi-title">${svgIcon('chat', 13)} اتصال واتساب</div>
+        <div class="kpi-val" id="kpi-wa">${waStatus === 'connected' ? 'متصل' : waStatus === 'scan_qr' ? 'امسح الرمز' : waStatus === 'connecting' ? 'جاري الاتصال' : waStatus === 'error' ? 'خطأ' : 'غير متصل'}</div>
         <div class="kpi-sub">مجموعات الصرف</div>
       </div>
     </div>
@@ -1201,59 +1421,59 @@ export function renderDashboardHtml(initialState?: any): string {
     <!-- SYSTEM ALERTS BANNER -->
     <div id="system-alerts-banner" class="hidden" role="alert" style="margin-bottom:14px; padding:12px 14px; border-radius:8px; background:rgba(127,29,29,0.35); border:1px solid #ef4444; color:#fecaca; font-size:13px; line-height:1.6;"></div>
 
-    <!-- TABS BAR (EXPANDED TO INCLUDE SETTINGS, ACCOUNTS AND INGESTION) -->
+    <!-- TABS BAR -->
     <div class="tabs-nav">
-      <button class="tab-item active" onclick="switchTab('rates')" id="tab-btn-rates">📊 الأسعار</button>
-      <button class="tab-item" onclick="switchTab('manual')" id="tab-btn-manual" style="border-color:rgba(56,189,248,0.5);">✏️ التحديث اليدوي والنشر</button>
-      <button class="tab-item" onclick="switchTab('settings')" id="tab-btn-settings">⚙️ إعدادات العملات والشروط</button>
-      <button class="tab-item" onclick="switchTab('sources')" id="tab-btn-sources">📡 مصادر القنوات والواتساب</button>
-      <button class="tab-item" onclick="switchTab('accounts')" id="tab-btn-accounts">🔗 الحسابات والربط <span id="tab-badge-accounts" class="tab-badge tab-badge-warn ${(!tgConnected || waStatus !== 'connected') ? '' : 'hidden'}">!</span></button>
-      <button class="tab-item" onclick="switchTab('ingested')" id="tab-btn-ingested">📥 الرسائل الملتقطة</button>
-      <button class="tab-item" onclick="switchTab('jobs')" id="tab-btn-jobs">⚡ المهام (8)</button>
-      <button class="tab-item" onclick="switchTab('broadcast')" id="tab-btn-broadcast">📢 البث والنشر <span id="tab-badge-broadcast" class="tab-badge tab-badge-info ${(initialState?.broadcastQueue?.queueSize || 0) > 0 ? '' : 'hidden'}">${initialState?.broadcastQueue?.queueSize || 0}</span></button>
-      <button class="tab-item" onclick="switchTab('logs')" id="tab-btn-logs">📜 السجلات <span id="tab-badge-logs" class="tab-badge tab-badge-warn ${(initialState?.logSummary?.bufferedErrors || 0) > 0 ? '' : 'hidden'}">${initialState?.logSummary?.bufferedErrors || 0}</span></button>
+      <button class="tab-item active" onclick="switchTab('rates')" id="tab-btn-rates">${svgIcon('chart', 14)} الأسعار</button>
+      <button class="tab-item" onclick="switchTab('manual')" id="tab-btn-manual" style="border-color:rgba(56,189,248,0.45);">${svgIcon('edit', 14)} التحديث اليدوي والنشر</button>
+      <button class="tab-item" onclick="switchTab('settings')" id="tab-btn-settings">${svgIcon('settings', 14)} إعدادات العملات والشروط</button>
+      <button class="tab-item" onclick="switchTab('sources')" id="tab-btn-sources">${svgIcon('antenna', 14)} مصادر القنوات والواتساب</button>
+      <button class="tab-item" onclick="switchTab('accounts')" id="tab-btn-accounts">${svgIcon('link', 14)} الحسابات والربط <span id="tab-badge-accounts" class="tab-badge tab-badge-warn ${(!tgConnected || waStatus !== 'connected') ? '' : 'hidden'}">!</span></button>
+      <button class="tab-item" onclick="switchTab('ingested')" id="tab-btn-ingested">${svgIcon('inbox', 14)} الرسائل الملتقطة</button>
+      <button class="tab-item" onclick="switchTab('jobs')" id="tab-btn-jobs">${svgIcon('layers', 14)} المهام (8)</button>
+      <button class="tab-item" onclick="switchTab('broadcast')" id="tab-btn-broadcast">${svgIcon('megaphone', 14)} البث والنشر <span id="tab-badge-broadcast" class="tab-badge tab-badge-info ${(initialState?.broadcastQueue?.queueSize || 0) > 0 ? '' : 'hidden'}">${initialState?.broadcastQueue?.queueSize || 0}</span></button>
+      <button class="tab-item" onclick="switchTab('logs')" id="tab-btn-logs">${svgIcon('logs', 14)} السجلات <span id="tab-badge-logs" class="tab-badge tab-badge-warn ${(initialState?.logSummary?.bufferedErrors || 0) > 0 ? '' : 'hidden'}">${initialState?.logSummary?.bufferedErrors || 0}</span></button>
     </div>
 
     <!-- TAB 1: RATES & MARKET -->
     <div id="tab-content-rates">
-      <h2 style="font-size:15px; margin:0 0 6px;">مسار الأسعار</h2>
+      <h2 style="font-size:15px; margin:0 0 4px;">مسار الأسعار</h2>
       <p style="font-size:12px; color:#94a3b8; margin:0 0 10px;">آخر نشاط مؤكد منذ تشغيل هذه النسخة</p>
       <dl class="pipeline-strip" id="pipeline-status"></dl>
-      <p id="pipeline-error" role="status" style="color:#fca5a5; font-size:13px; overflow-wrap:anywhere;"></p>
+      <p id="pipeline-error" role="status" style="color:#fda4af; font-size:13px; overflow-wrap:anywhere;"></p>
       <p id="weekly-report-status" role="status" style="color:#cbd5e1; font-size:13px; overflow-wrap:anywhere;"></p>
       <p style="color:#cbd5e1; font-size:13px;">الحصاد الأسبوعي: السبت 00:05 بتوقيت طرابلس. صورة عالية الدقة وملخص بلا روابط على فيسبوك وتيليجرام، مستقل عن تفعيل وحدود نشر الأسعار وساعات الهدوء.</p>
       <details style="margin-bottom:18px;">
         <summary style="cursor:pointer; padding:12px 0; min-height:44px;">أسعار تحتاج مراجعة <span id="rejected-count">0</span></summary>
         <div id="rejected-rates"></div>
       </details>
-      
+
       <!-- Quick Action Buttons -->
-      <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:8px;">
+      <div class="quick-actions-3">
         <button class="btn btn-action" onclick="triggerJob('cbl', 'جلب مصرف ليبيا المركزي')">
-          🏦 جلب أسعار CBL
+          ${svgIcon('bank', 15)} جلب أسعار CBL
         </button>
         <button class="btn btn-action" onclick="triggerJob('broadcast_official', 'نشر نشرة المصرف المركزي')">
-          📢 نشر النشرة الرسمية
+          ${svgIcon('megaphone', 15)} نشر النشرة الرسمية
         </button>
         <button class="btn btn-action" onclick="triggerJob('telegram', 'جلب أسعار تيليجرام')">
-          📱 جلب تيليجرام الموازي
+          ${svgIcon('send', 15)} جلب تيليجرام الموازي
         </button>
       </div>
 
       <!-- Manual Price Entry & Intelligent Auto-Broadcast Buttons -->
-      <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; margin-bottom:14px;">
-        <button class="btn btn-primary" onclick="switchTab('manual'); selectManualCategory('currencies');" style="background: linear-gradient(135deg, #0284c7, #0369a1); border-color: #38bdf8; font-size: 13px; font-weight: 700; padding: 10px 12px; box-shadow: 0 4px 12px rgba(2,132,199,0.25);">
-          💵 جدول تعديل ونشر العملات
+      <div class="quick-actions-2">
+        <button class="btn btn-primary" onclick="switchTab('manual'); selectManualCategory('currencies');" style="background: linear-gradient(135deg, #0284c7, #0369a1); border-color: #38bdf8; font-size: 13px; font-weight: 700; padding: 10px 12px; box-shadow: 0 4px 12px rgba(2,132,199,0.22);">
+          ${svgIcon('dollar', 15)} جدول تعديل ونشر العملات
         </button>
-        <button class="btn btn-primary" onclick="switchTab('manual'); selectManualCategory('metals');" style="background: linear-gradient(135deg, #d97706, #b45309); border-color: #fbbf24; font-size: 13px; font-weight: 700; padding: 10px 12px; box-shadow: 0 4px 12px rgba(217,119,6,0.25);">
-          🪙 جدول تعديل ونشر المعادن
+        <button class="btn btn-primary" onclick="switchTab('manual'); selectManualCategory('metals');" style="background: linear-gradient(135deg, #d97706, #b45309); border-color: #fbbf24; font-size: 13px; font-weight: 700; padding: 10px 12px; box-shadow: 0 4px 12px rgba(217,119,6,0.22);">
+          ${svgIcon('coins', 15)} جدول تعديل ونشر المعادن
         </button>
       </div>
 
       <!-- Parallel Currencies -->
       <div style="margin-bottom: 12px;">
-        <div style="font-size: 13px; font-weight: 700; color: #38bdf8; margin-bottom: 6px;">
-          💵 أسعار السوق الموازي (الكاش)
+        <div class="section-kicker" style="color: #38bdf8;">
+          ${svgIcon('dollar', 15)} أسعار السوق الموازي (الكاش)
         </div>
         <div class="rates-grid" id="grid-currencies">
           ${preCurrenciesHtml || '<div style="color: #94a3b8; font-size: 12px;">جاري تحميل الأسعار...</div>'}
@@ -1262,8 +1482,8 @@ export function renderDashboardHtml(initialState?: any): string {
 
       <!-- Gold & Metals -->
       <div style="margin-bottom: 12px;">
-        <div style="font-size: 13px; font-weight: 700; color: #fbbf24; margin-bottom: 6px;">
-          🪙 أسعار الذهب والفضة
+        <div class="section-kicker" style="color: #fbbf24;">
+          ${svgIcon('coins', 15)} أسعار الذهب والفضة
         </div>
         <div class="rates-grid" id="grid-metals">
           ${preMetalsHtml || '<div style="color: #94a3b8; font-size: 12px;">جاري تحميل أسعار الذهب...</div>'}
@@ -1272,8 +1492,8 @@ export function renderDashboardHtml(initialState?: any): string {
 
       <!-- Official CBL -->
       <div style="margin-bottom: 12px;">
-        <div style="font-size: 13px; font-weight: 700; color: #34d399; margin-bottom: 6px;">
-          🏦 أسعار مصرف ليبيا المركزي الرسمية (CBL)
+        <div class="section-kicker" style="color: #34d399;">
+          ${svgIcon('bank', 15)} أسعار مصرف ليبيا المركزي الرسمية (CBL)
         </div>
         <div class="rates-grid" id="grid-cbl">
           ${preCblHtml || '<div style="color: #94a3b8; font-size: 12px;">جاري تحميل أسعار المصرف...</div>'}
@@ -1290,22 +1510,23 @@ export function renderDashboardHtml(initialState?: any): string {
         <div class="section-header" style="flex-wrap: wrap; gap: 8px;">
           <div>
             <div class="section-title" style="display:flex; align-items:center; gap:8px;">
-              <span>✏️ قسم التدخل والتحديث اليدوي للأسعار والنشر الذكي</span>
+              ${svgIcon('edit', 16)}
+              <span>قسم التدخل والتحديث اليدوي للأسعار والنشر الذكي</span>
             </div>
-            <div style="font-size: 11px; color: #94a3b8; margin-top: 4px; max-width: 720px; line-height: 1.6;">
+            <div style="font-size: 11.5px; color: #94a3b8; margin-top: 4px; max-width: 720px; line-height: 1.6;">
               قسم مستقل للتحكم وتحديث أسعار العملات أو المعادن بشكل جماعي أو فردي. اختر جدول العملات أو جدول المعادن لتحرير الأسعار بسهولة، حدد الأصناف المراد نشرها، أدخل الأسعار الجديدة، واحفظها فوراً في قاعدة البيانات مع النشر التلقائي الذكي بتسلسل دقيق على القنوات.
             </div>
           </div>
         </div>
 
         <!-- The Two Main Category Buttons (Currencies vs Metals) -->
-        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 14px;">
-          <button id="manual-cat-btn-currencies" class="btn" onclick="selectManualCategory('currencies')" style="background: linear-gradient(135deg, #0284c7, #0369a1); border: 2px solid #38bdf8; color: #ffffff; font-size: 14px; font-weight: 700; padding: 12px 14px; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 14px rgba(2,132,199,0.3);">
-            <span style="font-size: 20px;">💵</span>
+        <div class="quick-actions-2" style="margin-top: 14px; margin-bottom: 0;">
+          <button id="manual-cat-btn-currencies" class="btn" onclick="selectManualCategory('currencies')" style="background: linear-gradient(135deg, #0284c7, #0369a1); border: 2px solid #38bdf8; color: #ffffff; font-size: 14px; font-weight: 700; padding: 12px 14px; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 14px rgba(2,132,199,0.28);">
+            ${svgIcon('dollar', 18)}
             <span>جدول أسعار العملات في السوق الموازي</span>
           </button>
-          <button id="manual-cat-btn-metals" class="btn" onclick="selectManualCategory('metals')" style="background: #1e293b; border: 1px solid #334155; color: #cbd5e1; font-size: 14px; font-weight: 700; padding: 12px 14px; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s ease;">
-            <span style="font-size: 20px;">🪙</span>
+          <button id="manual-cat-btn-metals" class="btn" onclick="selectManualCategory('metals')" style="background: #162033; border: 1px solid #334155; color: #cbd5e1; font-size: 14px; font-weight: 700; padding: 12px 14px; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px;">
+            ${svgIcon('coins', 18)}
             <span>جدول أسعار الذهب والمعادن الثمينة</span>
           </button>
         </div>
@@ -1314,26 +1535,26 @@ export function renderDashboardHtml(initialState?: any): string {
       <!-- Table Toolbar Card: Search, Select/Deselect All, Broadcast Settings -->
       <div class="section-card" style="margin-bottom: 14px;">
         <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid #334155;">
-          
+
           <!-- Select All / Deselect All / Reset -->
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <button class="btn btn-secondary btn-sm" onclick="toggleAllManualRows(true)">
-              ☑️ تحديد الكل
+              ${svgIcon('check', 13)} تحديد الكل
             </button>
             <button class="btn btn-secondary btn-sm" onclick="toggleAllManualRows(false)">
-              ◻️ إلغاء تحديد الكل
+              ${svgIcon('x', 13)} إلغاء تحديد الكل
             </button>
             <button class="btn btn-secondary btn-sm" onclick="resetManualTableToCurrentPrices()">
-              🔄 استعادة الأسعار الأصلية
+              ${svgIcon('refresh', 13)} استعادة الأسعار الأصلية
             </button>
             <div style="font-size: 12px; color: #cbd5e1; margin-right: 6px;">
-              المحدد: <strong id="manual-table-selected-badge" class="font-num" style="color: #10b981; font-size: 14px;">0</strong> من <span id="manual-table-total-badge" class="font-num">0</span> صنف
+              المحدد: <strong id="manual-table-selected-badge" class="font-num" style="color: #34d399; font-size: 14px;">0</strong> من <span id="manual-table-total-badge" class="font-num">0</span> صنف
             </div>
           </div>
 
           <!-- Quick Filter Input -->
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <input type="text" id="manual-table-search-input" class="form-input" placeholder="🔍 تصفية الجدول بالاسم أو الكود..." style="width: 220px; font-size: 12px; padding: 6px 10px;" oninput="filterManualTableRows()">
+          <div style="display: flex; align-items: center; gap: 6px; max-width: 100%;">
+            <input type="text" id="manual-table-search-input" class="form-input" placeholder="تصفية الجدول بالاسم أو الكود..." style="width: 220px; max-width: 100%; font-size: 12px; padding: 6px 10px;" oninput="filterManualTableRows()">
           </div>
         </div>
 
@@ -1342,22 +1563,22 @@ export function renderDashboardHtml(initialState?: any): string {
           <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: #f8fafc; font-weight: 700;">
               <input type="checkbox" id="manual-table-auto-broadcast" checked style="accent-color: #10b981; width: 18px; height: 18px; cursor: pointer;">
-              <span>📢 نشر تلقائي فوري بعد الحفظ بتسلسل احترافي</span>
+              <span>نشر تلقائي فوري بعد الحفظ بتسلسل احترافي</span>
             </label>
 
             <div style="display: flex; align-items: center; gap: 6px;">
               <span style="font-size: 12px; color: #94a3b8;">منصة النشر:</span>
               <select id="manual-table-broadcast-target" class="form-input" style="font-size: 12px; padding: 5px 8px; width: auto;">
-                <option value="all">📱 تيليجرام + فيسبوك (الكل)</option>
-                <option value="telegram">✈️ تيليجرام فقط</option>
-                <option value="facebook">📘 فيسبوك فقط</option>
+                <option value="all">تيليجرام + فيسبوك (الكل)</option>
+                <option value="telegram">تيليجرام فقط</option>
+                <option value="facebook">فيسبوك فقط</option>
               </select>
             </div>
           </div>
 
           <!-- Primary Save & Publish Button -->
-          <button class="btn btn-primary" onclick="submitManualTableRates()" id="btn-manual-table-submit" style="font-size: 13px; font-weight: 700; padding: 10px 18px; box-shadow: 0 4px 14px rgba(16,185,129,0.3);">
-            💾 حفظ التعديلات ونشر النشرة الآن
+          <button class="btn btn-primary" onclick="submitManualTableRates()" id="btn-manual-table-submit" style="font-size: 13px; font-weight: 700; padding: 10px 18px; box-shadow: 0 4px 14px rgba(16,185,129,0.28);">
+            ${svgIcon('save', 15)} حفظ التعديلات ونشر النشرة الآن
           </button>
         </div>
       </div>
@@ -1387,31 +1608,32 @@ export function renderDashboardHtml(initialState?: any): string {
 
     <!-- TAB: CURRENCY EXTRACTION SETTINGS & RULES -->
     <div id="tab-content-settings" class="hidden">
-      
+
       <!-- Action & Intro Bar -->
       <div class="section-card" style="margin-bottom:12px;">
         <div class="section-header" style="flex-wrap:wrap; gap:8px;">
           <div>
             <div class="section-title">
-              <span>⚙️ إعدادات وشروط استخراج العملات (من تيليجرام وواتساب)</span>
+              ${svgIcon('settings', 16)}
+              <span>إعدادات وشروط استخراج العملات (من تيليجرام وواتساب)</span>
             </div>
-            <div style="font-size:11px; color:#94a3b8; margin-top:3px; max-width:650px; line-height:1.5;">
+            <div style="font-size:11.5px; color:#94a3b8; margin-top:3px; max-width:650px; line-height:1.5;">
               تحكم في كروت جميع العملات المطلوب جلبها، وحدد شروط الحد الأدنى والأقصى للاستخراج (مثال: دولار من 9 إلى 12)، وحرر الكلمات الدلالية وأنماط المطابقة. تُحفظ التغييرات تلقائياً في قاعدة البيانات وتُطبق فوراً على الرسائل القادمة.
             </div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" onclick="openTermModal()">
-              ➕ إضافة عملة جديدة
+              ${svgIcon('plus', 14)} إضافة عملة جديدة
             </button>
             <button class="btn btn-secondary btn-sm" onclick="syncTermsFromDB()">
-              🔄 مزامنة من قاعدة البيانات
+              ${svgIcon('refresh', 14)} مزامنة من قاعدة البيانات
             </button>
           </div>
         </div>
 
         <!-- Search and count bar -->
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:12px; flex-wrap:wrap;">
-          <input type="text" id="terms-search-input" class="form-input" placeholder="🔍 بحث بالاسم أو الكود (USD, يورو, ذهب...)" style="max-width:280px;" oninput="filterTermsCards()">
+          <input type="text" id="terms-search-input" class="form-input" placeholder="بحث بالاسم أو الكود (USD, يورو, ذهب...)" style="max-width:280px;" oninput="filterTermsCards()">
           <div style="font-size:12px; color:#94a3b8;">
             إجمالي العملات المعتمدة: <strong id="terms-count-badge" class="font-num" style="color:#38bdf8;">0</strong> عملة
           </div>
@@ -1430,32 +1652,33 @@ export function renderDashboardHtml(initialState?: any): string {
       <div class="section-card" style="margin-bottom:12px;">
         <div class="section-header">
           <div>
-            <div class="section-title">📡 إدارة مصادر الأسعار والقنوات (تيليجرام وواتساب)</div>
-            <div style="font-size:11px; color:#94a3b8; margin-top:3px; max-width:700px; line-height:1.5;">
+            <div class="section-title">${svgIcon('antenna', 16)} إدارة مصادر الأسعار والقنوات (تيليجرام وواتساب)</div>
+            <div style="font-size:11.5px; color:#94a3b8; margin-top:3px; max-width:700px; line-height:1.5;">
               إدارة القنوات والمجموعات المراقبة لاستخراج أسعار الصرف. يمكنك إضافة قنوات تيليجرام جديدة أو تعديلها وحذفها، بالإضافة لمزامنة كافة مجموعات وقنوات واتساب المنضم إليها حسابك مع إمكانية التفعيل أو التعطيل لكل مصدر.
             </div>
           </div>
           <button class="btn btn-primary btn-sm" onclick="loadSourcesData()">
-            🔄 تحديث قائمة المصادر
+            ${svgIcon('refresh', 14)} تحديث قائمة المصادر
           </button>
         </div>
       </div>
 
       <!-- Grid for Telegram Channels & WhatsApp Sources -->
-      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:12px;">
-        
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap:12px;">
+
         <!-- CARD 1: TELEGRAM CHANNELS -->
-        <div class="card" style="background:#0f172a; border:1px solid #1e293b; border-radius:10px; padding:14px;">
+        <div class="card" style="background:#0f172a; border:1px solid #334155; border-radius:10px; padding:14px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid #1e293b; padding-bottom:8px;">
             <div style="font-size:13px; font-weight:700; color:#38bdf8; display:flex; align-items:center; gap:6px;">
-              <span>✈️ قنوات تيليجرام المراقبة</span>
-              <span id="tg-channels-count" class="badge" style="background:rgba(56,189,248,0.2); color:#38bdf8; font-size:10px;">0</span>
+              ${svgIcon('send', 15)}
+              <span>قنوات تيليجرام المراقبة</span>
+              <span id="tg-channels-count" class="status-badge" style="background:rgba(56,189,248,0.16); color:#38bdf8; border-color:rgba(56,189,248,0.3); font-size:10px;">0</span>
             </div>
           </div>
 
           <!-- Add Tg Channel Inline Bar -->
           <div style="display:flex; gap:6px; margin-bottom:12px;">
-            <input type="text" id="add-tg-input" class="form-input" placeholder="اسم القناة (مثال: dollar_ly أو @dollarr_ly)" style="font-size:11px; padding:6px 10px;">
+            <input type="text" id="add-tg-input" class="form-input" placeholder="اسم القناة (مثال: dollar_ly أو @dollarr_ly)" style="font-size:12px; padding:6px 10px;">
             <button class="btn btn-primary btn-sm" onclick="addTgChannel()" style="white-space:nowrap;">إضافة</button>
           </div>
 
@@ -1466,21 +1689,22 @@ export function renderDashboardHtml(initialState?: any): string {
         </div>
 
         <!-- CARD 2: WHATSAPP SOURCES & JOINED GROUPS -->
-        <div class="card" style="background:#0f172a; border:1px solid #1e293b; border-radius:10px; padding:14px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid #1e293b; padding-bottom:8px;">
-            <div style="font-size:13px; font-weight:700; color:#22c55e; display:flex; align-items:center; gap:6px;">
-              <span>💬 مجموعات وقنوات واتساب المنضم إليها</span>
-              <span id="wa-sources-count" class="badge" style="background:rgba(34,197,94,0.2); color:#22c55e; font-size:10px;">0</span>
+        <div class="card" style="background:#0f172a; border:1px solid #334155; border-radius:10px; padding:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid #1e293b; padding-bottom:8px; gap:6px; flex-wrap:wrap;">
+            <div style="font-size:13px; font-weight:700; color:#34d399; display:flex; align-items:center; gap:6px;">
+              ${svgIcon('chat', 15)}
+              <span>مجموعات وقنوات واتساب المنضم إليها</span>
+              <span id="wa-sources-count" class="status-badge" style="background:rgba(16,185,129,0.16); color:#34d399; border-color:rgba(16,185,129,0.3); font-size:10px;">0</span>
             </div>
             <button class="btn btn-secondary btn-sm" onclick="refreshWhatsAppChats()" style="font-size:11px; padding:4px 8px;">
-              🔄 مزامنة المجموعات
+              ${svgIcon('refresh', 13)} مزامنة المجموعات
             </button>
           </div>
 
           <!-- Add Manual WhatsApp Source Inline Bar -->
-          <div style="display:flex; gap:6px; margin-bottom:12px;">
-            <input type="text" id="add-wa-name-input" class="form-input" placeholder="اسم المصدر/المجموعة" style="font-size:11px; padding:6px 8px; flex:1;">
-            <input type="text" id="add-wa-jid-input" class="form-input" placeholder="معرف JID (اختياري)" style="font-size:11px; padding:6px 8px; flex:1;">
+          <div style="display:flex; gap:6px; margin-bottom:12px; flex-wrap:wrap;">
+            <input type="text" id="add-wa-name-input" class="form-input" placeholder="اسم المصدر/المجموعة" style="font-size:12px; padding:6px 8px; flex:1 1 120px;">
+            <input type="text" id="add-wa-jid-input" class="form-input" placeholder="معرف JID (اختياري)" style="font-size:12px; padding:6px 8px; flex:1 1 120px;">
             <button class="btn btn-primary btn-sm" onclick="addWhatsAppSourceManual()" style="white-space:nowrap;">إضافة</button>
           </div>
 
@@ -1493,17 +1717,18 @@ export function renderDashboardHtml(initialState?: any): string {
       </div>
     </div>
 
-    <!-- TAB 2: ACCOUNTS & INTEGRATIONS (NEW) -->
+    <!-- TAB 2: ACCOUNTS & INTEGRATIONS -->
     <div id="tab-content-accounts" class="hidden">
-      
+
       <!-- 1. TELEGRAM ACCOUNT -->
       <div class="section-card">
         <div class="section-header">
           <div class="section-title">
-            <span>📱 تسجيل دخول وربط حساب تيليجرام (Telegram Client)</span>
+            ${svgIcon('send', 16)}
+            <span>تسجيل دخول وربط حساب تيليجرام (Telegram Client)</span>
           </div>
           <span class="status-badge" id="acc-tg-badge">
-            ${tgConnected ? '🟢 متصل' : '⚠️ غير متصل'}
+            ${tgConnected ? 'متصل' : 'غير متصل'}
           </span>
         </div>
 
@@ -1512,7 +1737,7 @@ export function renderDashboardHtml(initialState?: any): string {
         </div>
 
         <!-- Configuration Inputs (Can be set via Render Environment Variables: TELEGRAM_API_ID and TELEGRAM_API_HASH) -->
-        <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:8px; margin-bottom:8px;">
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap:8px; margin-bottom:8px;">
           <div class="form-group" style="margin-bottom:4px;">
             <label class="form-label">App api_id (TELEGRAM_API_ID):</label>
             <input type="text" id="tg-api-id" class="form-input font-num" value="${initialState?.accounts?.telegram?.apiId || ''}" placeholder="معرف التطبيق api_id">
@@ -1524,48 +1749,48 @@ export function renderDashboardHtml(initialState?: any): string {
         </div>
 
         <!-- STEP 1: Phone Number -->
-        <div id="tg-login-step-1" style="background:#0f172a; padding:10px; border-radius:8px; border:1px solid #334155; margin-bottom:10px;">
+        <div id="tg-login-step-1" style="background:#070b14; padding:10px; border-radius:8px; border:1px solid #334155; margin-bottom:10px;">
           <div style="font-size:12px; font-weight:700; color:#38bdf8; margin-bottom:6px;">الخطوة 1: أدخل رقم الهاتف</div>
           <div class="form-group">
             <label class="form-label">رقم الهاتف الدولي (مع رمز الدولة، مثال: 21891XXXXXXX+):</label>
             <input type="tel" id="tg-phone-input" class="form-input font-num" placeholder="+21891XXXXXXX أو +21892XXXXXXX">
           </div>
           <button class="btn btn-primary btn-sm" onclick="sendTelegramCode()" id="btn-send-code" style="width:100%;">
-            📩 إرسال كود التحقق (Send Code)
+            ${svgIcon('send', 14)} إرسال كود التحقق (Send Code)
           </button>
         </div>
 
         <!-- STEP 2: Code Verification (Initially Hidden) -->
-        <div id="tg-login-step-2" class="hidden" style="background:#0f172a; padding:10px; border-radius:8px; border:1px solid #38bdf8; margin-bottom:10px;">
+        <div id="tg-login-step-2" class="hidden" style="background:#070b14; padding:10px; border-radius:8px; border:1px solid #38bdf8; margin-bottom:10px;">
           <div style="font-size:12px; font-weight:700; color:#38bdf8; margin-bottom:6px;">الخطوة 2: كود التحقق المستلم (OTP)</div>
           <div style="font-size:11px; color:#cbd5e1; margin-bottom:6px;">تم إرسال الكود إلى تطبيق تيليجرام الخاص بك. أدخله هنا:</div>
           <div class="form-group">
             <input type="text" id="tg-otp-input" class="form-input font-num" placeholder="12345" style="letter-spacing:4px; font-size:16px; text-align:center;">
           </div>
           <button class="btn btn-primary btn-sm" onclick="verifyTelegramCode()" id="btn-verify-code" style="width:100%;">
-            ✅ تأكيد الكود
+            ${svgIcon('check', 14)} تأكيد الكود
           </button>
         </div>
 
         <!-- STEP 3: 2FA Password (Initially Hidden) -->
-        <div id="tg-login-step-3" class="hidden" style="background:#0f172a; padding:10px; border-radius:8px; border:1px solid #f59e0b; margin-bottom:10px;">
+        <div id="tg-login-step-3" class="hidden" style="background:#070b14; padding:10px; border-radius:8px; border:1px solid #f59e0b; margin-bottom:10px;">
           <div style="font-size:12px; font-weight:700; color:#f59e0b; margin-bottom:4px;">الخطوة 3: كلمة المرور الثنائية (2FA Password)</div>
           <div style="font-size:11px; color:#cbd5e1; margin-bottom:6px;">حسابك محمي بالتحقق بخطوتين. أدخل كلمة المرور لإتمام الربط وحفظ الجلسة:</div>
           <div class="form-group">
             <input type="password" id="tg-2fa-input" class="form-input" placeholder="كلمة المرور الثنائية الخاصة بحسابك...">
           </div>
-          <button class="btn btn-primary btn-sm" onclick="verifyTelegram2FA()" id="btn-verify-2fa" style="width:100%; background:#f59e0b; border-color:#d97706;">
-            🔓 تأكيد كلمة المرور وحفظ الجلسة الدائمة
+          <button class="btn btn-primary btn-sm" onclick="verifyTelegram2FA()" id="btn-verify-2fa" style="width:100%; background:#d97706; border-color:#f59e0b;">
+            ${svgIcon('lock', 14)} تأكيد كلمة المرور وحفظ الجلسة الدائمة
           </button>
         </div>
 
         <!-- Advanced or Direct Session String -->
-        <details style="margin-top:10px; font-size:12px; color:#94a3b8; background:#0f172a; border-radius:8px; padding:8px; border:1px solid #334155;">
+        <details style="margin-top:10px; font-size:12px; color:#94a3b8; background:#070b14; border-radius:8px; padding:8px 10px; border:1px solid #334155;">
           <summary style="cursor:pointer; font-weight:600; color:#cbd5e1;">خيارات متقدمة (قناة النشر / كود جلسة جاهز / Bot Token)</summary>
           <div style="margin-top:8px;">
             <div class="form-group">
               <label class="form-label">قناة النشر التلقائي (@channel):</label>
-              <input type="text" id="tg-post-channel-input" class="form-input" value="${initialState?.accounts?.telegram?.channel || 'lydollar'}">
+              <input type="text" id="tg-post-channel-input" class="form-input" value="${escapeHtml(initialState?.accounts?.telegram?.channel || 'lydollar')}">
             </div>
             <div class="form-group">
               <label class="form-label">جلسة جاهزة (Session String):</label>
@@ -1576,7 +1801,7 @@ export function renderDashboardHtml(initialState?: any): string {
               <input type="password" id="tg-bot-token-input" class="form-input font-num" placeholder="123456789:ABCdef...">
             </div>
             <button class="btn btn-secondary btn-sm" onclick="saveTelegramSettings()" style="width:100%;">
-              💾 حفظ الإعدادات المتقدمة
+              ${svgIcon('save', 14)} حفظ الإعدادات المتقدمة
             </button>
           </div>
         </details>
@@ -1584,10 +1809,10 @@ export function renderDashboardHtml(initialState?: any): string {
         <!-- Quick Action Buttons -->
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">
           <button class="btn btn-secondary btn-sm" onclick="reconnectTelegram()">
-            🔄 فحص وإعادة الاتصال
+            ${svgIcon('refresh', 14)} فحص وإعادة الاتصال
           </button>
           <button class="btn btn-danger btn-sm" onclick="disconnectTelegram()">
-            ❌ قطع الاتصال
+            ${svgIcon('x', 14)} قطع الاتصال
           </button>
         </div>
       </div>
@@ -1596,32 +1821,33 @@ export function renderDashboardHtml(initialState?: any): string {
       <div class="section-card">
         <div class="section-header">
           <div class="section-title">
-            <span>💬 حساب واتساب (WhatsApp Web / Baileys)</span>
+            ${svgIcon('chat', 16)}
+            <span>حساب واتساب (WhatsApp Web / Baileys)</span>
           </div>
           <span class="status-badge" id="acc-wa-badge">
-            ${waStatus === 'connected' ? '🟢 متصل' : waStatus === 'scan_qr' ? '📱 امسح الرمز' : waStatus === 'connecting' ? '⏳ جاري الاتصال...' : waStatus === 'error' ? '❌ خطأ في الاتصال' : '⚠️ غير متصل'}
+            ${waStatus === 'connected' ? 'متصل' : waStatus === 'scan_qr' ? 'امسح الرمز' : waStatus === 'connecting' ? 'جاري الاتصال...' : waStatus === 'error' ? 'خطأ في الاتصال' : 'غير متصل'}
           </span>
         </div>
 
-        <div id="wa-details-box" style="font-size:12px; color:#cbd5e1; margin-bottom:10px; background:#0f172a; border:1px solid #1e293b; border-radius:8px; padding:10px; display:flex; flex-direction:column; gap:4px;">
+        <div id="wa-details-box" style="font-size:12px; color:#cbd5e1; margin-bottom:10px; background:#070b14; border:1px solid #1e293b; border-radius:8px; padding:10px; display:flex; flex-direction:column; gap:4px;">
           <div>الحالة: <strong id="wa-status-text">${waStatus === 'connected' ? 'متصل وجاهز للاستقبال والإرسال' : waStatus === 'scan_qr' ? 'بانتظار مسح رمز QR من هاتفك' : waStatus === 'connecting' ? 'جاري الاتصال وتهيئة الجلسة...' : waStatus === 'error' ? 'تعذر الاتصال (راجع الخطأ أدناه)' : 'غير متصل'}</strong></div>
-          <div id="wa-phone-text">${initialState?.accounts?.whatsapp?.phoneNumber ? 'الرقم: ' + initialState.accounts.whatsapp.phoneNumber : ''}</div>
-          <div id="wa-user-text">${initialState?.accounts?.whatsapp?.userName ? 'اسم الحساب: ' + initialState.accounts.whatsapp.userName : ''}</div>
-          <div id="wa-session-text">الجلسة المحفوظة: <strong>${initialState?.accounts?.whatsapp?.hasSavedSession ? '✅ محفوظة في السحابة' : '⚪ لا توجد جلسة محفوظة'}</strong></div>
+          <div id="wa-phone-text">${initialState?.accounts?.whatsapp?.phoneNumber ? 'الرقم: ' + escapeHtml(initialState.accounts.whatsapp.phoneNumber) : ''}</div>
+          <div id="wa-user-text">${initialState?.accounts?.whatsapp?.userName ? 'اسم الحساب: ' + escapeHtml(initialState.accounts.whatsapp.userName) : ''}</div>
+          <div id="wa-session-text">الجلسة المحفوظة: <strong>${initialState?.accounts?.whatsapp?.hasSavedSession ? 'محفوظة في السحابة' : 'لا توجد جلسة محفوظة'}</strong></div>
           <div id="wa-connected-at-text">${initialState?.accounts?.whatsapp?.connectedAt ? 'متصل منذ: ' + new Date(initialState.accounts.whatsapp.connectedAt).toLocaleString('ar-LY') : ''}</div>
           <div id="wa-stats-text" style="color:#94a3b8; font-size:11px; margin-top:2px;">الرسائل المستلمة: ${initialState?.accounts?.whatsapp?.messagesReceivedCount || 0} | الأسعار المستخرجة: ${initialState?.accounts?.whatsapp?.ratesExtractedCount || 0} | المحادثات النشطة: ${initialState?.accounts?.whatsapp?.activeChatsCount || 0}</div>
         </div>
 
         <div id="wa-error-box" class="${initialState?.accounts?.whatsapp?.lastError ? '' : 'hidden'}" style="font-size:12px; color:#fecaca; background:rgba(127, 29, 29, 0.35); border:1px solid #ef4444; border-radius:8px; padding:8px 10px; margin-bottom:10px; line-height:1.5;">
-          ⚠️ <span id="wa-error-text">${initialState?.accounts?.whatsapp?.lastError || ''}</span>
+          <span id="wa-error-text">${escapeHtml(initialState?.accounts?.whatsapp?.lastError || '')}</span>
         </div>
 
-        <div id="wa-qr-loading" class="${waStatus === 'connecting' ? '' : 'hidden'}" style="text-align:center; padding:12px; background:#0f172a; border-radius:8px; margin-bottom:10px; font-size:12px; color:#38bdf8;">
-          ⏳ جاري الاتصال بخوادم واتساب وتوليد رمز QR الجديد...
+        <div id="wa-qr-loading" class="${waStatus === 'connecting' ? '' : 'hidden'}" style="text-align:center; padding:12px; background:#070b14; border-radius:8px; margin-bottom:10px; font-size:12px; color:#38bdf8;">
+          جاري الاتصال بخوادم واتساب وتوليد رمز QR الجديد...
         </div>
 
         <!-- QR Code Container -->
-        <div id="wa-qr-container" class="${initialState?.accounts?.whatsapp?.qrCodeUrl && waStatus === 'scan_qr' ? '' : 'hidden'}" style="text-align:center; padding:12px; background:#0f172a; border:1px solid #1e3a5f; border-radius:8px; margin-bottom:10px;">
+        <div id="wa-qr-container" class="${initialState?.accounts?.whatsapp?.qrCodeUrl && waStatus === 'scan_qr' ? '' : 'hidden'}" style="text-align:center; padding:12px; background:#070b14; border:1px solid #1e3a5f; border-radius:8px; margin-bottom:10px;">
           <div style="font-size:12px; color:#38bdf8; font-weight:700; margin-bottom:6px;">امسح رمز QR بكاميرا واتساب:</div>
           <img id="wa-qr-image" src="${initialState?.accounts?.whatsapp?.qrCodeUrl || ''}" alt="WhatsApp QR Code" style="max-width:210px; margin:0 auto; border-radius:8px; background:white; padding:6px; display:block;">
           <div style="font-size:11px; color:#94a3b8; margin-top:8px;">افتح واتساب على هاتفك ← الأجهزة المرتبطة ← ربط جهاز</div>
@@ -1629,16 +1855,16 @@ export function renderDashboardHtml(initialState?: any): string {
 
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button class="btn btn-primary btn-sm" onclick="initWhatsApp(false)">
-            📱 تشغيل والربط (QR)
+            ${svgIcon('play', 14)} تشغيل والربط (QR)
           </button>
           <button class="btn btn-secondary btn-sm" onclick="initWhatsApp(false)">
-            🔄 إعادة الاتصال
+            ${svgIcon('refresh', 14)} إعادة الاتصال
           </button>
-          <button class="btn btn-warning btn-sm" onclick="resetAndReconnectWhatsApp()" style="background:#d97706; color:#fff; border-color:#f59e0b;">
-            🆕 حذف الجلسة وباركود جديد
+          <button class="btn btn-sm" onclick="resetAndReconnectWhatsApp()" style="background:#d97706; color:#fff; border-color:#f59e0b;">
+            ${svgIcon('bolt', 14)} حذف الجلسة وباركود جديد
           </button>
           <button class="btn btn-danger btn-sm" onclick="disconnectWhatsApp()">
-            ❌ تسجيل الخروج
+            ${svgIcon('x', 14)} تسجيل الخروج
           </button>
         </div>
       </div>
@@ -1647,16 +1873,17 @@ export function renderDashboardHtml(initialState?: any): string {
       <div class="section-card">
         <div class="section-header">
           <div class="section-title">
-            <span>🌐 صفحة فيسبوك (Facebook Page)</span>
+            ${svgIcon('globe', 16)}
+            <span>صفحة فيسبوك (Facebook Page)</span>
           </div>
           <span class="status-badge" id="acc-fb-badge">
-            ${initialState?.accounts?.facebook?.hasToken ? '🟢 التوكن مهيأ' : '⚠️ غير مكتمل'}
+            ${initialState?.accounts?.facebook?.hasToken ? 'التوكن مهيأ' : 'غير مكتمل'}
           </span>
         </div>
 
         <div class="form-group">
           <label class="form-label">معرف الصفحة (Page ID):</label>
-          <input type="text" id="fb-page-id-input" class="form-input" value="${initialState?.accounts?.facebook?.pageId || ''}" placeholder="مثال: 1029384756...">
+          <input type="text" id="fb-page-id-input" class="form-input" value="${escapeHtml(initialState?.accounts?.facebook?.pageId || '')}" placeholder="مثال: 1029384756...">
         </div>
 
         <div class="form-group">
@@ -1666,10 +1893,10 @@ export function renderDashboardHtml(initialState?: any): string {
 
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
           <button class="btn btn-primary btn-sm" onclick="saveFacebookSettings()">
-            💾 حفظ الإعدادات
+            ${svgIcon('save', 14)} حفظ الإعدادات
           </button>
           <button class="btn btn-secondary btn-sm" onclick="testFacebookPost()">
-            📢 تجربة نشر الآن
+            ${svgIcon('megaphone', 14)} تجربة نشر الآن
           </button>
         </div>
       </div>
@@ -1677,12 +1904,13 @@ export function renderDashboardHtml(initialState?: any): string {
       <!-- 4. AUTOMATION & SOURCE TOGGLES -->
       <div class="section-card">
         <div class="section-title" style="margin-bottom:12px;">
-          <span>⚙️ التحكم في مصادر الجلب والنشر التلقائي</span>
+          ${svgIcon('settings', 16)}
+          <span>التحكم في مصادر الجلب والنشر التلقائي</span>
         </div>
 
         <div class="toggle-row">
           <div>
-            <div class="toggle-title">🏦 جلب أسعار المصرف المركزي (CBL)</div>
+            <div class="toggle-title">جلب أسعار المصرف المركزي (CBL)</div>
             <div class="toggle-desc">تشغيل الكاشط التلقائي لموقع المصرف</div>
           </div>
           <label class="switch">
@@ -1693,7 +1921,7 @@ export function renderDashboardHtml(initialState?: any): string {
 
         <div class="toggle-row">
           <div>
-            <div class="toggle-title">📱 جلب قنوات تيليجرام الموازي</div>
+            <div class="toggle-title">جلب قنوات تيليجرام الموازي</div>
             <div class="toggle-desc">التقاط وتحليل رسائل قنوات الصرف اللحظية</div>
           </div>
           <label class="switch">
@@ -1704,7 +1932,7 @@ export function renderDashboardHtml(initialState?: any): string {
 
         <div class="toggle-row">
           <div>
-            <div class="toggle-title">💬 جلب مجموعات وقنوات واتساب</div>
+            <div class="toggle-title">جلب مجموعات وقنوات واتساب</div>
             <div class="toggle-desc">معالجة الرسائل الواردة من تجار الصرف</div>
           </div>
           <label class="switch">
@@ -1715,7 +1943,7 @@ export function renderDashboardHtml(initialState?: any): string {
 
         <div class="toggle-row">
           <div>
-            <div class="toggle-title">📢 النشر التلقائي في تيليجرام</div>
+            <div class="toggle-title">النشر التلقائي في تيليجرام</div>
             <div class="toggle-desc">بث الأسعار الجديدة فور اعتمادها في القناة</div>
           </div>
           <label class="switch">
@@ -1726,7 +1954,7 @@ export function renderDashboardHtml(initialState?: any): string {
 
         <div class="toggle-row">
           <div>
-            <div class="toggle-title">📢 النشر التلقائي في فيسبوك</div>
+            <div class="toggle-title">النشر التلقائي في فيسبوك</div>
             <div class="toggle-desc">نشر التحديثات الدورية على صفحة فيسبوك</div>
           </div>
           <label class="switch">
@@ -1739,15 +1967,15 @@ export function renderDashboardHtml(initialState?: any): string {
 
     </div>
 
-    <!-- TAB 3: INGESTED MESSAGES (NEW) -->
+    <!-- TAB 3: INGESTED MESSAGES -->
     <div id="tab-content-ingested" class="hidden">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
         <div>
-          <div style="font-size:13px; font-weight:700; color:#38bdf8;">📥 الرسائل الملتقطة من المصادر</div>
-          <div style="font-size:11px; color:#64748b;">عرض الرسائل وتحليل الأسعار المستخرجة منها أو أسباب تجاهلها</div>
+          <div class="section-kicker" style="color:#38bdf8; margin-bottom:2px;">${svgIcon('inbox', 15)} الرسائل الملتقطة من المصادر</div>
+          <div style="font-size:11.5px; color:#94a3b8;">عرض الرسائل وتحليل الأسعار المستخرجة منها أو أسباب تجاهلها</div>
         </div>
         <button class="btn btn-secondary btn-sm" onclick="fetchIngestedMessages(true)">
-          🔄 تحديث الرسائل
+          ${svgIcon('refresh', 14)} تحديث الرسائل
         </button>
       </div>
 
@@ -1758,8 +1986,8 @@ export function renderDashboardHtml(initialState?: any): string {
 
     <!-- TAB 4: JOBS (8) -->
     <div id="tab-content-jobs" class="hidden">
-      <div style="font-size: 13px; font-weight: 700; color: #38bdf8; margin-bottom: 8px;">
-        ⚙️ جميع مهام الخادم التلقائية
+      <div class="section-kicker" style="color: #38bdf8;">
+        ${svgIcon('layers', 15)} جميع مهام الخادم التلقائية
       </div>
       <div id="jobs-list-container">
         <div style="color: #64748b;">جاري تحميل المهام...</div>
@@ -1768,50 +1996,50 @@ export function renderDashboardHtml(initialState?: any): string {
 
     <!-- TAB 5: BROADCAST STUDIO & SMART QUEUE -->
     <div id="tab-content-broadcast" class="hidden">
-      
+
       <!-- SMART QUEUE & ANTI-SPAM CONTROL CARD -->
-      <div class="section-card" style="margin-bottom:12px; background:#1e293b; border:1px solid #334155;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:6px;">
+      <div class="section-card" style="margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
           <div>
-            <div style="font-size:14px; font-weight:700; color:#38bdf8;">📥 طابور التحديثات المجمعة وشروط منع الإزعاج</div>
-            <div style="font-size:11px; color:#94a3b8;">تجميع التحديثات السريعة ودمجها في منشور موحد لمنع تكرار الإشعارات المزعجة للمتابعين</div>
+            <div class="section-kicker" style="font-size:14px; color:#38bdf8; margin-bottom:2px;">${svgIcon('inbox', 16)} طابور التحديثات المجمعة وشروط منع الإزعاج</div>
+            <div style="font-size:11.5px; color:#94a3b8;">تجميع التحديثات السريعة ودمجها في منشور موحد لمنع تكرار الإشعارات المزعجة للمتابعين</div>
           </div>
-          <div style="display:flex; gap:6px; align-items:center;">
-            <span id="queue-status-badge" class="status-badge" style="background:rgba(56,189,248,0.15); color:#38bdf8; font-size:11px; font-weight:700;">
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+            <span id="queue-status-badge" class="status-badge" style="background:rgba(56,189,248,0.15); color:#38bdf8; border-color:rgba(56,189,248,0.3); font-size:11px; font-weight:700;">
               جاري الفحص...
             </span>
-            <button class="btn btn-secondary btn-sm" onclick="openBroadcastPreviewModal()" title="معاينة شكل المنشور المنسق كما سيصل للمتابعين">👁️ معاينة</button>
-            <button class="btn btn-primary btn-sm" onclick="flushBroadcastQueue()">🚀 نشر الطابور فوراً</button>
-            <button class="btn btn-secondary btn-sm" onclick="clearBroadcastQueueClient()" title="مسح الطابور وتصفير الوقت للبدء من جديد">🗑️ مسح</button>
+            <button class="btn btn-secondary btn-sm" onclick="openBroadcastPreviewModal()" title="معاينة شكل المنشور المنسق كما سيصل للمتابعين">${svgIcon('eye', 13)} معاينة</button>
+            <button class="btn btn-primary btn-sm" onclick="flushBroadcastQueue()">${svgIcon('send', 13)} نشر الطابور فوراً</button>
+            <button class="btn btn-secondary btn-sm" onclick="clearBroadcastQueueClient()" title="مسح الطابور وتصفير الوقت للبدء من جديد">${svgIcon('trash', 13)} مسح</button>
           </div>
         </div>
 
         <!-- LIVE COUNTDOWN TIMER BAR -->
-        <div id="queue-countdown-box" style="background:linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.9)); border:1px solid #334155; border-radius:8px; padding:10px 14px; margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <div id="queue-countdown-box" style="background:linear-gradient(135deg, #070b14, #162033); border:1px solid #334155; border-radius:9px; padding:10px 14px; margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
           <div style="display:flex; align-items:center; gap:12px;">
-            <div id="queue-countdown-icon-wrap" style="width:40px; height:40px; border-radius:8px; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.25); display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0;">
-              ⏳
+            <div id="queue-countdown-icon-wrap" style="width:40px; height:40px; border-radius:8px; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.28); color:#38bdf8; display:flex; align-items:center; justify-content:center; font-size:16px; font-weight:800; flex-shrink:0;">
+              ${svgIcon('clock', 18)}
             </div>
             <div>
               <div style="font-size:11px; color:#94a3b8; font-weight:600;">الوقت المتبقي حتى موعد النشر التلقائي القادم:</div>
-              <div style="display:flex; align-items:baseline; gap:8px; margin-top:2px;">
-                <span id="queue-countdown-clock" class="font-num" style="font-size:22px; font-weight:800; color:#38bdf8; letter-spacing:1px; font-family:monospace; line-height:1;">00:00</span>
+              <div style="display:flex; align-items:baseline; gap:8px; margin-top:2px; flex-wrap:wrap;">
+                <span id="queue-countdown-clock" class="font-num" style="font-size:22px; font-weight:800; color:#38bdf8; letter-spacing:1px; line-height:1;">00:00</span>
                 <span id="queue-countdown-status-text" style="font-size:11px; color:#94a3b8;">(جاهز للنشر)</span>
               </div>
             </div>
           </div>
-          <div style="display:flex; gap:6px; align-items:center;">
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary btn-sm" onclick="resetBroadcastCooldownOnly()" title="تصفير وإعادة تشغيل عداد الوقت للبدء من جديد" style="font-size:11px; padding:5px 10px;">
-              🔄 إعادة تشغيل العداد
+              ${svgIcon('refresh', 13)} إعادة تشغيل العداد
             </button>
             <button type="button" class="btn btn-secondary btn-sm" onclick="bypassBroadcastCooldown()" title="تجاوز فترة الانتظار وإتاحة النشر فوراً دون انتظار العداد" style="font-size:11px; padding:5px 10px; color:#34d399; border-color:rgba(52,211,153,0.3);">
-              ⚡ إتاحة النشر فوراً
+              ${svgIcon('bolt', 13)} إتاحة النشر فوراً
             </button>
           </div>
         </div>
 
         <!-- QUEUE ITEMS DISPLAY -->
-        <div id="queue-items-container" style="background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px; margin-bottom:12px; min-height:50px;">
+        <div id="queue-items-container" style="background:#070b14; border:1px solid #334155; border-radius:8px; padding:10px; margin-bottom:12px; min-height:50px;">
           <div style="color:#64748b; font-size:12px; text-align:center;">طابور التحديثات فارغ حالياً (لا توجد عملات بانتظار النشر)</div>
         </div>
 
@@ -1830,12 +2058,12 @@ export function renderDashboardHtml(initialState?: any): string {
             <p id="facebook-schedule-status" role="status" style="font-size:12px; color:#cbd5e1; margin-bottom:8px;"></p>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="previewFacebookMarketCard()" id="btn-fb-card-preview">
-                🖼️ معاينة بطاقة فيسبوك الحالية
+                ${svgIcon('image', 14)} معاينة بطاقة فيسبوك الحالية
               </button>
             </div>
-            <div id="fb-card-preview-box" class="hidden" style="margin-top:10px; background:#0f172a; border:1px solid #334155; border-radius:10px; padding:12px;">
+            <div id="fb-card-preview-box" class="hidden" style="margin-top:10px; background:#070b14; border:1px solid #334155; border-radius:10px; padding:12px;">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
-                <span style="font-size:12px; font-weight:700; color:#38bdf8;">🖼️ معاينة البطاقة المولدة من الخادم</span>
+                <span style="font-size:12px; font-weight:700; color:#38bdf8; display:inline-flex; align-items:center; gap:6px;">${svgIcon('image', 14)} معاينة البطاقة المولدة من الخادم</span>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('fb-card-preview-box').classList.add('hidden')" style="font-size:11px; padding:3px 8px;">إغلاق</button>
               </div>
               <div id="fb-card-preview-status" style="font-size:12px; color:#94a3b8; margin-bottom:8px;"></div>
@@ -1844,7 +2072,7 @@ export function renderDashboardHtml(initialState?: any): string {
             </div>
           </section>
           <h3 style="font-size:14px; color:#e2e8f0; margin:0 0 10px;">شروط طابور تيليجرام</h3>
-          
+
           <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:10px;">
             <div class="form-group" style="margin-bottom:0;">
               <label class="form-label" style="font-size:11px;">الفاصل الزمني الأدنى بين المنشورات (بالدقائق):</label>
@@ -1872,11 +2100,12 @@ export function renderDashboardHtml(initialState?: any): string {
           </div>
 
           <!-- QUIET HOURS CONFIGURATION -->
-          <div style="margin-top:12px; margin-bottom:12px; padding:10px 12px; background:rgba(15,23,42,0.6); border:1px solid #334155; border-radius:8px;">
+          <div style="margin-top:12px; margin-bottom:12px; padding:10px 12px; background:#070b14; border:1px solid #334155; border-radius:8px;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
               <label style="font-size:12px; color:#fbbf24; font-weight:700; display:flex; align-items:center; gap:6px; cursor:pointer;">
                 <input type="checkbox" id="setting-quiet-hours-enabled">
-                <span>🌙 تفعيل ساعات الصمت الليلي (كتم النشر التلقائي أثناء نوم المتابعين)</span>
+                ${svgIcon('moon', 14)}
+                <span>تفعيل ساعات الصمت الليلي (كتم النشر التلقائي أثناء نوم المتابعين)</span>
               </label>
               <span style="font-size:10px; color:#94a3b8;">توقيت ليبيا (UTC+2)</span>
             </div>
@@ -1893,7 +2122,7 @@ export function renderDashboardHtml(initialState?: any): string {
                 <div style="font-size:10px; color:#64748b; margin-top:2px;">موعد استئناف النشر وإرسال النشرة الصباحية المجمعة</div>
               </div>
             </div>
-            <div style="font-size:10px; color:#64748b; margin-top:6px;">💡 يتم الاحتفاظ بالتحديثات في الطابور ونشرها صباحاً دون إزعاج. النشر اليدوي عبر "نشر الطابور فوراً" متاح في أي وقت.</div>
+            <div style="font-size:10px; color:#94a3b8; margin-top:6px;">يتم الاحتفاظ بالتحديثات في الطابور ونشرها صباحاً دون إزعاج. النشر اليدوي عبر "نشر الطابور فوراً" متاح في أي وقت.</div>
           </div>
 
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
@@ -1902,19 +2131,19 @@ export function renderDashboardHtml(initialState?: any): string {
               <span>تفعيل الدمج التلقائي الذكي في منشور موحد وأنيق</span>
             </label>
 
-            <button class="btn btn-primary btn-sm" onclick="saveBroadcastSettings()">💾 حفظ شروط وإعدادات النشر</button>
+            <button class="btn btn-primary btn-sm" onclick="saveBroadcastSettings()">${svgIcon('save', 14)} حفظ شروط وإعدادات النشر</button>
           </div>
         </div>
       </div>
 
       <section class="section-card" aria-labelledby="facebook-reel-heading">
-        <h3 id="facebook-reel-heading" style="font-size:14px;margin:0 0 8px;color:#38bdf8;">ريلز فيسبوك</h3>
+        <h3 id="facebook-reel-heading" style="font-size:14px;margin:0 0 8px;color:#38bdf8;display:flex;align-items:center;gap:6px;">${svgIcon('video', 15)} ريلز فيسبوك</h3>
         <label class="form-label" style="display:flex;align-items:center;gap:8px;">
           <input type="checkbox" id="setting-facebook-reels" onchange="this.dataset.dirty='true'" ${initialState?.broadcastConfig?.facebookReelsEnabled ? 'checked' : ''}>
           نشر ريلز تلقائيًا
         </label>
         <p style="font-size:12px;color:#cbd5e1;line-height:1.8;">موعد الريلز 20:00 بتوقيت طرابلس، مستقل عن مواعيد الصور. احفظ إعدادات النشر لتطبيق التغيير.</p>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
           <button type="button" class="btn btn-primary" id="facebook-reel-now" onclick="publishFacebookReelNow()">توليد ونشر ريلز الآن</button>
           <button type="button" class="btn btn-secondary" id="facebook-reel-preview" onclick="publishFacebookReelNow(true)">اختبار التوليد دون نشر</button>
           <button type="button" class="btn btn-secondary" onclick="saveBroadcastSettings()">حفظ إعداد الريلز</button>
@@ -1923,17 +2152,17 @@ export function renderDashboardHtml(initialState?: any): string {
       </section>
 
       <div class="section-card">
-        <div style="font-size: 13px; font-weight: 700; color: #38bdf8; margin-bottom: 8px;">
-          📢 إرسال ونشر رسالة مخصصة
+        <div class="section-kicker" style="color: #38bdf8;">
+          ${svgIcon('megaphone', 15)} إرسال ونشر رسالة مخصصة
         </div>
-        
-        <div style="display: flex; gap: 6px; margin-bottom: 8px;">
+
+        <div style="display: flex; gap: 6px; margin-bottom: 8px; flex-wrap:wrap;">
           <button class="btn btn-secondary btn-sm" onclick="setBroadcastText('rates')">قالب أسعار الصرف</button>
           <button class="btn btn-secondary btn-sm" onclick="setBroadcastText('gold')">قالب أسعار الذهب</button>
         </div>
 
         <label for="broadcast-input" class="form-label">نص الرسالة <span id="broadcast-char-count" style="color:#94a3b8;">0 / 4000</span></label>
-        <textarea id="broadcast-input" maxlength="4000" oninput="updateBroadcastCount()" style="width:100%; min-height:90px; background:#0f172a; border:1px solid #334155; border-radius:8px; color:#fff; padding:10px; font-size:13px;" placeholder="اكتب نص الرسالة هنا..."></textarea>
+        <textarea id="broadcast-input" maxlength="4000" oninput="updateBroadcastCount()" style="width:100%; min-height:90px; background:#070b14; border:1px solid #334155; border-radius:8px; color:#fff; padding:10px; font-size:13px;" placeholder="اكتب نص الرسالة هنا..."></textarea>
 
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top:8px;">
           <label style="font-size: 12px; display: flex; align-items: center; gap: 4px; cursor: pointer; color: #f59e0b;">
@@ -1958,12 +2187,12 @@ export function renderDashboardHtml(initialState?: any): string {
     <!-- TAB 6: LIVE LOGS -->
     <div id="tab-content-logs" class="hidden">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-        <div style="font-size: 13px; font-weight: 700; color: #38bdf8;">
-          📜 سجل الأحداث والعمليات (Live Logs)
+        <div class="section-kicker" style="color: #38bdf8; margin-bottom:0;">
+          ${svgIcon('terminal', 15)} سجل الأحداث والعمليات (Live Logs)
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" class="btn btn-secondary" style="min-height:44px;" onclick="loadPersistedErrors()">
-            🗄️ أخطاء ما قبل التشغيل
+            ${svgIcon('logs', 14)} أخطاء ما قبل التشغيل
           </button>
           <button class="btn btn-secondary" style="min-height:44px;" onclick="clearLiveLogs()">
             مسح السجلات
@@ -1984,23 +2213,23 @@ export function renderDashboardHtml(initialState?: any): string {
       </div>
       <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
         <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('all', '')">الكل</button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('error', '')" style="color:#fca5a5;">⚠️ الأخطاء فقط</button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('all', 'واتساب')">💬 واتساب</button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('all', 'تيليجرام')">📱 تيليجرام</button>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('all', 'نشر')">📢 البث والنشر</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('error', '')" style="color:#fda4af;">${svgIcon('alert', 13)} الأخطاء فقط</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('all', 'واتساب')">${svgIcon('chat', 13)} واتساب</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('all', 'تيليجرام')">${svgIcon('send', 13)} تيليجرام</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="quickFilterLogs('all', 'نشر')">${svgIcon('megaphone', 13)} البث والنشر</button>
       </div>
       <div class="logs-container" id="logs-feed" role="region" aria-label="سجل الأحداث والعمليات" tabindex="0" style="background:#020617; border:1px solid #334155; border-radius:8px; padding:12px; font-size:13px; line-height:1.7; height:440px; overflow-y:auto; color:#cbd5e1;">
         <div style="color: #64748b;">جاري تحميل السجلات...</div>
       </div>
     </div>
 
-  </div>
+  </main>
 
   <!-- RATE OVERRIDE MODAL -->
   <div id="rate-modal" class="modal-overlay hidden">
     <div class="modal-box">
-      <div style="font-size: 14px; font-weight: 700; color: #ffffff; margin-bottom: 6px;">
-        ✏️ تعديل السعر يدوياً
+      <div style="font-size: 14px; font-weight: 700; color: #ffffff; margin-bottom: 6px; display:flex; align-items:center; gap:6px;">
+        ${svgIcon('edit', 15)} تعديل السعر يدوياً
       </div>
       <div style="font-size: 12px; color: #94a3b8;" id="modal-title">--</div>
       <input type="hidden" id="modal-code">
@@ -2017,36 +2246,37 @@ export function renderDashboardHtml(initialState?: any): string {
   <!-- BROADCAST QUEUE LIVE PREVIEW MODAL -->
   <div id="queue-preview-modal" class="modal-overlay hidden">
     <div class="modal-box modal-box-large" style="max-width:580px; max-height:92vh; display:flex; flex-direction:column; padding:0; overflow:hidden;">
-      <div style="padding:14px 18px; background:#0f172a; border-bottom:1px solid #334155; display:flex; justify-content:space-between; align-items:center;">
+      <div style="padding:14px 18px; background:#070b14; border-bottom:1px solid #334155; display:flex; justify-content:space-between; align-items:center;">
         <div>
           <div style="font-size:15px; font-weight:800; color:#ffffff; display:flex; align-items:center; gap:8px;">
-            <span>👁️ معاينة شكل المنشور الموحد</span>
+            ${svgIcon('eye', 16)}
+            <span>معاينة شكل المنشور الموحد</span>
           </div>
           <div style="font-size:11px; color:#94a3b8; margin-top:2px;">
             هذا هو الشكل النهائي للرسالة الموحدة المدمجة كما ستظهر تماماً للمتابعين على تيليجرام وفيسبوك
           </div>
         </div>
-        <button class="btn btn-secondary btn-sm" onclick="closeBroadcastPreviewModal()" style="padding:2px 8px;">✕</button>
+        <button class="btn btn-secondary btn-sm" onclick="closeBroadcastPreviewModal()" aria-label="إغلاق" style="padding:4px 8px;">${svgIcon('x', 14)}</button>
       </div>
 
-      <div style="padding:8px 18px; background:#1e293b; border-bottom:1px solid #334155; display:flex; justify-content:space-between; align-items:center; font-size:11px; color:#94a3b8; flex-wrap:wrap; gap:6px;">
-        <span id="preview-stat-count">📦 العملات: 0</span>
-        <span id="preview-stat-chars">📝 الأحرف: 0</span>
-        <span id="preview-stat-lines">📏 الأسطر: 0</span>
-        <span id="preview-stat-target" style="color:#38bdf8;">🌐 الوجهة: تيليجرام / فيسبوك</span>
+      <div style="padding:8px 18px; background:#162033; border-bottom:1px solid #334155; display:flex; justify-content:space-between; align-items:center; font-size:11px; color:#94a3b8; flex-wrap:wrap; gap:6px;">
+        <span id="preview-stat-count">العملات: 0</span>
+        <span id="preview-stat-chars">الأحرف: 0</span>
+        <span id="preview-stat-lines">الأسطر: 0</span>
+        <span id="preview-stat-target" style="color:#38bdf8;">الوجهة: تيليجرام / فيسبوك</span>
       </div>
 
-      <div style="padding:16px; background:#0b1120; overflow-y:auto; flex:1;">
-        <div id="preview-message-body" style="background:#1e293b; border:1px solid #334155; border-radius:10px; padding:16px; color:#f1f5f9; font-size:13px; line-height:1.8; white-space:pre-wrap; font-family:system-ui, -apple-system, sans-serif; box-shadow:inset 0 2px 4px rgba(0,0,0,0.3);">
+      <div style="padding:16px; background:#070b14; overflow-y:auto; flex:1;">
+        <div id="preview-message-body" style="background:#0f172a; border:1px solid #334155; border-radius:10px; padding:16px; color:#f1f5f9; font-size:13px; line-height:1.8; white-space:pre-wrap; font-family:system-ui, -apple-system, sans-serif; box-shadow:inset 0 2px 4px rgba(0,0,0,0.3);">
           جاري تجهيز المعاينة الحية...
         </div>
       </div>
 
-      <div style="padding:12px 18px; background:#0f172a; border-top:1px solid #334155; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <button class="btn btn-secondary btn-sm" onclick="copyPreviewMessageText()">📋 نسخ نص المنشور</button>
+      <div style="padding:12px 18px; background:#070b14; border-top:1px solid #334155; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <button class="btn btn-secondary btn-sm" onclick="copyPreviewMessageText()">${svgIcon('copy', 13)} نسخ نص المنشور</button>
         <div style="display:flex; gap:8px;">
           <button class="btn btn-secondary btn-sm" onclick="closeBroadcastPreviewModal()">إغلاق</button>
-          <button class="btn btn-primary btn-sm" onclick="flushQueueFromPreview()">🚀 نشر الطابور فوراً</button>
+          <button class="btn btn-primary btn-sm" onclick="flushQueueFromPreview()">${svgIcon('send', 13)} نشر الطابور فوراً</button>
         </div>
       </div>
     </div>
@@ -2055,52 +2285,52 @@ export function renderDashboardHtml(initialState?: any): string {
   <!-- MANUAL BATCH RATES & AUTO-BROADCAST MODAL -->
   <div id="manual-batch-modal" class="modal-overlay hidden">
     <div class="modal-box modal-box-large" style="max-width:760px; max-height:92vh; display:flex; flex-direction:column; padding:0; overflow:hidden;">
-      
+
       <!-- Modal Header -->
-      <div style="padding:14px 18px; background:#0f172a; border-bottom:1px solid #334155; display:flex; justify-content:space-between; align-items:center;">
+      <div style="padding:14px 18px; background:#070b14; border-bottom:1px solid #334155; display:flex; justify-content:space-between; align-items:center;">
         <div>
           <div style="font-size:16px; font-weight:800; color:#ffffff; display:flex; align-items:center; gap:8px;" id="batch-modal-title">
-            <span>💵 تحديث ونشر أسعار العملات يدوياً</span>
+            ${svgIcon('dollar', 16)}<span>تحديث ونشر أسعار العملات يدوياً</span>
           </div>
           <div style="font-size:11px; color:#94a3b8; margin-top:2px;" id="batch-modal-subtitle">
             حدد الأصناف المراد تحديثها، أدخل القيم الجديدة، ثم احفظها في قاعدة البيانات وانشرها بتسلسل احترافي.
           </div>
         </div>
-        <button class="btn btn-secondary btn-sm" onclick="closeManualBatchModal()" style="padding:3px 8px; font-size:14px;">✕</button>
+        <button class="btn btn-secondary btn-sm" onclick="closeManualBatchModal()" aria-label="إغلاق" style="padding:4px 8px;">${svgIcon('x', 14)}</button>
       </div>
 
       <!-- Modal Toolbar: Select/Deselect, Search, Counters -->
-      <div style="padding:10px 18px; background:#1e293b; border-bottom:1px solid #334155; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
-        <div style="display:flex; gap:6px; align-items:center;">
+      <div style="padding:10px 18px; background:#162033; border-bottom:1px solid #334155; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           <button class="btn btn-secondary btn-sm" onclick="selectAllBatchItems(true)" style="font-size:11px; padding:4px 8px;">
-            ☑️ تحديد الكل
+            ${svgIcon('check', 12)} تحديد الكل
           </button>
           <button class="btn btn-secondary btn-sm" onclick="selectAllBatchItems(false)" style="font-size:11px; padding:4px 8px;">
-            ◻️ إلغاء تحديد الكل
+            ${svgIcon('x', 12)} إلغاء تحديد الكل
           </button>
           <span style="font-size:12px; color:#cbd5e1; margin-right:4px;">
-            المحدد: <strong id="batch-selected-count" class="font-num" style="color:#10b981;">0</strong> / <span id="batch-total-count" class="font-num">0</span>
+            المحدد: <strong id="batch-selected-count" class="font-num" style="color:#34d399;">0</strong> / <span id="batch-total-count" class="font-num">0</span>
           </span>
         </div>
 
         <div style="display:flex; gap:6px; align-items:center;">
-          <input type="text" id="batch-search-input" class="form-input" placeholder="🔍 تصفية بالاسم أو الكود..." style="font-size:11px; padding:4px 10px; width:160px;" oninput="filterBatchModalItems()">
+          <input type="text" id="batch-search-input" class="form-input" placeholder="تصفية بالاسم أو الكود..." style="font-size:11px; padding:4px 10px; width:160px;" oninput="filterBatchModalItems()">
         </div>
       </div>
 
       <!-- Broadcast Options Bar -->
-      <div style="padding:8px 18px; background:#0f172a; border-bottom:1px solid #334155; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
+      <div style="padding:8px 18px; background:#070b14; border-bottom:1px solid #334155; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
         <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12px; color:#f1f5f9; font-weight:600;">
           <input type="checkbox" id="batch-auto-broadcast" checked style="accent-color:#10b981; width:17px; height:17px;">
-          <span>📢 نشر تلقائي فوري بعد الحفظ على القنوات</span>
+          <span>نشر تلقائي فوري بعد الحفظ على القنوات</span>
         </label>
 
         <div style="display:flex; align-items:center; gap:6px;">
           <label style="font-size:11px; color:#94a3b8;">منصة النشر:</label>
           <select id="batch-broadcast-target" class="form-input" style="font-size:11px; padding:4px 8px; width:auto;">
-            <option value="all">📱 تيليجرام + فيسبوك (الكل)</option>
-            <option value="telegram">✈️ تيليجرام فقط</option>
-            <option value="facebook">📘 فيسبوك فقط</option>
+            <option value="all">تيليجرام + فيسبوك (الكل)</option>
+            <option value="telegram">تيليجرام فقط</option>
+            <option value="facebook">فيسبوك فقط</option>
           </select>
         </div>
       </div>
@@ -2111,14 +2341,14 @@ export function renderDashboardHtml(initialState?: any): string {
       </div>
 
       <!-- Modal Footer -->
-      <div style="padding:12px 18px; background:#0f172a; border-top:1px solid #334155; display:flex; justify-content:space-between; align-items:center;">
+      <div style="padding:12px 18px; background:#070b14; border-top:1px solid #334155; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <div style="font-size:11px; color:#64748b;" id="batch-footer-hint">
           * يتم تحديث قاعدة البيانات ومزامنة موقع الويب وإرسال إشعار فوري للمشتركين.
         </div>
         <div style="display:flex; gap:8px;">
           <button class="btn btn-secondary" onclick="closeManualBatchModal()">إلغاء</button>
           <button class="btn btn-primary" onclick="submitManualBatchRates()" id="btn-submit-batch">
-            💾 حفظ ونشر الآن
+            ${svgIcon('save', 14)} حفظ ونشر الآن
           </button>
         </div>
       </div>
@@ -2130,10 +2360,10 @@ export function renderDashboardHtml(initialState?: any): string {
   <div id="term-modal" class="modal-overlay hidden">
     <div class="modal-box modal-box-large">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <div style="font-size:15px; font-weight:700; color:#ffffff;" id="term-modal-title">
-          ⚙️ إضافة عملة جديدة
+        <div style="font-size:15px; font-weight:700; color:#ffffff; display:flex; align-items:center; gap:6px;" id="term-modal-title">
+          ${svgIcon('settings', 16)} إضافة عملة جديدة
         </div>
-        <button class="btn btn-secondary btn-sm" onclick="closeTermModal()" style="padding:2px 8px;">✕</button>
+        <button class="btn btn-secondary btn-sm" onclick="closeTermModal()" aria-label="إغلاق" style="padding:4px 8px;">${svgIcon('x', 14)}</button>
       </div>
 
       <input type="hidden" id="term-modal-is-edit" value="0">
@@ -2170,8 +2400,8 @@ export function renderDashboardHtml(initialState?: any): string {
             <option value="cn">🇨🇳 الصين (cn)</option>
             <option value="ca">🇨🇦 كندا (ca)</option>
             <option value="ch">🇨🇭 سويسرا (ch)</option>
-            <option value="gold">🪙 ذهب (gold)</option>
-            <option value="silver">🥈 فضة (silver)</option>
+            <option value="gold">ذهب (gold)</option>
+            <option value="silver">فضة (silver)</option>
             <option value="ly">🇱🇾 ليبيا (ly)</option>
           </select>
         </div>
@@ -2186,9 +2416,9 @@ export function renderDashboardHtml(initialState?: any): string {
       </div>
 
       <!-- EXTRACTION CONDITIONS: MIN & MAX (HIGHLIGHTED) -->
-      <div style="background:#0f172a; padding:10px; border-radius:8px; border:1px solid #10b981; margin-bottom:10px;">
+      <div style="background:#070b14; padding:10px; border-radius:8px; border:1px solid #10b981; margin-bottom:10px;">
         <div style="font-size:12px; font-weight:700; color:#34d399; margin-bottom:4px;">
-          🎯 شروط نطاق الاستخراج (Range Validation)
+          شروط نطاق الاستخراج (Range Validation)
         </div>
         <div style="font-size:11px; color:#94a3b8; margin-bottom:8px;">
           لن يتم قبول أو مطابقة أي سعر يتم التقاطه من الرسائل إلا إذا كان يقع بين الحدين الأدنى والأعلى (مثال: من 9 إلى 12):
@@ -2210,7 +2440,7 @@ export function renderDashboardHtml(initialState?: any): string {
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
           <label class="form-label" style="margin-bottom:0;">الكلمات الدلالية للتعرف على العملة:</label>
           <button type="button" class="btn btn-secondary btn-sm" onclick="autoGenerateRegexFromKeywords()" style="font-size:10px; padding:2px 6px;">
-            ⚡ توليد Regex من الكلمات
+            ${svgIcon('bolt', 12)} توليد Regex من الكلمات
           </button>
         </div>
         <input type="text" id="term-modal-keywords" class="form-input" placeholder="اكتب كلمات مفصولة بفاصلة، مثال: دولار, الدولار, الخضراء, كاش, USD">
@@ -2224,7 +2454,7 @@ export function renderDashboardHtml(initialState?: any): string {
 
       <div style="display:flex; justify-content:flex-end; gap:8px;">
         <button class="btn btn-secondary" onclick="closeTermModal()">إلغاء</button>
-        <button class="btn btn-primary" onclick="saveTermModal()">💾 حفظ في قاعدة البيانات</button>
+        <button class="btn btn-primary" onclick="saveTermModal()">${svgIcon('save', 14)} حفظ في قاعدة البيانات</button>
       </div>
     </div>
   </div>
@@ -2233,10 +2463,10 @@ export function renderDashboardHtml(initialState?: any): string {
   <div id="test-term-modal" class="modal-overlay hidden">
     <div class="modal-box modal-box-large">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <div style="font-size:14px; font-weight:700; color:#ffffff;">
-          🧪 اختبار استخراج العملة والشروط
+        <div style="font-size:14px; font-weight:700; color:#ffffff; display:flex; align-items:center; gap:6px;">
+          ${svgIcon('flask', 15)} اختبار استخراج العملة والشروط
         </div>
-        <button class="btn btn-secondary btn-sm" onclick="closeTestTermModal()" style="padding:2px 8px;">✕</button>
+        <button class="btn btn-secondary btn-sm" onclick="closeTestTermModal()" aria-label="إغلاق" style="padding:4px 8px;">${svgIcon('x', 14)}</button>
       </div>
 
       <div style="font-size:12px; color:#94a3b8; margin-bottom:8px;" id="test-term-info">--</div>
@@ -2247,7 +2477,7 @@ export function renderDashboardHtml(initialState?: any): string {
       </div>
 
       <button class="btn btn-primary btn-sm" onclick="executeTermTest()" style="width:100%; margin-bottom:10px;">
-        🔍 فحص المطابقة واستخراج السعر
+        فحص المطابقة واستخراج السعر
       </button>
 
       <div id="test-term-result" class="hidden" style="padding:10px; border-radius:8px; font-size:12px; line-height:1.5;"></div>
@@ -2265,6 +2495,28 @@ export function renderDashboardHtml(initialState?: any): string {
       return span.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     function jsArg(value) { return escapeHtml(JSON.stringify(String(value))); }
+    const UI_SVG_PATHS = {
+      check: '<polyline points="20 6 9 17 4 12"/>',
+      alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+      clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+      moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+      send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+      chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+      megaphone: '<path d="m3 11 18-5v12L3 13v-2z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+      edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+      trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+      flask: '<path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.52 16h12.96"/>',
+      plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+      save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
+      coins: '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/>',
+      dollar: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+      x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
+    };
+    function uiIcon(name, size) {
+      const s = size || 14;
+      const p = UI_SVG_PATHS[name] || UI_SVG_PATHS.check;
+      return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0; display:inline-block; vertical-align:middle;">' + p + '</svg>';
+    }
     // ─── AUTHENTICATED FETCH & SESSION INTERCEPTOR ───
     const originalFetch = window.fetch;
     window.fetch = async function(url, options = {}) {
@@ -2287,7 +2539,8 @@ export function renderDashboardHtml(initialState?: any): string {
 
       // Handle session timeout / unauthorized
       if (res.status === 401 && String(url).includes('/api/dashboard/')) {
-        if (pollTimer) clearInterval(pollTimer);
+        stopPolling();
+        stopFastWaPoll();
         localStorage.removeItem('lyd_admin_token');
         document.cookie = 'lyd_admin_token=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT';
         showToast('انتهت صلاحية الجلسة، جارٍ التحويل لشاشة الدخول...', true);
@@ -2312,6 +2565,8 @@ export function renderDashboardHtml(initialState?: any): string {
     let pollInterval = 5000;
     let pollTimer = null;
     let currentRates = null;
+    let lastWaStatus = 'disconnected';
+    let toastTimer = null;
 
     const NAMES = {
       usd: 'الدولار الأمريكي (كاش)',
@@ -2382,26 +2637,30 @@ export function renderDashboardHtml(initialState?: any): string {
       if (countBadge) countBadge.textContent = channels.length;
       if (!list) return;
 
+      let html = '';
       if (!channels || channels.length === 0) {
-        list.innerHTML = '<div style="color: #64748b; font-size: 11px; text-align: center; padding: 15px;">لا توجد قنوات تيليجرام مضافة حالياً</div>';
-        return;
-      }
-
-      list.innerHTML = channels.map(function(ch) {
-        return '<div style="display:flex; justify-content:space-between; align-items:center; background:#1e293b; border:1px solid #334155; border-radius:6px; padding:8px 12px;">' +
-          '<div style="display:flex; align-items:center; gap:8px;">' +
-            '<span style="font-size:14px;">✈️</span>' +
-            '<div>' +
-              '<div style="font-size:12px; font-weight:700; color:#e2e8f0;">@' + escapeHtml(ch) + '</div>' +
-              '<div style="font-size:10px; color:#94a3b8;">قناة تيليجرام جلب تلقائي</div>' +
+        html = '<div style="color: #64748b; font-size: 11px; text-align: center; padding: 15px;">لا توجد قنوات تيليجرام مضافة حالياً</div>';
+      } else {
+        html = channels.map(function(ch) {
+          return '<div style="display:flex; justify-content:space-between; align-items:center; background:#162033; border:1px solid #334155; border-radius:8px; padding:8px 12px;">' +
+            '<div style="display:flex; align-items:center; gap:8px;">' +
+              '<span style="color:#38bdf8; display:inline-flex;">' + uiIcon('send', 14) + '</span>' +
+              '<div>' +
+                '<div style="font-size:12px; font-weight:700; color:#e2e8f0;">@' + escapeHtml(ch) + '</div>' +
+                '<div style="font-size:10px; color:#94a3b8;">قناة تيليجرام جلب تلقائي</div>' +
+              '</div>' +
             '</div>' +
-          '</div>' +
-          '<div style="display:flex; gap:4px;">' +
-            '<button class="btn btn-secondary btn-sm" onclick="editTgChannel(' + jsArg(ch) + ')" style="padding:2px 8px; font-size:10px;">✏️ تعديل</button>' +
-            '<button class="btn btn-danger btn-sm" onclick="deleteTgChannel(' + jsArg(ch) + ')" style="padding:2px 8px; font-size:10px;">🗑️ حذف</button>' +
-          '</div>' +
-        '</div>';
-      }).join('');
+            '<div style="display:flex; gap:4px;">' +
+              '<button class="btn btn-secondary btn-sm" onclick="editTgChannel(' + jsArg(ch) + ')" style="padding:3px 8px; font-size:11px;">' + uiIcon('edit', 12) + ' تعديل</button>' +
+              '<button class="btn btn-danger btn-sm" onclick="deleteTgChannel(' + jsArg(ch) + ')" style="padding:3px 8px; font-size:11px;">' + uiIcon('trash', 12) + ' حذف</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+      }
+      if (list.dataset.snapshot !== html) {
+        list.innerHTML = html;
+        list.dataset.snapshot = html;
+      }
     }
 
     async function addTgChannel() {
@@ -2488,33 +2747,37 @@ export function renderDashboardHtml(initialState?: any): string {
       if (countBadge) countBadge.textContent = allItems.length;
       if (!list) return;
 
+      let html = '';
       if (allItems.length === 0) {
-        list.innerHTML = '<div style="color: #64748b; font-size: 11px; text-align: center; padding: 15px;">لا توجد مجموعات أو مصادر واتساب. اضغط على "مزامنة المجموعات" للبحث عن المجموعات المنضم إليها الحساب.</div>';
-        return;
-      }
-
-      list.innerHTML = allItems.map(function(item) {
-        var isAutomatic = typeof item.jid === 'string' && (item.jid.endsWith('@newsletter') || item.jid.endsWith('@g.us'));
-        var isEnabled = isAutomatic || item.enabled === true;
-        var icon = item.type === 'channel' ? '📢' : item.type === 'group' ? '👥' : '💬';
-        return '<div style="display:flex; justify-content:space-between; align-items:center; background:#1e293b; border:1px solid #334155; border-radius:6px; padding:8px 12px; gap:8px;">' +
-          '<div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0;">' +
-            '<span style="font-size:16px;">' + icon + '</span>' +
-            '<div style="min-width:0; flex:1;">' +
-              '<div style="font-size:12px; font-weight:700; color:#e2e8f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(item.name || item.jid) + '</div>' +
-              '<div style="font-size:10px; color:#94a3b8; font-family:monospace;">' + escapeHtml(item.jid) + '</div>' +
+        html = '<div style="color: #64748b; font-size: 11px; text-align: center; padding: 15px;">لا توجد مجموعات أو مصادر واتساب. اضغط على "مزامنة المجموعات" للبحث عن المجموعات المنضم إليها الحساب.</div>';
+      } else {
+        html = allItems.map(function(item) {
+          var isAutomatic = typeof item.jid === 'string' && (item.jid.endsWith('@newsletter') || item.jid.endsWith('@g.us'));
+          var isEnabled = isAutomatic || item.enabled === true;
+          var iconSvg = uiIcon(item.type === 'channel' ? 'megaphone' : 'chat', 15);
+          return '<div style="display:flex; justify-content:space-between; align-items:center; background:#162033; border:1px solid #334155; border-radius:8px; padding:8px 12px; gap:8px;">' +
+            '<div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0;">' +
+              '<span style="color:#34d399; display:inline-flex;">' + iconSvg + '</span>' +
+              '<div style="min-width:0; flex:1;">' +
+                '<div style="font-size:12px; font-weight:700; color:#e2e8f0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(item.name || item.jid) + '</div>' +
+                '<div style="font-size:10px; color:#94a3b8; font-family:monospace;">' + escapeHtml(item.jid) + '</div>' +
+              '</div>' +
             '</div>' +
-          '</div>' +
-          '<div style="display:flex; align-items:center; gap:8px;">' +
-            (isAutomatic ? '<span style="font-size:11px; color:#a7f3d0;">تلقائي</span>' : '') +
-            '<label class="switch" style="transform:scale(0.85);" title="' + (isAutomatic ? 'مفعّل تلقائيًا' : isEnabled ? 'تعطيل الاستخراج' : 'تفعيل الاستخراج') + '">' +
-              '<input type="checkbox" aria-label="' + escapeHtml(item.name || item.jid) + '" onchange="toggleWhatsAppSource(' + jsArg(item.jid) + ', this.checked)" ' + (isEnabled ? 'checked' : '') + (isAutomatic ? ' disabled' : '') + '>' +
-              '<span class="slider"></span>' +
-            '</label>' +
-            (isAutomatic ? '' : '<button class="btn btn-danger btn-sm" onclick="deleteWhatsAppSource(' + jsArg(item.jid) + ')" style="padding:2px 6px; font-size:10px;" title="حذف المصدر">🗑️</button>') +
-          '</div>' +
-        '</div>';
-      }).join('');
+            '<div style="display:flex; align-items:center; gap:8px;">' +
+              (isAutomatic ? '<span style="font-size:11px; color:#a7f3d0;">تلقائي</span>' : '') +
+              '<label class="switch" style="transform:scale(0.85);" title="' + (isAutomatic ? 'مفعّل تلقائيًا' : isEnabled ? 'تعطيل الاستخراج' : 'تفعيل الاستخراج') + '">' +
+                '<input type="checkbox" aria-label="' + escapeHtml(item.name || item.jid) + '" onchange="toggleWhatsAppSource(' + jsArg(item.jid) + ', this.checked)" ' + (isEnabled ? 'checked' : '') + (isAutomatic ? ' disabled' : '') + '>' +
+                '<span class="slider"></span>' +
+              '</label>' +
+              (isAutomatic ? '' : '<button class="btn btn-danger btn-sm" onclick="deleteWhatsAppSource(' + jsArg(item.jid) + ')" style="padding:3px 7px; font-size:11px;" aria-label="حذف المصدر" title="حذف المصدر">' + uiIcon('trash', 12) + '</button>') +
+            '</div>' +
+          '</div>';
+        }).join('');
+      }
+      if (list.dataset.snapshot !== html) {
+        list.innerHTML = html;
+        list.dataset.snapshot = html;
+      }
     }
 
     async function refreshWhatsAppChats() {
@@ -2604,10 +2867,12 @@ export function renderDashboardHtml(initialState?: any): string {
     function showToast(msg, isError = false) {
       const toast = document.getElementById('toast');
       if (!toast) return;
-      toast.textContent = (isError ? '❌ ' : '✅ ') + msg;
-      toast.style.borderColor = isError ? '#ef4444' : '#10b981';
+      toast.innerHTML = '<span style="color:' + (isError ? '#fb7185' : '#34d399') + '; display:inline-flex;">' +
+        uiIcon(isError ? 'alert' : 'check', 15) + '</span><span>' + escapeHtml(msg) + '</span>';
+      toast.style.borderColor = isError ? '#f43f5e' : '#10b981';
       toast.classList.remove('hidden');
-      setTimeout(() => toast.classList.add('hidden'), 3500);
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('hidden'), 3500);
     }
 
     function quickFilterLogs(level, keyword) {
@@ -2627,23 +2892,23 @@ export function renderDashboardHtml(initialState?: any): string {
       const box = document.getElementById('persisted-errors-box');
       if (!box) return;
       box.classList.remove('hidden');
-      box.textContent = '⏳ جاري جلب آخر الأخطاء المسجلة في قاعدة البيانات...';
+      box.textContent = 'جاري جلب آخر الأخطاء المسجلة في قاعدة البيانات...';
       try {
         const res = await fetch('/api/dashboard/logs?source=persisted&limit=30');
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.error || ('HTTP ' + res.status));
         const rows = Array.isArray(data.logs) ? data.logs : [];
         if (!rows.length) {
-          box.textContent = '✅ لا توجد أخطاء مسجلة في قاعدة البيانات.';
+          box.textContent = 'لا توجد أخطاء مسجلة في قاعدة البيانات.';
           return;
         }
-        box.innerHTML = '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;"><strong style="color:#fca5a5;">آخر ' + rows.length + ' خطأ محفوظ قبل/بعد التشغيل</strong><button type="button" class="btn btn-secondary btn-sm" onclick="hidePersistedErrors()">إخفاء</button></div>' +
+        box.innerHTML = '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;"><strong style="color:#fda4af;">آخر ' + rows.length + ' خطأ محفوظ قبل/بعد التشغيل</strong><button type="button" class="btn btn-secondary btn-sm" onclick="hidePersistedErrors()">إخفاء</button></div>' +
           rows.map(row => {
             const t = row.created_at ? new Date(row.created_at).toLocaleString('ar-LY', { timeZone: 'Africa/Tripoli' }) : '--';
             return '<div style="padding:6px 0; border-top:1px solid #334155;"><span style="color:#94a3b8;">' + escapeHtml(t) + '</span> · <strong>' + escapeHtml(row.context || 'النظام') + '</strong>: ' + escapeHtml(row.message || '') + '</div>';
           }).join('');
       } catch (err) {
-        box.textContent = '❌ تعذر جلب الأخطاء المحفوظة: ' + (err.message || err);
+        box.textContent = 'تعذر جلب الأخطاء المحفوظة: ' + (err.message || err);
       }
     }
 
@@ -2656,7 +2921,7 @@ export function renderDashboardHtml(initialState?: any): string {
       if (!box || !statusEl || !imgEl || !capEl) return;
 
       box.classList.remove('hidden');
-      statusEl.textContent = '⏳ جاري توليد معاينة بطاقة فيسبوك من الأسعار الحالية...';
+      statusEl.textContent = 'جاري توليد معاينة بطاقة فيسبوك من الأسعار الحالية...';
       imgEl.classList.add('hidden');
       capEl.classList.add('hidden');
       if (btn) btn.disabled = true;
@@ -2668,16 +2933,16 @@ export function renderDashboardHtml(initialState?: any): string {
           throw new Error(data.error || ('HTTP ' + res.status));
         }
         if (data.empty || !data.imageBase64) {
-          statusEl.textContent = 'ℹ️ لا توجد أسعار مؤكدة محدثة اليوم لتوليد البطاقة حالياً.';
+          statusEl.textContent = 'لا توجد أسعار مؤكدة محدثة اليوم لتوليد البطاقة حالياً.';
           return;
         }
-        statusEl.textContent = '✅ تم التوليد بنجاح (Revision: ' + String(data.revision || '').slice(0, 12) + '...)';
+        statusEl.textContent = 'تم التوليد بنجاح (Revision: ' + String(data.revision || '').slice(0, 12) + '...)';
         imgEl.src = data.imageBase64;
         imgEl.classList.remove('hidden');
         capEl.textContent = data.caption || '';
         capEl.classList.remove('hidden');
       } catch (err) {
-        statusEl.textContent = '❌ تعذر توليد المعاينة: ' + (err.message || err);
+        statusEl.textContent = 'تعذر توليد المعاينة: ' + (err.message || err);
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -2685,7 +2950,11 @@ export function renderDashboardHtml(initialState?: any): string {
 
     async function fetchDashboardData(isManual = false) {
       try {
-        const res = await fetch('/api/dashboard/stats', { headers: { 'Accept': 'application/json' } });
+        const res = await fetch('/api/dashboard/stats', { cache: 'no-cache', headers: { 'Accept': 'application/json' } });
+        if (res.status === 304) {
+          if (isManual) showToast('البيانات محدّثة بالفعل');
+          return;
+        }
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         currentRates = data.rates;
@@ -2749,8 +3018,13 @@ export function renderDashboardHtml(initialState?: any): string {
           ['نشر Telegram', p.telegram?.lastSuccessTime], ['نشر Facebook', p.facebook?.lastSuccessTime],
           ['حفظ الطابور سحابيًا', data.broadcastQueue?.checkpoint?.lastSavedAt]
         ];
-        document.getElementById('pipeline-status').innerHTML = stages.map(([label, value]) =>
+        const pipelineHtml = stages.map(([label, value]) =>
           '<div><dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(stamp(value)) + '</dd></div>').join('');
+        const pipelineEl = document.getElementById('pipeline-status');
+        if (pipelineEl && pipelineEl.dataset.snapshot !== pipelineHtml) {
+          pipelineEl.innerHTML = pipelineHtml;
+          pipelineEl.dataset.snapshot = pipelineHtml;
+        }
         document.getElementById('pipeline-error').textContent = [p.sources?.telegram?.lastError, p.sources?.whatsapp?.lastError,
           p.lastWebSyncError, data.broadcastQueue?.checkpoint?.lastError, data.broadcastQueue?.weekly?.lastError].filter(Boolean).join(' | ');
         const weekly = data.broadcastQueue?.weekly;
@@ -2799,33 +3073,40 @@ export function renderDashboardHtml(initialState?: any): string {
       // Telegram / WhatsApp KPIs
       const tgConn = Boolean(data.accounts?.telegram?.connected || data.telegramConnected);
       const tgEl = document.getElementById('kpi-tg');
-      if (tgEl) tgEl.textContent = tgConn ? '🟢 متصل' : '⚠️ غير متصل';
+      if (tgEl) {
+        tgEl.textContent = tgConn ? 'متصل' : 'غير متصل';
+        tgEl.style.color = tgConn ? '#34d399' : '#fda4af';
+      }
 
       const waStatus = data.accounts?.whatsapp?.status || data.whatsappStatus || 'disconnected';
+      lastWaStatus = waStatus;
       const waBadgeText =
-        waStatus === 'connected' ? '🟢 متصل' :
-        waStatus === 'scan_qr' ? '📱 امسح الرمز' :
-        waStatus === 'connecting' ? '⏳ جاري الاتصال...' :
-        waStatus === 'error' ? '❌ خطأ في الاتصال' : '⚠️ غير متصل';
+        waStatus === 'connected' ? 'متصل' :
+        waStatus === 'scan_qr' ? 'امسح الرمز' :
+        waStatus === 'connecting' ? 'جاري الاتصال...' :
+        waStatus === 'error' ? 'خطأ في الاتصال' : 'غير متصل';
 
       const waEl = document.getElementById('kpi-wa');
       if (waEl) {
         waEl.textContent =
-          waStatus === 'connected' ? '🟢 متصل' :
-          waStatus === 'scan_qr' ? '📱 امسح الرمز' :
-          waStatus === 'connecting' ? '⏳ جاري الاتصال' :
-          waStatus === 'error' ? '❌ خطأ' : '⚠️ غير متصل';
+          waStatus === 'connected' ? 'متصل' :
+          waStatus === 'scan_qr' ? 'امسح الرمز' :
+          waStatus === 'connecting' ? 'جاري الاتصال' :
+          waStatus === 'error' ? 'خطأ' : 'غير متصل';
+        waEl.style.color = waStatus === 'connected' ? '#34d399' : waStatus === 'scan_qr' || waStatus === 'connecting' ? '#fbbf24' : '#fda4af';
       }
 
       // Accounts tab badges
       const accTgBadge = document.getElementById('acc-tg-badge');
       if (accTgBadge) {
-        accTgBadge.textContent = tgConn ? '🟢 متصل' : '⚠️ غير متصل';
+        accTgBadge.textContent = tgConn ? 'متصل' : 'غير متصل';
+        accTgBadge.style.color = tgConn ? '#34d399' : '#fda4af';
       }
 
       const accWaBadge = document.getElementById('acc-wa-badge');
       if (accWaBadge) {
         accWaBadge.textContent = waBadgeText;
+        accWaBadge.style.color = waStatus === 'connected' ? '#34d399' : waStatus === 'scan_qr' || waStatus === 'connecting' ? '#fbbf24' : '#fda4af';
       }
 
       const tabBadgeAccounts = document.getElementById('tab-badge-accounts');
@@ -2840,18 +3121,23 @@ export function renderDashboardHtml(initialState?: any): string {
       if (data.memory && document.getElementById('kpi-date')) {
         const rss = Number(data.memory.rssMb || 0);
         const heap = Number(data.memory.heapUsedMb || 0);
-        const pLabel = data.memory.pressure === 'critical' ? ' · 🔴 ضغط حرج' : data.memory.pressure === 'elevated' ? ' · 🟡 مرتفع' : '';
+        const pLabel = data.memory.pressure === 'critical' ? ' · ضغط حرج' : data.memory.pressure === 'elevated' ? ' · مرتفع' : '';
         document.getElementById('kpi-date').textContent = (rss > 0 ? 'الذاكرة: ' + rss + 'MB (Heap ' + heap + 'MB)' : 'نشط') + pLabel;
       }
 
       const alertBanner = document.getElementById('system-alerts-banner');
       if (alertBanner) {
         const alerts = Array.isArray(data.alerts) ? data.alerts : [];
+        const alertsHtml = alerts.length > 0
+          ? alerts.map(a => '<div style="display:flex; align-items:flex-start; gap:6px;">' + uiIcon('alert', 14) + '<span><strong>' + escapeHtml(a.title || '') + ':</strong> ' + escapeHtml(a.detail || '') + '</span></div>').join('')
+          : '';
+        if (alertBanner.dataset.snapshot !== alertsHtml) {
+          alertBanner.innerHTML = alertsHtml;
+          alertBanner.dataset.snapshot = alertsHtml;
+        }
         if (alerts.length > 0) {
-          alertBanner.innerHTML = alerts.map(a => '<div><strong>' + (a.level === 'critical' || a.level === 'error' ? '🚨 ' : '⚠️ ') + escapeHtml(a.title || '') + ':</strong> ' + escapeHtml(a.detail || '') + '</div>').join('');
           alertBanner.classList.remove('hidden');
         } else {
-          alertBanner.innerHTML = '';
           alertBanner.classList.add('hidden');
         }
       }
@@ -2906,7 +3192,7 @@ export function renderDashboardHtml(initialState?: any): string {
         waUserText.textContent = waData?.userName ? 'اسم الحساب: ' + waData.userName : '';
       }
       if (waSessionText) {
-        waSessionText.innerHTML = 'الجلسة المحفوظة: <strong>' + (waData?.hasSavedSession ? '✅ محفوظة في السحابة' : '⚪ لا توجد جلسة محفوظة') + '</strong>';
+        waSessionText.innerHTML = 'الجلسة المحفوظة: <strong style="color:' + (waData?.hasSavedSession ? '#34d399' : '#94a3b8') + ';">' + (waData?.hasSavedSession ? 'محفوظة في السحابة' : 'لا توجد جلسة محفوظة') + '</strong>';
       }
       if (waConnectedAtText) {
         waConnectedAtText.textContent = waData?.connectedAt ? 'متصل منذ: ' + new Date(waData.connectedAt).toLocaleString('ar-LY') : '';
@@ -2950,23 +3236,27 @@ export function renderDashboardHtml(initialState?: any): string {
         const jContainer = document.getElementById('jobs-list-container');
         let jHtml = '';
         for (const job of data.activeJobs) {
-          const badge = job.isRunning ? '⏳ قيد التشغيل' :
-            job.status === 'success' ? '✅ ناجحة' :
-            job.status === 'failed' ? '❌ فشلت' : 'خامل';
+          const badgeColor = job.isRunning ? '#38bdf8' : job.status === 'success' ? '#34d399' : job.status === 'failed' ? '#fb7185' : '#94a3b8';
+          const badge = job.isRunning ? 'قيد التشغيل' :
+            job.status === 'success' ? 'ناجحة' :
+            job.status === 'failed' ? 'فشلت' : 'خامل';
           
-          jHtml += '<div style="background:#1e293b; border:1px solid #334155; border-radius:10px; padding:10px 12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">' +
+          jHtml += '<div style="background:#162033; border:1px solid #334155; border-radius:10px; padding:10px 12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
             '<div>' +
               '<div style="font-size:12px; font-weight:700; color:#f1f5f9; margin-bottom:2px;">' + escapeHtml(job.name) + '</div>' +
-              '<div style="font-size:11px; color:#94a3b8; display:flex; gap:8px; flex-wrap:wrap;">' +
-                '<span>الحالة: <strong>' + badge + '</strong></span>' +
-                '<span>المدة: ' + (job.lastRunDurationMs ? job.lastRunDurationMs + 'ms' : '--') + '</span>' +
-                '<span>مرات التشغيل: #' + (job.runCount || 0) + '</span>' +
+              '<div style="font-size:11px; color:#94a3b8; display:flex; gap:10px; flex-wrap:wrap;">' +
+                '<span>الحالة: <strong style="color:' + badgeColor + ';">' + badge + '</strong></span>' +
+                '<span>المدة: <span class="font-num">' + (job.lastRunDurationMs ? job.lastRunDurationMs + 'ms' : '--') + '</span></span>' +
+                '<span>مرات التشغيل: <span class="font-num">#' + (job.runCount || 0) + '</span></span>' +
               '</div>' +
             '</div>' +
             '<button class="btn btn-secondary btn-sm" onclick="triggerJobById(' + jsArg(job.id) + ', ' + jsArg(job.name) + ')">تشغيل</button>' +
           '</div>';
         }
-        if (jContainer && jHtml) jContainer.innerHTML = jHtml;
+        if (jContainer && jHtml && jContainer.dataset.snapshot !== jHtml) {
+          jContainer.innerHTML = jHtml;
+          jContainer.dataset.snapshot = jHtml;
+        }
       }
 
       // 3. Live Logs
@@ -3320,31 +3610,35 @@ export function renderDashboardHtml(initialState?: any): string {
             const time = dateStr + ' ' + timeStr;
             const isExtracted = msg.status === 'extracted';
             const badge = isExtracted 
-              ? '<span class="status-badge" style="color:#10b981; background:rgba(16,185,129,0.15);">✅ تم استخراج أسعار</span>'
-              : '<span class="status-badge" style="color:#f43f5e; background:rgba(244,63,94,0.15);">⚠️ تم التجاهل</span>';
+              ? '<span class="status-badge" style="color:#34d399; background:rgba(16,185,129,0.14); border-color:rgba(16,185,129,0.3);">' + uiIcon('check', 12) + ' تم استخراج أسعار</span>'
+              : '<span class="status-badge" style="color:#fda4af; background:rgba(244,63,94,0.14); border-color:rgba(244,63,94,0.3);">' + uiIcon('alert', 12) + ' تم التجاهل</span>';
 
             let ratesHtml = '';
             if (isExtracted && msg.extractedRates && msg.extractedRates.length > 0) {
-              ratesHtml = '<div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:4px;">' + 
-                msg.extractedRates.map(r => '<span class="extracted-pill font-num">💵 ' + escapeHtml(r.code) + ': ' + Number(r.value).toFixed(2) + '</span>').join('') +
+              ratesHtml = '<div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:6px;">' + 
+                msg.extractedRates.map(r => '<span class="extracted-pill font-num">' + escapeHtml(r.code) + ': ' + Number(r.value).toFixed(2) + '</span>').join('') +
                 '</div>';
             } else if (msg.ignoreReason) {
-              ratesHtml = '<div style="margin-top:4px; font-size:11px; color:#f43f5e;">سبب التجاهل: ' + escapeHtml(msg.ignoreReason) + '</div>';
+              ratesHtml = '<div style="margin-top:4px; font-size:11px; color:#fda4af;">سبب التجاهل: ' + escapeHtml(msg.ignoreReason) + '</div>';
             }
 
             html += '<div class="feed-item">' +
-              '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">' +
+              '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px; flex-wrap:wrap;">' +
                 '<span style="font-weight:700; color:#38bdf8; font-size:12px;">' + escapeHtml(msg.source) + '</span>' +
-                '<div style="display:flex; align-items:center; gap:6px;">' +
+                '<div style="display:flex; align-items:center; gap:8px;">' +
                   badge +
                   '<span style="color:#64748b; font-size:11px;" class="font-num">' + time + '</span>' +
                 '</div>' +
               '</div>' +
-              '<div style="font-size:12px; color:#cbd5e1; background:#0f172a; padding:8px; border-radius:6px; white-space:pre-wrap; word-break:break-all;">' + escapeHtml(msg.rawText) + '</div>' +
+              '<div style="font-size:12px; color:#cbd5e1; background:#070b14; border:1px solid #1e293b; padding:8px 10px; border-radius:6px; white-space:pre-wrap; word-break:break-word;">' + escapeHtml(msg.rawText) + '</div>' +
               ratesHtml +
             '</div>';
           }
-          container.innerHTML = html || '<div style="color:#64748b; font-size:12px; padding:12px;">لا توجد رسائل ملتقطة حالياً</div>';
+          const finalHtml = html || '<div style="color:#64748b; font-size:12px; padding:12px;">لا توجد رسائل ملتقطة حالياً</div>';
+          if (container.dataset.snapshot !== finalHtml) {
+            container.innerHTML = finalHtml;
+            container.dataset.snapshot = finalHtml;
+          }
           if (isManual) showToast('تم تحديث الرسائل الملتقطة');
         }
       } catch (err) {}
@@ -3481,8 +3775,8 @@ export function renderDashboardHtml(initialState?: any): string {
 
       if (titleEl) {
         titleEl.innerHTML = isMetals 
-          ? '<span style="font-size:20px;">🪙</span><span>تحديث ونشر أسعار المعادن والذهب يدوياً</span>'
-          : '<span style="font-size:20px;">💵</span><span>تحديث ونشر أسعار العملات يدوياً</span>';
+          ? '<span style="color:#fbbf24; display:inline-flex;">' + uiIcon('coins', 18) + '</span><span>تحديث ونشر أسعار المعادن والذهب يدوياً</span>'
+          : '<span style="color:#38bdf8; display:inline-flex;">' + uiIcon('dollar', 18) + '</span><span>تحديث ونشر أسعار العملات يدوياً</span>';
       }
       if (subtitleEl) {
         subtitleEl.textContent = isMetals
@@ -3607,12 +3901,12 @@ export function renderDashboardHtml(initialState?: any): string {
 
       if (oldR > 0 && Math.abs(diff) >= 0.0001) {
         if (diff > 0) {
-          diffBadge.innerHTML = '<span style="color:#34d399; font-weight:700; font-size:11px; background:rgba(16,185,129,0.15); padding:2px 6px; border-radius:4px;">🔺 +' + absDiff.toFixed(dec) + '</span>';
+          diffBadge.innerHTML = '<span style="color:#34d399; font-weight:700; font-size:11px; background:rgba(16,185,129,0.15); padding:2px 6px; border-radius:4px;" class="font-num">▲ +' + absDiff.toFixed(dec) + '</span>';
         } else {
-          diffBadge.innerHTML = '<span style="color:#f87171; font-weight:700; font-size:11px; background:rgba(244,63,94,0.15); padding:2px 6px; border-radius:4px;">🔻 -' + absDiff.toFixed(dec) + '</span>';
+          diffBadge.innerHTML = '<span style="color:#f87171; font-weight:700; font-size:11px; background:rgba(244,63,94,0.15); padding:2px 6px; border-radius:4px;" class="font-num">▼ -' + absDiff.toFixed(dec) + '</span>';
         }
       } else {
-        diffBadge.innerHTML = '<span style="color:#94a3b8; font-size:11px; background:rgba(148,163,184,0.1); padding:2px 6px; border-radius:4px;">🟢 استقرار</span>';
+        diffBadge.innerHTML = '<span style="color:#94a3b8; font-size:11px; background:rgba(148,163,184,0.1); padding:2px 6px; border-radius:4px;">استقرار</span>';
       }
     }
 
@@ -3643,12 +3937,12 @@ export function renderDashboardHtml(initialState?: any): string {
         const isDown = oldR > 0 && newR < oldR;
         const diff = Math.abs(newR - oldR);
 
-        let diffHtml = '<span style="color:#94a3b8; font-size:11px; background:rgba(148,163,184,0.1); padding:2px 6px; border-radius:4px;">🟢 استقرار</span>';
+        let diffHtml = '<span style="color:#94a3b8; font-size:11px; background:rgba(148,163,184,0.1); padding:2px 6px; border-radius:4px;">استقرار</span>';
         if (oldR > 0 && Math.abs(newR - oldR) >= 0.0001) {
           if (isUp) {
-            diffHtml = '<span style="color:#34d399; font-weight:700; font-size:11px; background:rgba(16,185,129,0.15); padding:2px 6px; border-radius:4px;">🔺 +' + diff.toFixed(dec) + '</span>';
+            diffHtml = '<span style="color:#34d399; font-weight:700; font-size:11px; background:rgba(16,185,129,0.15); padding:2px 6px; border-radius:4px;" class="font-num">▲ +' + diff.toFixed(dec) + '</span>';
           } else if (isDown) {
-            diffHtml = '<span style="color:#f87171; font-weight:700; font-size:11px; background:rgba(244,63,94,0.15); padding:2px 6px; border-radius:4px;">🔻 -' + diff.toFixed(dec) + '</span>';
+            diffHtml = '<span style="color:#f87171; font-weight:700; font-size:11px; background:rgba(244,63,94,0.15); padding:2px 6px; border-radius:4px;" class="font-num">▼ -' + diff.toFixed(dec) + '</span>';
           }
         }
 
@@ -3693,7 +3987,7 @@ export function renderDashboardHtml(initialState?: any): string {
 
       if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.textContent = '⏳ جاري الحفظ والنشر...';
+        submitBtn.textContent = 'جاري الحفظ والنشر...';
       }
 
       showToast('جاري حفظ الأسعار ومزامنة قاعدة البيانات والنشر...');
@@ -3723,7 +4017,7 @@ export function renderDashboardHtml(initialState?: any): string {
       } finally {
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.textContent = '💾 حفظ ونشر الآن';
+          submitBtn.innerHTML = uiIcon('save', 14) + ' حفظ ونشر الآن';
         }
       }
     }
@@ -3904,12 +4198,12 @@ export function renderDashboardHtml(initialState?: any): string {
 
         if (oldR > 0 && Math.abs(diff) >= 0.0001) {
           if (diff > 0) {
-            diffBadge.innerHTML = '<span style="color:#34d399; font-weight:700; font-size:12px; background:rgba(16,185,129,0.15); padding:3px 8px; border-radius:6px;">🔺 +' + absDiff.toFixed(dec) + '</span>';
+            diffBadge.innerHTML = '<span style="color:#34d399; font-weight:700; font-size:12px; background:rgba(16,185,129,0.15); padding:3px 8px; border-radius:6px;" class="font-num">▲ +' + absDiff.toFixed(dec) + '</span>';
           } else {
-            diffBadge.innerHTML = '<span style="color:#f87171; font-weight:700; font-size:12px; background:rgba(244,63,94,0.15); padding:3px 8px; border-radius:6px;">🔻 -' + absDiff.toFixed(dec) + '</span>';
+            diffBadge.innerHTML = '<span style="color:#f87171; font-weight:700; font-size:12px; background:rgba(244,63,94,0.15); padding:3px 8px; border-radius:6px;" class="font-num">▼ -' + absDiff.toFixed(dec) + '</span>';
           }
         } else {
-          diffBadge.innerHTML = '<span style="color:#94a3b8; font-size:12px; background:rgba(148,163,184,0.1); padding:3px 8px; border-radius:6px;">🟢 استقرار</span>';
+          diffBadge.innerHTML = '<span style="color:#94a3b8; font-size:12px; background:rgba(148,163,184,0.1); padding:3px 8px; border-radius:6px;">استقرار</span>';
         }
       }
     }
@@ -3946,12 +4240,12 @@ export function renderDashboardHtml(initialState?: any): string {
         const isDown = oldR > 0 && newR < oldR;
         const diff = Math.abs(newR - oldR);
 
-        let diffHtml = '<span style="color:#94a3b8; font-size:12px; background:rgba(148,163,184,0.1); padding:3px 8px; border-radius:6px;">🟢 استقرار</span>';
+        let diffHtml = '<span style="color:#94a3b8; font-size:12px; background:rgba(148,163,184,0.1); padding:3px 8px; border-radius:6px;">استقرار</span>';
         if (oldR > 0 && Math.abs(newR - oldR) >= 0.0001) {
           if (isUp) {
-            diffHtml = '<span style="color:#34d399; font-weight:700; font-size:12px; background:rgba(16,185,129,0.15); padding:3px 8px; border-radius:6px;">🔺 +' + diff.toFixed(dec) + '</span>';
+            diffHtml = '<span style="color:#34d399; font-weight:700; font-size:12px; background:rgba(16,185,129,0.15); padding:3px 8px; border-radius:6px;" class="font-num">▲ +' + diff.toFixed(dec) + '</span>';
           } else if (isDown) {
-            diffHtml = '<span style="color:#f87171; font-weight:700; font-size:12px; background:rgba(244,63,94,0.15); padding:3px 8px; border-radius:6px;">🔻 -' + diff.toFixed(dec) + '</span>';
+            diffHtml = '<span style="color:#f87171; font-weight:700; font-size:12px; background:rgba(244,63,94,0.15); padding:3px 8px; border-radius:6px;" class="font-num">▼ -' + diff.toFixed(dec) + '</span>';
           }
         }
 
@@ -4007,7 +4301,7 @@ export function renderDashboardHtml(initialState?: any): string {
 
       if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.textContent = '⏳ جاري الحفظ والنشر...';
+        submitBtn.textContent = 'جاري الحفظ والنشر...';
       }
 
       showToast('جاري حفظ الأسعار ومزامنة قاعدة البيانات والنشر...');
@@ -4037,7 +4331,7 @@ export function renderDashboardHtml(initialState?: any): string {
       } finally {
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.textContent = '💾 حفظ التعديلات ونشر النشرة الآن';
+          submitBtn.innerHTML = uiIcon('save', 15) + ' حفظ التعديلات ونشر النشرة الآن';
         }
       }
     }
@@ -4083,21 +4377,22 @@ export function renderDashboardHtml(initialState?: any): string {
         return;
       }
 
-      // 🌙 إذا كانت ساعات الصمت الليلي نشطة
+      // إذا كانت ساعات الصمت الليلي نشطة
       if (isQuietHoursActiveState) {
         if (clock) {
           clock.textContent = quietHoursEndStr || '08:30';
           clock.style.color = '#fbbf24';
         }
         if (iconWrap) {
-          iconWrap.innerHTML = '🌙';
+          iconWrap.innerHTML = uiIcon('moon', 18);
           iconWrap.style.borderColor = 'rgba(251, 191, 36, 0.4)';
+          iconWrap.style.color = '#fbbf24';
         }
         if (statusText) statusText.textContent = '(وضع الصمت الليلي نشط حتى ' + (quietHoursEndStr || '08:30') + ' - النشر التلقائي محجوز للصباح لمنع الإزعاج)';
         if (badge) {
           badge.style.background = 'rgba(251, 191, 36, 0.15)';
           badge.style.color = '#fbbf24';
-          badge.textContent = '🌙 صمت ليلي (حتى ' + (quietHoursEndStr || '08:30') + ')';
+          badge.textContent = 'صمت ليلي (حتى ' + (quietHoursEndStr || '08:30') + ')';
         }
         return;
       }
@@ -4115,49 +4410,51 @@ export function renderDashboardHtml(initialState?: any): string {
 
       if (localRemainingSeconds > 0) {
         if (iconWrap) {
-          iconWrap.innerHTML = '⏳';
+          iconWrap.innerHTML = uiIcon('clock', 18);
           iconWrap.style.borderColor = 'rgba(56, 189, 248, 0.4)';
+          iconWrap.style.color = '#38bdf8';
         }
         if (isCooldownActiveState) {
           if (statusText) statusText.textContent = '(فترة التهدئة نشطة لمنع الإزعاج - النشر التلقائي بعد ' + timeFormatted + ')';
           if (badge) {
             badge.style.background = 'rgba(245, 158, 11, 0.15)';
             badge.style.color = '#fbbf24';
-            badge.textContent = '⏳ متبقي ' + timeFormatted + ' للنشر';
+            badge.textContent = 'متبقي ' + timeFormatted + ' للنشر';
           }
         } else if (isAggregatingState) {
           if (statusText) statusText.textContent = '(جاري تجميع التحديثات في الطابور - النشر خلال ' + timeFormatted + ')';
           if (badge) {
             badge.style.background = 'rgba(56, 189, 248, 0.15)';
             badge.style.color = '#38bdf8';
-            badge.textContent = '🔄 تجميع (' + timeFormatted + ')';
+            badge.textContent = 'تجميع (' + timeFormatted + ')';
           }
         } else {
           if (statusText) statusText.textContent = '(موعد النشر بعد ' + timeFormatted + ')';
           if (badge) {
             badge.style.background = 'rgba(245, 158, 11, 0.15)';
             badge.style.color = '#fbbf24';
-            badge.textContent = '⏳ متبقي ' + timeFormatted;
+            badge.textContent = 'متبقي ' + timeFormatted;
           }
         }
       } else {
         if (iconWrap) {
-          iconWrap.innerHTML = '🟢';
+          iconWrap.innerHTML = uiIcon('check', 18);
           iconWrap.style.borderColor = 'rgba(52, 211, 153, 0.4)';
+          iconWrap.style.color = '#34d399';
         }
         if (queueItemsCount > 0) {
           if (statusText) statusText.textContent = '(فترة الانتظار انتهت - جاهز للنشر الفوري لـ ' + queueItemsCount + ' عملة)';
           if (badge) {
             badge.style.background = 'rgba(16, 185, 129, 0.15)';
             badge.style.color = '#34d399';
-            badge.textContent = '🟢 جاهز للنشر (' + queueItemsCount + ' عملة بالانتظار)';
+            badge.textContent = 'جاهز للنشر (' + queueItemsCount + ' عملة بالانتظار)';
           }
         } else {
           if (statusText) statusText.textContent = '(فترة الانتظار غير نشطة - جاهز للنشر فور ورود أي أسعار جديدة)';
           if (badge) {
             badge.style.background = 'rgba(56, 189, 248, 0.15)';
             badge.style.color = '#38bdf8';
-            badge.textContent = '🟢 جاهز للنشر (0 بالانتظار)';
+            badge.textContent = 'جاهز للنشر (0 بالانتظار)';
           }
         }
       }
@@ -4166,6 +4463,7 @@ export function renderDashboardHtml(initialState?: any): string {
     function startQueueCountdownLoop() {
       if (queueCountdownTimer) return;
       queueCountdownTimer = setInterval(() => {
+        if (document.visibilityState === 'hidden') return;
         if (localRemainingSeconds > 0 && !isQuietHoursActiveState) {
           localRemainingSeconds--;
           updateQueueTickerDisplay();
@@ -4202,22 +4500,23 @@ export function renderDashboardHtml(initialState?: any): string {
       startQueueCountdownLoop();
 
       if (container) {
+        let qHtml = '';
         if (!q.items || q.items.length === 0) {
-          container.innerHTML = '<div style="color:#64748b; font-size:12px; text-align:center;">طابور التحديثات فارغ حالياً (لا توجد عملات بانتظار النشر)</div>';
+          qHtml = '<div style="color:#64748b; font-size:12px; text-align:center;">طابور التحديثات فارغ حالياً (لا توجد عملات بانتظار النشر)</div>';
         } else {
-          let html = '<div style="display:flex; flex-wrap:wrap; gap:8px;">';
+          qHtml = '<div style="display:flex; flex-wrap:wrap; gap:8px;">';
           for (const item of q.items) {
             const isUp = item.diff > 0;
             const isDown = item.diff < 0;
             const color = isUp ? '#34d399' : isDown ? '#f87171' : '#cbd5e1';
             const sign = isUp ? '+' : '';
             const itemIdStr = escapeHtml(item.id || item.name || '');
-            html += '<div style="background:#1e293b; border:1px solid #334155; border-radius:6px; padding:8px 10px; font-size:12px; display:flex; flex-wrap:wrap; flex:1 1 260px; min-width:0; max-width:100%; align-items:center; gap:8px;">' +
-              '<button type="button" data-id="' + itemIdStr + '" onclick="removeSingleQueueItem(this.dataset.id, event)" style="background:rgba(239,68,68,0.2); border:1px solid rgba(239,68,68,0.3); color:#fca5a5; border-radius:4px; width:32px; height:32px; flex-shrink:0; display:inline-flex; align-items:center; justify-content:center; font-size:12px; cursor:pointer; padding:0; line-height:1;" aria-label="استبعاد العملة من الطابور" title="استبعاد هذه العملة من الطابور">✕</button>' +
+            qHtml += '<div style="background:#162033; border:1px solid #334155; border-radius:8px; padding:8px 10px; font-size:12px; display:flex; flex-wrap:wrap; flex:1 1 260px; min-width:0; max-width:100%; align-items:center; gap:8px;">' +
+              '<button type="button" data-id="' + itemIdStr + '" onclick="removeSingleQueueItem(this.dataset.id, event)" style="background:rgba(244,63,94,0.18); border:1px solid rgba(244,63,94,0.32); color:#fda4af; border-radius:6px; width:32px; height:32px; flex-shrink:0; display:inline-flex; align-items:center; justify-content:center; font-size:12px; cursor:pointer; padding:0; line-height:1;" aria-label="استبعاد العملة من الطابور" title="استبعاد هذه العملة من الطابور">' + uiIcon('x', 13) + '</button>' +
               '<span style="font-weight:700; color:#f1f5f9; flex:1 1 140px; min-width:0; overflow-wrap:anywhere;">' + escapeHtml(item.name) + '</span>' +
               '<span class="font-num" style="color:#cbd5e1;">' + Number(item.newVal).toFixed(2) + '</span>' +
               '<span class="font-num" style="color:' + color + '; font-weight:700;">(' + sign + Number(item.diff) + ')</span>' +
-              '<span style="color:#94a3b8; font-size:12px;">(' + Number(item.ageSeconds || 0) + 'ث)</span>' +
+              '<span style="color:#94a3b8; font-size:12px;" class="font-num">(' + Number(item.ageSeconds || 0) + 'ث)</span>' +
               '<span style="font-size:12px; color:#e2e8f0; flex-basis:100%; min-width:0; line-height:1.6;">' +
                 (item.targets || []).map(function(platform) {
                   var label = platform === 'telegram' ? 'Telegram' : 'Facebook';
@@ -4226,11 +4525,14 @@ export function renderDashboardHtml(initialState?: any): string {
                     item.attempts && item.attempts[platform] > 0 ? 'بانتظار إعادة المحاولة' : 'بانتظار النشر';
                   return label + ': ' + state;
                 }).join(' · ') + '</span>' +
-              (item.lastError ? '<span style="color:#fca5a5; font-size:12px; flex-basis:100%; min-width:0; overflow-wrap:anywhere;">' + escapeHtml(item.lastError) + '</span>' : '') +
+              (item.lastError ? '<span style="color:#fda4af; font-size:12px; flex-basis:100%; min-width:0; overflow-wrap:anywhere;">' + escapeHtml(item.lastError) + '</span>' : '') +
             '</div>';
           }
-          html += '</div>';
-          container.innerHTML = html;
+          qHtml += '</div>';
+        }
+        if (container.dataset.snapshot !== qHtml) {
+          container.innerHTML = qHtml;
+          container.dataset.snapshot = qHtml;
         }
       }
     }
@@ -4267,7 +4569,7 @@ export function renderDashboardHtml(initialState?: any): string {
       const charsEl = document.getElementById('preview-stat-chars');
       const linesEl = document.getElementById('preview-stat-lines');
 
-      if (body) body.textContent = '⏳ جاري توليد المعاينة الحية للمنشور الموحد...';
+      if (body) body.textContent = 'جاري توليد المعاينة الحية للمنشور الموحد...';
       if (modal) modal.classList.remove('hidden');
 
       try {
@@ -4276,14 +4578,14 @@ export function renderDashboardHtml(initialState?: any): string {
         if (data.success) {
           currentPreviewText = data.message || '';
           if (body) body.textContent = currentPreviewText;
-          if (countEl) countEl.textContent = '📦 العملات: ' + (data.itemCount || 0);
-          if (charsEl) charsEl.textContent = '📝 الأحرف: ' + (data.charactersCount || currentPreviewText.length);
-          if (linesEl) linesEl.textContent = '📏 الأسطر: ' + (data.linesCount || (currentPreviewText ? currentPreviewText.split(String.fromCharCode(10)).length : 0));
+          if (countEl) countEl.textContent = 'العملات: ' + (data.itemCount || 0);
+          if (charsEl) charsEl.textContent = 'الأحرف: ' + (data.charactersCount || currentPreviewText.length);
+          if (linesEl) linesEl.textContent = 'الأسطر: ' + (data.linesCount || (currentPreviewText ? currentPreviewText.split(String.fromCharCode(10)).length : 0));
         } else {
-          if (body) body.textContent = '❌ تعذر توليد المعاينة: ' + (data.error || 'خطأ غير معروف');
+          if (body) body.textContent = 'تعذر توليد المعاينة: ' + (data.error || 'خطأ غير معروف');
         }
       } catch (err) {
-        if (body) body.textContent = '❌ خطأ بالاتصال: ' + err.message;
+        if (body) body.textContent = 'خطأ بالاتصال: ' + err.message;
       }
     }
 
@@ -4299,7 +4601,7 @@ export function renderDashboardHtml(initialState?: any): string {
       }
       try {
         await navigator.clipboard.writeText(currentPreviewText);
-        showToast('تم نسخ نص المنشور بنجاح إلى الحافظة 📋');
+        showToast('تم نسخ نص المنشور بنجاح إلى الحافظة');
       } catch (e) {
         const ta = document.createElement('textarea');
         ta.value = currentPreviewText;
@@ -4307,7 +4609,7 @@ export function renderDashboardHtml(initialState?: any): string {
         ta.select();
         document.execCommand('copy');
         document.body.removeChild(ta);
-        showToast('تم نسخ نص المنشور بنجاح 📋');
+        showToast('تم نسخ نص المنشور بنجاح');
       }
     }
 
@@ -4597,11 +4899,11 @@ export function renderDashboardHtml(initialState?: any): string {
       if (badgeCount) badgeCount.textContent = String(terms.length);
 
       if (!terms || terms.length === 0) {
-        container.innerHTML = '<div style="grid-column: 1/-1; text-align:center; padding:30px 16px; background:#1e293b; border-radius:12px; border:1px dashed #334155; color:#94a3b8;">' +
-          '<div style="font-size:24px; margin-bottom:8px;">🪙</div>' +
+        container.innerHTML = '<div style="grid-column: 1/-1; text-align:center; padding:30px 16px; background:#0f172a; border-radius:12px; border:1px dashed #334155; color:#94a3b8;">' +
+          '<div style="color:#fbbf24; margin-bottom:8px; display:flex; justify-content:center;">' + uiIcon('coins', 24) + '</div>' +
           '<div style="font-size:14px; font-weight:700; color:#f1f5f9; margin-bottom:4px;">لا توجد شروط عملات مضافة</div>' +
           '<div style="font-size:12px; margin-bottom:12px;">أضف عملة جديدة أو قم بالمزامنة من قاعدة البيانات</div>' +
-          '<button class="btn btn-primary btn-sm" onclick="openTermModal()">➕ إضافة عملة جديدة</button>' +
+          '<button class="btn btn-primary btn-sm" onclick="openTermModal()">' + uiIcon('plus', 14) + ' إضافة عملة جديدة</button>' +
         '</div>';
         return;
       }
@@ -4638,9 +4940,9 @@ export function renderDashboardHtml(initialState?: any): string {
             '</div>' +
           '</div>' +
           '<div style="display:flex; gap:4px; margin-top:4px; border-top:1px solid #334155; padding-top:8px;">' +
-            '<button class="btn btn-secondary btn-sm" style="flex:1; font-size:11px;" onclick="openTermModal(' + jsArg(t.id) + ')">✏️ تعديل</button>' +
-            '<button class="btn btn-secondary btn-sm" style="flex:1; font-size:11px;" onclick="openTestTermModal(' + jsArg(t.id) + ')">🧪 تجربة</button>' +
-            '<button class="btn btn-danger btn-sm" style="padding:4px 8px; font-size:11px;" onclick="deleteTerm(' + jsArg(t.id) + ')" title="حذف العملة">🗑️</button>' +
+            '<button class="btn btn-secondary btn-sm" style="flex:1; font-size:11px;" onclick="openTermModal(' + jsArg(t.id) + ')">' + uiIcon('edit', 12) + ' تعديل</button>' +
+            '<button class="btn btn-secondary btn-sm" style="flex:1; font-size:11px;" onclick="openTestTermModal(' + jsArg(t.id) + ')">' + uiIcon('flask', 12) + ' تجربة</button>' +
+            '<button class="btn btn-danger btn-sm" style="padding:4px 8px; font-size:11px;" onclick="deleteTerm(' + jsArg(t.id) + ')" aria-label="حذف العملة" title="حذف العملة">' + uiIcon('trash', 12) + '</button>' +
           '</div>' +
         '</div>';
       }
@@ -4679,7 +4981,7 @@ export function renderDashboardHtml(initialState?: any): string {
       if (termId) {
         const term = currentTerms.find(t => t.id === termId);
         if (!term) return;
-        if (titleEl) titleEl.textContent = '⚙️ تعديل شروط: ' + term.name + ' (' + term.id + ')';
+        if (titleEl) titleEl.textContent = 'تعديل شروط: ' + term.name + ' (' + term.id + ')';
         if (isEditInput) isEditInput.value = '1';
         if (idInput) {
           idInput.value = term.id;
@@ -4700,7 +5002,7 @@ export function renderDashboardHtml(initialState?: any): string {
           }
         }
       } else {
-        if (titleEl) titleEl.textContent = '➕ إضافة عملة جديدة وشروط الاستخراج';
+        if (titleEl) titleEl.textContent = 'إضافة عملة جديدة وشروط الاستخراج';
         if (isEditInput) isEditInput.value = '0';
         if (idInput) {
           idInput.value = '';
@@ -4896,7 +5198,7 @@ export function renderDashboardHtml(initialState?: any): string {
         resultBox.classList.remove('hidden');
         resultBox.style.background = '#0f172a';
         resultBox.style.border = '1px solid #334155';
-        resultBox.innerHTML = '<span style="color:#38bdf8;">⏳ جاري فحص النص وتطبيق شروط الاستخراج...</span>';
+        resultBox.innerHTML = '<span style="color:#38bdf8;">جاري فحص النص وتطبيق شروط الاستخراج...</span>';
       }
 
       try {
@@ -4914,25 +5216,69 @@ export function renderDashboardHtml(initialState?: any): string {
         const data = await res.json();
         if (data.success && resultBox) {
           if (data.matched) {
-            resultBox.style.background = data.withinRange ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)';
-            resultBox.style.border = data.withinRange ? '1px solid #10b981' : '1px solid #ef4444';
-            resultBox.innerHTML = '<div style="font-weight:700; margin-bottom:4px; color:' + (data.withinRange ? '#34d399' : '#f87171') + '">' + escapeHtml(data.message) + '</div>' +
+            resultBox.style.background = data.withinRange ? 'rgba(16, 185, 129, 0.15)' : 'rgba(244, 63, 94, 0.15)';
+            resultBox.style.border = data.withinRange ? '1px solid #10b981' : '1px solid #f43f5e';
+            resultBox.innerHTML = '<div style="font-weight:700; margin-bottom:4px; color:' + (data.withinRange ? '#34d399' : '#fda4af') + '">' + escapeHtml(data.message) + '</div>' +
               '<div style="font-size:11px; color:#cbd5e1;">النص المطابق: <code>' + escapeHtml(data.fullMatch || '') + '</code></div>' +
               '<div style="font-size:11px; color:#cbd5e1;">السعر المستخرج: <strong>' + Number(data.capturedValue) + '</strong> د.ل</div>' +
               '<div style="font-size:11px; color:#94a3b8;">شروط النطاق: [' + activeTestTerm.min + ' - ' + activeTestTerm.max + ']</div>';
           } else {
             resultBox.style.background = 'rgba(245, 158, 11, 0.15)';
             resultBox.style.border = '1px solid #f59e0b';
-            resultBox.innerHTML = '<div style="color:#fbbf24; font-weight:700;">⚠️ لم يتم التعرف على هذه العملة في النص المدخل</div>' +
+            resultBox.innerHTML = '<div style="color:#fbbf24; font-weight:700;">لم يتم التعرف على هذه العملة في النص المدخل</div>' +
               '<div style="font-size:11px; color:#94a3b8; margin-top:2px;">تأكد من أن النص يحتوي على إحدى الكلمات الدلالية المحددة في النمط.</div>';
           }
         }
       } catch (err) {
         if (resultBox) {
-          resultBox.innerHTML = '<span style="color:#ef4444;">خطأ: ' + escapeHtml(err.message) + '</span>';
+          resultBox.innerHTML = '<span style="color:#fda4af;">خطأ: ' + escapeHtml(err.message) + '</span>';
         }
       }
     }
+
+    function startPolling() {
+      if (pollTimer || document.visibilityState === 'hidden') return;
+      pollTimer = setInterval(fetchDashboardData, pollInterval);
+    }
+
+    function stopPolling() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function closeAllModals() {
+      closeRateModal();
+      closeBroadcastPreviewModal();
+      closeManualBatchModal();
+      closeTermModal();
+      closeTestTermModal();
+    }
+
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') closeAllModals();
+    });
+
+    document.addEventListener('click', function(e) {
+      if (e.target && e.target.classList && e.target.classList.contains('modal-overlay')) {
+        e.target.classList.add('hidden');
+        if (e.target.id === 'test-term-modal') activeTestTerm = null;
+      }
+    });
+
+    document.addEventListener('visibilitychange', function() {
+      if (document.visibilityState === 'hidden') {
+        stopPolling();
+        stopFastWaPoll();
+      } else {
+        startPolling();
+        fetchDashboardData(false);
+        if (lastWaStatus === 'connecting' || lastWaStatus === 'scan_qr') {
+          scheduleFastWaPoll();
+        }
+      }
+    });
 
     // Load initial state
     try {
@@ -4946,10 +5292,10 @@ export function renderDashboardHtml(initialState?: any): string {
       }
     } catch (e) {}
 
-    // Background fetch & polling
+    // Background fetch & visibility-aware polling
     fetchDashboardData();
     renderTermsCards(currentTerms);
-    pollTimer = setInterval(fetchDashboardData, pollInterval);
+    startPolling();
   </script>
 </body>
 </html>`;

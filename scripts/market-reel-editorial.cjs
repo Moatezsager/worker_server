@@ -8,6 +8,8 @@ module.exports = function createEditorial({ xml, clock, weekday, ease, IDS, LABE
   const group=(body,opacity=1,transform='')=>'<g opacity="'+opacity+'" transform="'+transform+'">'+body+'</g>';
   const format=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Tripoli',day:'2-digit',month:'2-digit',year:'numeric'});
   const day=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Tripoli',day:'2-digit',month:'2-digit'});
+  const defs='<defs><radialGradient id="halo"><stop stop-color="#42374d"/><stop offset="1" stop-color="#12151e" stop-opacity="0"/></radialGradient><linearGradient id="scanlight"><stop stop-color="#7cd9c8" stop-opacity="0"/><stop offset="1" stop-color="#7cd9c8" stop-opacity=".2"/></linearGradient></defs>';
+  let cachedStaticKey='', cachedHeader='';
   return function cut(data, seconds, art) {
     const [split,graphAt,pricesAt,brandAt]=timelines.briefing;
     const scene=seconds<brandAt ? (seconds<pricesAt ? (seconds<graphAt ? 0 : 1) : 2) : 3;
@@ -53,10 +55,13 @@ module.exports = function createEditorial({ xml, clock, weekday, ease, IDS, LABE
         const lines=IDS.map((id,i)=>{
           const points=data.series[id];
           const d=stepTrace(points,px,py,data.maxAt);
-          return path(d,'none',colors[i],8,'stroke-linejoin="round"')+points.map(point=>'<circle cx="'+px(point.at)+'" cy="'+py(point.price)+'" r="4" fill="'+colors[i]+'"/>').join('');
+          const last=points.at(-1);
+          return path(d,'none',colors[i],8,'stroke-linejoin="round"')+points.map(point=>'<circle cx="'+px(point.at)+'" cy="'+py(point.price)+'" r="4" fill="'+colors[i]+'"/>').join('')+
+            (last ? '<circle cx="'+px(last.at)+'" cy="'+py(last.price)+'" r="11" fill="'+colors[i]+'" opacity="0.22"/>' : '');
         }).join('');
         if(IDS.some(id=>data.series[id].length)){
           graph+='<defs><clipPath id="scan"><rect x="104" y="718" width="'+(9+w*p+5*p)+'" height="606"/></clipPath></defs>'+
+            '<rect x="96" y="712" width="768" height="608" rx="18" fill="#171b27"/>'+
             '<rect x="'+Math.max(113,scan-52)+'" y="735" width="'+Math.min(52,w*p)+'" height="560" fill="url(#scanlight)"/>'+
             '<g clip-path="url(#scan)">'+lines+'</g>'+path('M'+scan+' 720V1311','none',mint,2);
         }else graph+=text(495,1010,37,'لا تتوفر نقاط تاريخية موثّقة','#c1baca',400,'middle');
@@ -85,11 +90,16 @@ module.exports = function createEditorial({ xml, clock, weekday, ease, IDS, LABE
       }
       return base;
     }
-    const sample=data.demo?text(88,281,24,'بيانات تجريبية','#c1baca',700,'start'):'';
-    const header='<rect width="1080" height="1920" fill="'+night+'"/>'+
-      path('M86 227H994','none','#414253')+
-      text(994,190,36,'مؤشر الدينار',paper,700)+text(88,148,27,weekday(data.now),paper,700,'start')+text(88,190,30,format.format(data.now),red,700,'start')+
-      text(994,281,27,clock(data.now)+' · توقيت طرابلس','#c1baca')+sample;
+    const headerKey=data.now+'|'+(data.demo?'1':'0');
+    if(headerKey!==cachedStaticKey){
+      cachedStaticKey=headerKey;
+      const sample=data.demo?text(88,281,24,'بيانات تجريبية','#c1baca',700,'start'):'';
+      cachedHeader='<rect width="1080" height="1920" fill="'+night+'"/>'+
+        '<rect width="1080" height="8" fill="'+red+'"/>'+
+        path('M86 227H994','none','#414253')+
+        text(994,190,36,'مؤشر الدينار',paper,700)+text(88,148,27,weekday(data.now),paper,700,'start')+text(88,190,30,format.format(data.now),red,700,'start')+
+        text(994,281,27,clock(data.now)+' · توقيت طرابلس','#c1baca')+sample;
+    }
 
     const t=seconds-starts[scene];
     const blend=scene===0?1:ease(t/.42);
@@ -98,9 +108,6 @@ module.exports = function createEditorial({ xml, clock, weekday, ease, IDS, LABE
     const footer=path('M86 1580H994','none','#414253',2)+
       text(994,1645,26,'أسعار السوق الموازي · للاسترشاد','#c1baca')+
       [0,1,2,3].map(i=>path('M'+(88+i*41)+' 1634h30','none',i===scene?red:'#525065',4,'stroke-linecap="round"')).join('');
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><defs>'+
-      '<radialGradient id="halo"><stop stop-color="#42374d"/><stop offset="1" stop-color="#12151e" stop-opacity="0"/></radialGradient>'+
-      '<linearGradient id="scanlight"><stop stop-color="#7cd9c8" stop-opacity="0"/><stop offset="1" stop-color="#7cd9c8" stop-opacity=".2"/></linearGradient>'+
-      '</defs><g font-family="thmanyah sans">'+header+body+footer+'</g></svg>';
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920">'+defs+'<g font-family="thmanyah sans">'+cachedHeader+body+footer+'</g></svg>';
   };
 };

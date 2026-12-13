@@ -19,7 +19,11 @@ const xml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 const tripoliDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tripoli' }).format;
 const clock = new Intl.DateTimeFormat('ar-LY-u-nu-latn', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hour12: false }).format;
 const weekday = new Intl.DateTimeFormat('ar-LY', { timeZone: 'Africa/Tripoli', weekday: 'long' }).format;
-const ease = value => 1 - (1 - Math.max(0, Math.min(1, value))) ** 3;
+const ease = value => {
+  const c = Math.max(0, Math.min(1, value));
+  const e = 1 - (1 - c) ** 3;
+  return e >= 0.998 ? 1 : e <= 0.002 ? 0 : +e.toFixed(4);
+};
 const stepTrace = (points, px, py, end) => points.map(({ at, price }, i) =>
   i ? `H${px(at)} V${py(price)}` : `M${px(at)} ${py(price)}`).join(' ') +
   (points.length ? ` H${px(end)}` : '');
@@ -111,7 +115,7 @@ async function renderVideo(input, output, ffmpeg) {
     '-pixel_format', 'rgba', '-video_size', `${width}x${height}`, '-framerate', String(renderFps), '-i', 'pipe:0',
     '-i', audioPath, '-c:a', recordedMusic ? 'copy' : 'aac', ...(!recordedMusic ? ['-b:a', '160k'] : []),
     '-c:v', 'libx264', '-r', String(FPS), '-threads', data.demo ? '2' : '1', '-filter_threads', '1',
-    '-preset', 'veryfast', ...(!data.demo ? ['-tune', 'zerolatency'] : []),
+    '-preset', 'veryfast', ...(!data.demo ? ['-tune', 'zerolatency', '-maxrate', '2200k', '-bufsize', '2200k'] : []),
     '-crf', '22', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', output], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
   const stopEncoder = () => { encoder.kill(); process.exit(1); };
   process.once('SIGTERM', stopEncoder);
@@ -122,16 +126,17 @@ async function renderVideo(input, output, ffmpeg) {
   completion.catch(() => {});
   try {
     await once(encoder, 'spawn');
-    let lastSvg, render, pixels;
+    let lastSvg, pixels;
     for (let frame = 0; frame < renderFps * SECONDS; frame++) {
       if (encoderError) throw encoderError;
       const svg = frameSvg(data, frame / renderFps, art).replace('font-family="thmanyah sans"', 'font-family="'+art.fontFamily+'"');
       if (svg !== lastSvg) {
-        render = new Resvg(svg, { fitTo: { mode: 'width', value: width }, font: { fontFiles: art.fontFiles, loadSystemFonts: false, defaultFontFamily: art.fontFamily } }).render();
-        pixels = render.pixels;
+        let render = new Resvg(svg, { fitTo: { mode: 'width', value: width }, font: { fontFiles: art.fontFiles, loadSystemFonts: false, defaultFontFamily: art.fontFamily } }).render();
+        pixels = Buffer.from(render.pixels);
+        if (input.demo && [36, 120, 264, 360, 432].includes(frame)) fs.writeFileSync(output.replace(/\.mp4$/i, `-frame-${frame}.png`), render.asPng());
+        render = null;
         lastSvg = svg;
       }
-      if (input.demo && [36, 120, 264, 360, 432].includes(frame)) fs.writeFileSync(output.replace(/\.mp4$/i, `-frame-${frame}.png`), render.asPng());
       if (!encoder.stdin.write(pixels)) await once(encoder.stdin, 'drain');
       if (frame % (3 * renderFps) === 0) console.log(`Rendering ${Math.round(frame / (renderFps * SECONDS) * 100)}%`);
     }

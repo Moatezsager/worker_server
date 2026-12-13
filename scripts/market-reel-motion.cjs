@@ -1,6 +1,7 @@
 module.exports = function createMotion({ xml, clock, weekday, tripoliDate, ease, IDS, LABELS, COLORS, timelines, stepTrace }) {
 const day = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit' });
 const fullDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Tripoli', day: '2-digit', month: '2-digit', year: 'numeric' });
+const cachedLogos = {};
 function frameSvg(data, seconds, art) {
   const ink = '#092f27', paper = '#f5f2e6', lime = '#cce884', gold = '#f4c672', white = '#f5faed';
   const text = (x,y,size,value,fill=ink,weight=400,anchor='end') =>
@@ -19,7 +20,10 @@ function frameSvg(data, seconds, art) {
   const fg = dark ? white : ink;
   const muted = dark ? '#b4cfc2' : '#405d50';
   const bg = [ink,paper,'#092c29','#dfe8bd',ink][scene];
-  const logo = '<svg x="842" y="202" width="86" height="86" viewBox="250 200 1500 1500"><image width="2000" height="2000" href="data:image/png;base64,'+art.logo+'"/></svg>';
+  if (!cachedLogos[art.logo]) {
+    cachedLogos[art.logo] = '<svg x="842" y="202" width="86" height="86" viewBox="250 200 1500 1500"><image width="2000" height="2000" href="data:image/png;base64,'+art.logo+'"/></svg>';
+  }
+  const logo = cachedLogos[art.logo];
   const quote = id => data.quotes.find(q => q.id === id);
   const goldQuote = quote('GOLD_SCRAP_18');
   let body = '';
@@ -29,7 +33,7 @@ function frameSvg(data, seconds, art) {
     body = '<g transform="translate('+(-95+orbit*120)+' 0)" opacity=".28">'+[310,365,420].map(r =>
       '<circle cx="815" cy="1070" r="'+r+'" fill="none" stroke="#6aa78b" stroke-width="2"/>').join('')+'</g>';
     body += text(930,672,76,'إلى أين تحرّك السعر؟',white,700);
-    body += move(-.1,box(88,820,844,390,'#174b3c',28)+text(872,933,50,LABELS[cash.id],white,700)+
+    body += move(-.1,box(88,820,844,390,'#174b3c',28)+box(116,826,788,5,lime,3)+text(872,933,50,LABELS[cash.id],white,700)+
       text(872,1082,146,cash.price.toFixed(2),lime,700)+text(872,1150,36,'د.ل لكل وحدة',white),-38,10);
   } else if (scene === 1) {
     body = move(0,text(930,495,83,'أسعار السوق',ink,700)+text(930,562,34,'د.ل لكل وحدة من العملة',muted));
@@ -47,6 +51,7 @@ function frameSvg(data, seconds, art) {
     const py = price => plot.y+plot.h-(price-data.low)/(data.high-data.low)*plot.h;
     const p=ease((t-.18)/2.25), until=data.minAt+p*(data.maxAt-data.minAt);
     let graph='<defs><clipPath id="draw"><rect x="102" y="736" width="'+(8+p*(plot.w+9))+'" height="563"/></clipPath></defs>';
+    graph+=box(78,682,916,740,'#0c3b36',24);
     for(let i=0;i<=4;i++){
       const price=data.low+(data.high-data.low)*i/4,y=py(price);
       graph+=line(110,y,846,y,'#3e6257',2,'4 8')+text(960,y+10,33,price.toFixed(2),muted);
@@ -67,7 +72,7 @@ function frameSvg(data, seconds, art) {
       const current=points.filter(point=>point.at<=until).at(-1);
       graph+='<g clip-path="url(#draw)"><path d="'+commands+'" fill="none" stroke="'+COLORS[id]+'" stroke-width="8" stroke-linejoin="round"/>'+
         points.map(point=>'<circle cx="'+px(point.at)+'" cy="'+py(point.price)+'" r="3" fill="'+COLORS[id]+'"/>').join('')+'</g>';
-      if(current) graph+='<circle cx="'+px(current.at)+'" cy="'+py(current.price)+'" r="8" fill="'+COLORS[id]+'" stroke="'+bg+'" stroke-width="3"/>';
+      if(current) graph+='<circle cx="'+px(current.at)+'" cy="'+py(current.price)+'" r="14" fill="'+COLORS[id]+'" opacity="0.22"/><circle cx="'+px(current.at)+'" cy="'+py(current.price)+'" r="8" fill="'+COLORS[id]+'" stroke="'+bg+'" stroke-width="3"/>';
     }
     if(IDS.some(id=>data.series[id].length)){
       const cursor=110+p*plot.w;
@@ -79,7 +84,7 @@ function frameSvg(data, seconds, art) {
     const amount=pair?(pair.amount>0?'+':'')+pair.amount.toFixed(2):'—';
     const gapLabel=pair ? (pair.amount>0?'الصكوك أعلى من الكاش':pair.amount<0?'الصكوك أقل من الكاش':'الكاش والصكوك بنفس السعر') : 'لا تتوفر لقطة مشتركة حديثة';
     body=move(0,text(930,491,71,'فرق الكاش والصكوك',ink,700)+text(930,559,32,gapLabel,muted));
-    body+=move(.22,box(86,629,846,302,ink,28)+text(869,807,150,amount,lime,700)+text(869,880,39,'د.ل لكل دولار',white),-45,8);
+    body+=move(.22,box(86,629,846,302,ink,28)+box(114,635,790,5,lime,3)+text(869,807,150,amount,lime,700)+text(869,880,39,'د.ل لكل دولار',white),-45,8);
     if(pair) body+=move(.55,
       line(86,1005,931,1005,'#95a884')+text(927,1070,32,'دولار كاش',muted,700)+text(87,1073,51,pair.cash.toFixed(2),ink,700,'start')+
       line(86,1122,931,1122,'#95a884')+text(927,1187,32,'دولار صكوك',muted,700)+text(87,1190,51,pair.checks.toFixed(2),ink,700,'start'));
@@ -99,7 +104,7 @@ function frameSvg(data, seconds, art) {
   const dateParts = fullDate.formatToParts(data.now);
   const date = dateParts.filter(part => part.type !== 'literal').map(part => part.value).join(' / ');
   return '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">'+
-    box(0,0,1080,1920,bg)+'<g font-family="thmanyah sans">'+
+    box(0,0,1080,1920,bg)+box(0,0,1080,10,dark?lime:ink)+'<g font-family="thmanyah sans">'+
     box(836,196,98,98,'#0b3d2e',18)+logo+text(801,246,43,'مؤشر الدينار',fg,700)+text(801,291,27,'نشرة السوق الليبي',muted)+
     line(87,340,932,340,dark?'#4a7060':'#a1b391')+
     text(930,390,25,data.demo?'بيانات تجريبية':'أسعار استرشادية',muted,700)+text(87,390,29,clock(data.now)+' · طرابلس',muted,400,'start')+

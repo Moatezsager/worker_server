@@ -69,6 +69,7 @@ const EDITORIAL_THEMES: EditorialTheme[] = [
 let cachedFontFiles: string[] | null = null;
 let editorialFontFamily = 'IBM Plex Sans Arabic';
 let brandLogo: string | null = null;
+let cachedCard: { key: string; revision: string; caption: string; image: Buffer } | null = null;
 
 function escapeXml(value: string): string {
   return String(value || '')
@@ -296,8 +297,8 @@ function buildEditorialMarketCardSvg(
   const featured = primary.slice(0, 3);
   const remaining = [...primary.slice(3), ...secondary];
   const columns = 2, cellWidth = (width - margin * 2 - gap) / columns;
-  const detailsY = 590;
-  const contentBottom = remaining.length ? detailsY + Math.ceil(remaining.length / columns) * 164 : 565;
+  const detailsY = 584;
+  const contentBottom = remaining.length ? detailsY + Math.ceil(remaining.length / columns) * 164 : 558;
   const height = contentBottom + 270;
   brandLogo ??= fs.readFileSync(path.resolve('assets/brand-logo.png')).toString('base64');
   const stamp = (item: CardItem) => item.changedAt
@@ -305,36 +306,39 @@ function buildEditorialMarketCardSvg(
     : 'وقت الرصد غير متاح';
   const heroWidth = (width - margin * 2 - gap * (featured.length - 1)) / Math.max(1, featured.length);
   const hero = featured.map((item, index) => {
-    const x = width - margin - heroWidth - index * (heroWidth + gap), y = 240;
-    return `<line x1="${x}" y1="${y}" x2="${x + heroWidth}" y2="${y}" stroke="${theme.accent}" stroke-width="4"/>
-      <text x="${x + heroWidth - 12}" y="${y + 58}" text-anchor="end" font-size="40" font-weight="700" fill="${theme.textPrimary}">${escapeXml(item.label)}</text>
-      <text x="${x + heroWidth - 12}" y="${y + 158}" text-anchor="end" font-size="92" font-weight="700" fill="${theme.textPrimary}">${item.price.toFixed(item.decimals)}</text>
-      ${renderDeltaPill(item, x + 8, y + 177, true)}
-      <text x="${x + heroWidth - 12}" y="${y + 203}" text-anchor="end" font-size="28" fill="${theme.textMuted}">د.ل لكل وحدة</text>
-      <text x="${x + heroWidth - 12}" y="${y + 243}" text-anchor="end" font-size="25" fill="${theme.textMuted}">آخر تغيّر · ${escapeXml(stamp(item))}</text>`;
+    const x = width - margin - heroWidth - index * (heroWidth + gap), y = 224;
+    return `<rect x="${x}" y="${y}" width="${heroWidth}" height="270" rx="18" fill="${theme.cardBg}" stroke="${theme.cardBorder}" stroke-width="1.5"/>
+      <rect x="${x + 18}" y="${y + 10}" width="${heroWidth - 36}" height="5" rx="2.5" fill="${theme.accent}"/>
+      <text x="${x + heroWidth - 26}" y="${y + 66}" text-anchor="end" font-size="38" font-weight="700" fill="${theme.textPrimary}">${escapeXml(item.label)}</text>
+      <text x="${x + heroWidth - 26}" y="${y + 162}" text-anchor="end" font-size="90" font-weight="700" fill="${theme.textPrimary}">${item.price.toFixed(item.decimals)}</text>
+      ${renderDeltaPill(item, x + 22, y + 182, true)}
+      <text x="${x + heroWidth - 26}" y="${y + 206}" text-anchor="end" font-size="27" fill="${theme.textMuted}">د.ل لكل وحدة</text>
+      <text x="${x + heroWidth - 26}" y="${y + 244}" text-anchor="end" font-size="24" fill="${theme.textMuted}">آخر تغيّر · ${escapeXml(stamp(item))}</text>`;
   }).join('');
   const details = remaining.map((item, index) => {
     const x = width - margin - cellWidth - (index % columns) * (cellWidth + gap);
     const y = detailsY + Math.floor(index / columns) * 164;
-    return `<line x1="${x}" y1="${y + 148}" x2="${x + cellWidth}" y2="${y + 148}" stroke="${theme.cardBorder}"/>
-      <text x="${x + cellWidth - 12}" y="${y + 39}" text-anchor="end" font-size="34" font-weight="700" fill="${theme.textPrimary}">${escapeXml(item.label)}</text>
-      <text x="${x + 12}" y="${y + 88}" font-size="52" font-weight="700" fill="${theme.textPrimary}">${item.price.toFixed(item.decimals)} <tspan font-size="24">د.ل</tspan></text>
-      <text x="${x + cellWidth - 12}" y="${y + 90}" text-anchor="end" font-size="24" fill="${theme.textMuted}">آخر تغيّر · ${escapeXml(stamp(item))}</text>
-      ${renderDeltaPill(item, x + cellWidth - 114, y + 105, true)}`;
+    return `<rect x="${x}" y="${y}" width="${cellWidth}" height="148" rx="14" fill="${theme.cardBg}" stroke="${theme.cardBorder}" stroke-width="1"/>
+      <rect x="${x + cellWidth - 6}" y="${y + 22}" width="6" height="44" rx="3" fill="${theme.accent}"/>
+      <text x="${x + cellWidth - 24}" y="${y + 44}" text-anchor="end" font-size="33" font-weight="700" fill="${theme.textPrimary}">${escapeXml(item.label)}</text>
+      <text x="${x + 24}" y="${y + 88}" font-size="50" font-weight="700" fill="${theme.textPrimary}">${item.price.toFixed(item.decimals)} <tspan font-size="24" fill="${theme.textMuted}">د.ل</tspan></text>
+      <text x="${x + cellWidth - 24}" y="${y + 88}" text-anchor="end" font-size="24" fill="${theme.textMuted}">آخر تغيّر · ${escapeXml(stamp(item))}</text>
+      ${renderDeltaPill(item, x + cellWidth - 126, y + 104, true)}`;
   }).join('');
   const officialText = officialUsd ? `الدولار الرسمي: ${officialUsd.toFixed(4)} د.ل · مرجع مستقل عن السوق الموازي` : 'آخر الأسعار المرصودة · السوق الموازي';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     <rect width="${width}" height="${height}" fill="${theme.canvasBg}"/>
-    <rect width="${width}" height="185" fill="${theme.headerBg}"/>
-    <text x="1528" y="83" text-anchor="end" font-size="58" font-weight="700" fill="${theme.headerText}">مؤشر الدينار</text>
-    <text x="1528" y="143" text-anchor="end" font-size="32" fill="${theme.headerSub}">${escapeXml(sessionTitle)} · أسعار العملات والمعادن</text>
-    <text x="72" y="76" font-size="28" fill="${theme.headerText}">${escapeXml(dateDisplay)}</text>
-    <text x="72" y="130" font-size="27" fill="${theme.headerSub}">إعداد ${escapeXml(timeDisplay)} · طرابلس</text>
+    <rect width="${width}" height="186" fill="${theme.headerBg}"/>
+    <rect width="${width}" height="6" fill="#B6A24B"/>
+    <text x="1528" y="84" text-anchor="end" font-size="58" font-weight="700" fill="${theme.headerText}">مؤشر الدينار</text>
+    <text x="1528" y="144" text-anchor="end" font-size="31" fill="${theme.headerSub}">${escapeXml(sessionTitle)} · أسعار العملات والمعادن</text>
+    <text x="72" y="78" font-size="28" font-weight="700" fill="${theme.headerText}">${escapeXml(dateDisplay)}</text>
+    <text x="72" y="130" font-size="26" fill="${theme.headerSub}">إعداد ${escapeXml(timeDisplay)} · طرابلس</text>
     ${hero}
-    <text x="1528" y="541" text-anchor="end" font-size="27" fill="${theme.textMuted}">${escapeXml(officialText)}</text>
+    <text x="1528" y="540" text-anchor="end" font-size="26" font-weight="700" fill="${theme.textMuted}">${escapeXml(officialText)}</text>
     ${details}
     <line x1="72" y1="${contentBottom + 14}" x2="1528" y2="${contentBottom + 14}" stroke="${theme.cardBorder}"/>
-    <text x="1528" y="${contentBottom + 58}" text-anchor="end" font-size="25" fill="${theme.textPrimary}">العملات للوحدة · المعادن للجرام · أسعار استرشادية</text>
+    <text x="1528" y="${contentBottom + 58}" text-anchor="end" font-size="25" font-weight="700" fill="${theme.textPrimary}">العملات للوحدة · المعادن للجرام · أسعار استرشادية</text>
     <text x="1528" y="${contentBottom + 100}" text-anchor="end" font-size="23" fill="${theme.textMuted}">التغير مقارنة بالسعر السابق المحفوظ · الأوقات لآخر تغير بتوقيت طرابلس</text>
     <rect x="0" y="${height - 130}" width="1600" height="130" fill="${theme.headerBg}"/>
     <rect x="1412" y="${height - 121}" width="112" height="112" rx="18" fill="#0B3D2E" stroke="#B6A24B" stroke-width="2"/>
@@ -354,7 +358,7 @@ function buildEditorialMarketCardSvg(
     <rect x="703" y="${height - 98}" width="42" height="42" rx="10" fill="#FFFFFF" fill-opacity="0.10"/>
     <g transform="translate(714 ${height - 92}) scale(1.05)" fill="white"><path d="M18 2h-4c-4 0-6 3-6 6v4H4v5h4v13h6V17h4l1-5h-5V8c0-1 1-2 2-2h2z"/></g>
     <text x="760" y="${height - 68}" font-size="24" fill="white">فيسبوك · مؤشر الدينار</text>
-    <text x="705" y="${height - 22}" font-size="18" fill="${theme.headerSub}">facebook.com/libyaindex</text>
+    <text x="760" y="${height - 22}" font-size="21" fill="${theme.headerSub}">facebook.com/libyaindex</text>
   </svg>`;
 }
 
@@ -434,7 +438,7 @@ export async function requestFacebookMarketCard(): Promise<
     libya.hour < 15 ? 'نشرة الظهيرة' :
     libya.hour < 20 ? 'نشرة المساء' : 'نشرة الإغلاق';
 
-  const theme = { ...EDITORIAL_THEMES[1], canvasBg: '#F5F8F7', accent: '#087C59', accentBg: '#E8F4EE' };
+  const theme = { ...EDITORIAL_THEMES[1], canvasBg: '#F4F7F6', cardBorder: '#D5E2DC', accent: '#065F46', accentBg: '#E8F4EE' };
 
   const dateDisplay = now.toLocaleDateString('ar-LY-u-nu-latn', {
     timeZone: 'Africa/Tripoli',
@@ -449,6 +453,19 @@ export async function requestFacebookMarketCard(): Promise<
     minute: '2-digit',
     hour12: true
   });
+
+  const deltaSignature = [...primaryRaw, ...secondaryRaw]
+    .map(i => `${i.id}:${i.prevPrice.toFixed(i.decimals)}:${i.changedAt || ''}`)
+    .join('|');
+  const cacheKey = `${revision}|${sessionTitle}|${dateDisplay}|${timeDisplay}|${deltaSignature}`;
+  if (cachedCard && cachedCard.key === cacheKey) {
+    return {
+      empty: false,
+      revision: cachedCard.revision,
+      caption: cachedCard.caption,
+      image: Buffer.from(cachedCard.image)
+    };
+  }
 
   const svg = buildEditorialMarketCardSvg(primaryRaw, secondaryRaw, theme, dateDisplay, timeDisplay, sessionTitle, validOfficialUsd);
   const fontFiles = await ensureEditorialFonts();
@@ -465,11 +482,12 @@ export async function requestFacebookMarketCard(): Promise<
   const pngData = resvg.render();
   const image = Buffer.from(pngData.asPng());
   const caption = buildFacebookCaption(primaryRaw, secondaryRaw, validOfficialUsd);
+  cachedCard = { key: cacheKey, revision, caption, image };
 
   return {
     empty: false,
     revision,
     caption,
-    image
+    image: Buffer.from(image)
   };
 }

@@ -15,6 +15,7 @@ module.exports = function createEditions({ xml, clock, weekday, ease, IDS, LABEL
     const p = ease(elapsed / .55);
     return `<g opacity="${p}" transform="translate(${x * (1 - p)} ${y * (1 - p)})">${body}</g>`;
   };
+  let cachedChromeKey = '', cachedHeaderChrome = '', cachedFooterChrome = '';
 
   return function frame(data, seconds, art) {
     const board = data.template === 'board';
@@ -52,8 +53,10 @@ module.exports = function createEditions({ xml, clock, weekday, ease, IDS, LABEL
         if (!shown.includes(id)) return '';
         const points = data.series[id];
         const trace = stepTrace(points, px, py, data.maxAt);
+        const last = points.at(-1);
         return line(trace, palette[i], 9) + points.map(point =>
-          `<circle cx="${px(point.at)}" cy="${py(point.price)}" r="4" fill="${palette[i]}"/>`).join('');
+          `<circle cx="${px(point.at)}" cy="${py(point.price)}" r="4" fill="${palette[i]}"/>`).join('') +
+          (last ? `<circle cx="${px(last.at)}" cy="${py(last.price)}" r="12" fill="${palette[i]}" opacity="0.22"/>` : '');
       }).join('');
       const label = day.format(data.minAt) === day.format(data.now)
         ? clock : at => day.format(at) + ' · ' + clock(at);
@@ -116,14 +119,19 @@ module.exports = function createEditions({ xml, clock, weekday, ease, IDS, LABEL
         graph(112, 790, 696, 480, local) +
         text(909, 1419, 31, 'يمتد آخر سعر مرصود حتى يظهر تحديث جديد', muted);
     }
+    const chromeKey = `${data.template}|${data.now}|${data.demo ? '1' : '0'}`;
+    if (chromeKey !== cachedChromeKey) {
+      cachedChromeKey = chromeKey;
+      cachedHeaderChrome = `${rect(0, 0, 1080, 1920, bg)}${rect(0, 0, 1080, 14, accent)}
+        ${text(914, 223, 40, 'مؤشر الدينار', ink, 700)}
+        ${text(92, 180, 30, weekday(data.now), muted, 700, 'start')}
+        ${text(92, 222, 29, date.format(data.now), muted, 700, 'start')}
+        ${line('M92 271H934', rule)}`;
+      cachedFooterChrome = `${text(914, 1720, 26, 'السوق الموازي · أسعار استرشادية', muted)}
+        ${data.demo ? text(92, 1720, 26, 'بيانات تجريبية', muted, 700, 'start') : ''}`;
+    }
     return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><g font-family="thmanyah sans">
-      ${rect(0, 0, 1080, 1920, bg)}${rect(0, 0, 1080, 14, accent)}
-      ${text(914, 223, 40, 'مؤشر الدينار', ink, 700)}
-      ${text(92, 180, 30, weekday(data.now), muted, 700, 'start')}
-      ${text(92, 222, 29, date.format(data.now), muted, 700, 'start')}
-      ${line('M92 271H934', rule)}${body}
-      ${text(914, 1720, 26, 'السوق الموازي · أسعار استرشادية', muted)}
-      ${data.demo ? text(92, 1720, 26, 'بيانات تجريبية', muted, 700, 'start') : ''}
+      ${cachedHeaderChrome}${body}${cachedFooterChrome}
     </g></svg>`;
   };
 };

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { Router, Request, Response } from "express";
 import { rates } from "../state";
 import { appConfig, saveConfigToSupabase, loadConfigFromSupabase } from "../config";
@@ -322,12 +323,17 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
   const queueStatus = getBroadcastQueueStatus();
   const telemetryMeta = buildDashboardTelemetryMeta(queueStatus, waStatusObj, tgConnected);
   const uptimeSeconds = Math.floor((Date.now() - serverStartTime.getTime()) / 1000);
+  const parallelRates = Object.fromEntries(Object.entries(rates.parallel).filter(([k]) => k !== 'OFFICIAL_USD'));
+  const recentLogs = getRecentLogs(60);
+  const activeJobs = getWorkerJobsStatus();
+  const reelStatus = getFacebookReelStatus();
+  const rejected = getRejectedRates();
+  const terms = appConfig.terms.filter(t => t && t.id !== 'OFFICIAL_USD');
+  const ingestedMessages = getRecentIngestedRecords(30);
 
-  res.json({
+  const staticPayload = {
     status: "online",
     role: "worker_server",
-    timestamp: new Date().toISOString(),
-    uptimeSeconds,
     buildSignature: getAppBuildSignature(),
     memory: telemetryMeta.memory,
     logSummary: telemetryMeta.logSummary,
@@ -335,12 +341,12 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
     telegramConnected: tgConnected,
     whatsappStatus: waStatusObj.status,
     rates: {
-      parallel: Object.fromEntries(Object.entries(rates.parallel).filter(([k]) => k !== 'OFFICIAL_USD')),
+      parallel: parallelRates,
       official: rates.official,
       lastUpdated: rates.lastUpdated,
     },
-    activeJobs: getWorkerJobsStatus(),
-    recentLogs: getRecentLogs(60),
+    activeJobs,
+    recentLogs,
     accounts: {
       telegram: {
         connected: tgConnected,
@@ -365,7 +371,7 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
     },
     broadcastConfig: {
       facebookReelsEnabled: appConfig.facebookReelsEnabled === true,
-      facebookReel: getFacebookReelStatus(),
+      facebookReel: reelStatus,
       facebookPostTimes: appConfig.facebookPostTimes || ['14:00', '18:00', '22:00'],
       minBroadcastIntervalMinutes: appConfig.minBroadcastIntervalMinutes ?? 20,
       minPriceChangeThreshold: appConfig.minPriceChangeThreshold ?? 0.015,
@@ -380,9 +386,42 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
     },
     broadcastQueue: queueStatus,
     pipeline: { sources: sourceHealth, ...pipelineStatus, telegram: telegramBroadcastStatus, facebook: facebookBroadcastStatus },
-    rejectedRates: getRejectedRates(),
-    terms: appConfig.terms.filter(t => t && t.id !== 'OFFICIAL_USD'),
-    ingestedMessages: getRecentIngestedRecords(30)
+    rejectedRates: rejected,
+    terms,
+    ingestedMessages
+  };
+
+  const etagFingerprint = {
+    lastUpdated: rates.lastUpdated,
+    parallel: parallelRates,
+    official: rates.official,
+    tgConnected,
+    wa: { status: waStatusObj.status, qr: waStatusObj.qrCodeUrl, lastError: waStatusObj.lastError, auto: waStatusObj.autoProcessEnabled, msgs: waStatusObj.messagesReceivedCount },
+    memPressure: telemetryMeta.memory.pressure,
+    memBucketMb: Math.floor((telemetryMeta.memory.rssMb || 0) / 8),
+    logSummary: telemetryMeta.logSummary,
+    lastLogId: recentLogs[0]?.id || null,
+    alertsLen: telemetryMeta.alerts.length,
+    jobs: activeJobs.map((j: any) => `${j.id}:${j.status}:${j.lastRun || ''}:${j.lastError || ''}`),
+    toggles: staticPayload.toggles,
+    reel: reelStatus,
+    queue: queueStatus,
+    pipeline: staticPayload.pipeline,
+    rejectedCount: rejected.length,
+    termsLen: terms.length,
+    lastIngestedId: ingestedMessages[0]?.id || null
+  };
+  const etag = `W/"${crypto.createHash('sha1').update(JSON.stringify(etagFingerprint)).digest('base64url')}"`;
+  res.setHeader('Cache-Control', 'private, no-cache');
+  res.setHeader('ETag', etag);
+  if (req.headers['if-none-match'] === etag) {
+    return res.status(304).end();
+  }
+
+  res.json({
+    ...staticPayload,
+    timestamp: new Date().toISOString(),
+    uptimeSeconds
   });
 });
 
