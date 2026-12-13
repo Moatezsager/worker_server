@@ -10,13 +10,14 @@ async function main() {
   const at = new f.Clock().toISOString();
   Object.assign(f.rates.parallel, {
     USD_CHECKS: 10.1, GBP: 12.5, TND: 3.3, EGP: 0.2045, TRY: 0.22,
-    AED: 2.6, GOLD_SCRAP_18: 820, GOLD_SCRAP_21: 940, GOLD_CAST_18: 825, SILVER_CAST_1000: 12.5,
+    AED: 2.6, SAR: 3.08, USD_TR: 10.3, USD_AE: 10.4, USD_CN: 10.2,
+    GOLD_SCRAP_18: 820, GOLD_SCRAP_21: 940, GOLD_CAST_18: 825, SILVER_CAST_1000: 12.5,
   });
   for (const id of Object.keys(f.rates.parallel)) f.rates.lastChanged.parallel[id] = at;
   let svg = '', networkReads = 0;
-  const font = process.env.FACEBOOK_TEST_FONT || 'C:/Windows/Fonts/tahoma.ttf';
+  const font = process.env.FACEBOOK_TEST_FONT || path.resolve('assets/reel-fonts/Cairo.ttf');
   const useThmanyah = font.endsWith('thmanyahsans-Regular.otf');
-  const fontFamily = useThmanyah ? 'thmanyah sans' : 'IBM Plex Sans Arabic';
+  const fontFamily = useThmanyah ? 'thmanyah sans' : 'Cairo';
   const service = f.load('server/services/facebook-card.service.ts', {
     '../state': { rates: f.rates }, '../utils/helpers': f.helper,
     fs: { existsSync: file => file.includes('private-fonts') ? useThmanyah : true, readFileSync: fs.readFileSync },
@@ -24,29 +25,32 @@ async function main() {
     '@resvg/resvg-js': { Resvg: class {
       constructor(input, options) {
         svg = input; assert.equal(options.font.defaultFontFamily, fontFamily);
+        this.options = options;
         if (useThmanyah) assert(options.font.fontFiles.every(file => file.includes('private-fonts')));
       }
       render() {
         const bold = font.replace(/Regular\.(ttf|otf)$/, 'Bold.$1');
-        return new Resvg(svg, { font: { fontFiles: [...new Set([font, bold])], loadSystemFonts: false, defaultFontFamily: fontFamily } }).render();
+        return new Resvg(svg, { ...this.options, font: { fontFiles: [...new Set([font, bold])], loadSystemFonts: false, defaultFontFamily: fontFamily } }).render();
       }
     } },
   }, { fetch: async () => { networkReads++; throw Error('Unexpected network access'); } });
   const first = await service.requestFacebookMarketCard();
   assert.equal(first.empty, false);
   assert(first.image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])));
-  assert.equal(first.image.readUInt32BE(16), 1600);
+  assert.equal(first.image.readUInt32BE(16), 1920);
   const height = first.image.readUInt32BE(20);
   assert(height >= 1200 && height <= 5000);
   assert(first.image.length < 5 * 1024 * 1024);
   assert(svg.includes('0.2045'), 'EGP keeps four-decimal precision');
   assert(!svg.includes('<clipPath'), 'Publication contains no currency flags');
-  assert(svg.includes('viewBox="250 200 1500 1500"'), 'Logo viewport removes excess internal padding without stretching');
-  assert(svg.includes('width="112" height="112"'), 'Brand badge stays square');
+  assert(svg.includes('data-layout="two-columns"'));
+  assert(svg.includes('viewBox="322 566 1356 705"'), 'Header uses the cropped logo without stretching');
+  assert.match(svg, /data-quote="USD"[^>]*fill="#B6A343"/, 'Cash USD uses the reference highlight');
+  assert.match(svg, /data-quote="USD_CHECKS"[^>]*fill="#FAF8F3"/);
   assert(svg.includes('data:image/png;base64,'), 'Brand logo is embedded without network access');
   assert(svg.includes('t.me/libya_index_dollar') && svg.includes('facebook.com/libyaindex'));
-  assert(svg.includes('dollar-price-qp14.onrender.com'));
-  for (const label of ['دينار تونسي', 'درهم إماراتي', 'مسبوك فضة', 'ذهب مسبوك 18']) {
+  for (const label of ['دينار تونسي', 'درهم إماراتي', 'ريال سعودي', 'مسبوك فضة', 'ذهب مسبوك 18',
+    'حوالات تركيا', 'حوالات دبي', 'حوالات الصين']) {
     assert(svg.includes(label), `${label} must not be silently clipped from the image`);
   }
   for (const match of svg.matchAll(/<text[^>]+y="([\d.]+)"/g)) {
@@ -95,9 +99,18 @@ async function main() {
   assert.equal(empty.caption, '');
   assert.equal(empty.image.length, 0);
   stamps.USD = at; stamps.USD_CHECKS = at; stamps.EUR = at;
+  stamps.GOLD_SCRAP_18 = at; stamps.GOLD_SCRAP_21 = at;
+  delete f.rates.lastChanged.official.USD;
   const compact = await service.requestFacebookMarketCard();
-  assert(compact.image.readUInt32BE(20) < 900, 'Three-price card avoids a large blank area');
+  assert.equal(compact.image.readUInt32BE(16), 1920);
+  assert(svg.includes('data-layout="one-column"'));
+  assert.equal([...svg.matchAll(/data-quote=/g)].length, 5);
+  assert(!svg.includes('حوالات'));
   assert(compact.image.readUInt32BE(20) < height);
+  stamps.USD_TR = at;
+  await service.requestFacebookMarketCard();
+  assert(svg.includes('data-layout="two-columns"'), 'The sixth fresh quote switches to two columns');
+  assert(svg.includes('حوالات تركيا'));
   fs.writeFileSync(path.join(os.tmpdir(), 'Dollar-worker-facebook-compact.png'), compact.image);
   const output = path.join(os.tmpdir(), 'Dollar-worker-facebook-preview.png');
   fs.writeFileSync(output, savedImage);

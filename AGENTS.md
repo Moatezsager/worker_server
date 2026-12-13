@@ -13,12 +13,12 @@
 - Delayed weekly Facebook retries wait through Friday so they cannot add a second automatic post; Telegram and normal Saturday weekly delivery retain existing behavior. Manual admin tests/posts remain explicit actions.
 - The Worker dashboard explains the Friday exception and reports 16:00 as Friday's effective slot; saved three-slot settings still apply to the other days. Isolated regression tests cover waiting, no extra Web reads, concurrency, restart, uncertainty, expiry and weekly retry isolation.
 
-## Facebook card branding and density (2026-12-11, local until deployment)
+## Facebook card branding and density
 
-- Card typography prefers the owner-downloaded `thmanyah sans` Regular/Bold OTF files in ignored `assets/private-fonts/` (original filenames `thmanyahsans-Regular.otf` and `thmanyahsans-Bold.otf`). Never commit or publicly host these files. Supply both privately on the deployment server to activate Thmanyah; otherwise static IBM Plex Sans Arabic Regular/Bold remain the fallback, cached once in the temporary font directory with existing system fallbacks. The original logo is displayed through a tighter square SVG viewport inside a 112px badge without stretching; social icons share a 42px grid.
-- Card height follows visible rows; three-price editions no longer have a 1200px minimum. Quote stamps show time only because eligibility already requires today's Tripoli date, which stays in the header. The footer identifies deltas as comparisons with the previous stored price.
-- `assets/brand-logo.png` is the existing public Web logo, copied as a non-secret brand asset. Worker embeds it locally with no HTTP dependency. Keep this asset in deployments and run from the project root. The footer public links mirror Web's existing Telegram and Facebook links; they are not admin destinations or tokens.
-- Layout fixtures render full and compact editions, verify embedded branding, links and no extra network reads. No live posts are sent.
+- The market photo reproduces the owner-provided green, ivory and gold references at 1920 px wide. It uses one column for one to five eligible quotes and two RTL columns above that. Fresh currencies, dollar transfers and metals have distinct sections. The cash dollar card is highlighted when present. Image height follows real rows and no placeholder or old quote is promoted to today's list.
+- Card typography uses local owner-provided Thmanyah Regular/Bold when both are installed under ignored `assets/private-fonts/`. The tracked Cairo font is the offline fallback. The existing logo is cropped in its own viewport without stretching. The footer uses the Facebook and Telegram addresses from the reference.
+- Quote stamps show the Tripoli time because each quote's freshness is checked before layout. Delta badges compare against the previous stored value. Legacy quote ordering in the revision preserves deduplication for the same quote set across the layout update.
+- `node tests/facebook-card-layout.cjs` renders isolated previews and verifies both densities, individual freshness, mixed-market groups, dimensions and zero network reads. Preview files stay outside the repository.
 
 ## Facebook current-day eligibility (2026-12-05, local until deployment)
 

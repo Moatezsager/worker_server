@@ -1,45 +1,12 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
 import { Resvg } from '@resvg/resvg-js';
 import { rates } from '../state';
 import { getLibyaTimeInfo } from '../utils/helpers';
 
-interface EditorialTheme {
-  canvasBg: string;
-  brandAccent: string;
-  footerBg: string;
-  footerSub: string;
-  cardBg: string;
-  cardBorder: string;
-  divider: string;
-  stripBg: string;
-  textPrimary: string;
-  textSecondary: string;
-  textMuted: string;
-  upColor: string;
-  downColor: string;
-}
-
-const DAYLIGHT_EDITORIAL_THEME: EditorialTheme = {
-  canvasBg: '#F6F7F4',
-  brandAccent: '#065F46',
-  footerBg: '#0F2922',
-  footerSub: '#A7F3D0',
-  cardBg: '#FFFFFF',
-  cardBorder: '#DCE3DF',
-  divider: '#EEF2F0',
-  stripBg: '#EAEFED',
-  textPrimary: '#0F172A',
-  textSecondary: '#334155',
-  textMuted: '#64748B',
-  upColor: '#15803D',
-  downColor: '#B91C1C'
-};
-
 let cachedFontFiles: string[] | null = null;
-let editorialFontFamily = 'IBM Plex Sans Arabic';
+let editorialFontFamily = 'Cairo';
 let brandLogo: string | null = null;
 let cachedCard: { key: string; revision: string; caption: string; image: Buffer } | null = null;
 
@@ -52,74 +19,19 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
-/**
- * Cache static IBM Plex Sans Arabic fonts once per container, away from session storage.
- */
-async function ensureEditorialFonts(): Promise<string[]> {
-  if (cachedFontFiles && cachedFontFiles.every(p => fs.existsSync(p))) {
-    return cachedFontFiles;
-  }
-
-  const privateFonts = ['Regular', 'Bold'].map(weight => path.resolve(`assets/private-fonts/thmanyahsans-${weight}.otf`));
+function ensureEditorialFonts(): string[] {
+  if (cachedFontFiles) return cachedFontFiles;
+  const privateFonts = ['Regular', 'Bold'].map(weight => path.resolve('assets/private-fonts/thmanyahsans-' + weight + '.otf'));
   if (privateFonts.every(file => fs.existsSync(file))) {
     editorialFontFamily = 'thmanyah sans';
     cachedFontFiles = privateFonts;
-    return privateFonts;
+  } else {
+    editorialFontFamily = 'Cairo';
+    cachedFontFiles = [path.resolve('assets/reel-fonts/Cairo.ttf')];
   }
-  editorialFontFamily = 'IBM Plex Sans Arabic';
-
-  const fontDir = path.join(os.tmpdir(), 'lyd-fonts-plex-arabic');
-  const boldPath = path.join(fontDir, 'IBMPlexSansArabic-Bold.ttf');
-  const regPath = path.join(fontDir, 'IBMPlexSansArabic-Regular.ttf');
-
-  try {
-    if (!fs.existsSync(fontDir)) fs.mkdirSync(fontDir, { recursive: true });
-
-    const downloads: Array<{ url: string; dest: string }> = [
-      {
-        url: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/ibmplexsansarabic/IBMPlexSansArabic-Bold.ttf',
-        dest: boldPath
-      },
-      {
-        url: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/ibmplexsansarabic/IBMPlexSansArabic-Regular.ttf',
-        dest: regPath
-      }
-    ];
-
-    for (const item of downloads) {
-      if (!fs.existsSync(item.dest)) {
-        const res = await fetch(item.url, { signal: AbortSignal.timeout(15000) });
-        if (res.ok) {
-          const buf = Buffer.from(await res.arrayBuffer());
-          if (buf.length > 20000) {
-            fs.writeFileSync(item.dest, buf);
-          }
-        }
-      }
-    }
-
-    const ready = [boldPath, regPath].filter(p => fs.existsSync(p));
-    if (ready.length > 0) {
-      cachedFontFiles = ready;
-      return ready;
-    }
-  } catch (err) {
-    console.warn('[FacebookCard] Font download warning:', err instanceof Error ? err.message : err);
-  }
-
-  const systemFallback = [
-    '/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf',
-    'C:\\Windows\\Fonts\\tahoma.ttf',
-    'C:\\Windows\\Fonts\\arial.ttf'
-  ].filter(p => fs.existsSync(p));
-
-  if (systemFallback.length > 0) {
-    cachedFontFiles = systemFallback.slice(0, 2);
-    return cachedFontFiles;
-  }
-
-  return [];
+  return cachedFontFiles;
 }
+
 
 interface CardItem {
   id: string;
@@ -147,142 +59,120 @@ function getRateItem(id: string, label: string, decimals = 2): CardItem | null {
   };
 }
 
-function renderHeroDeltaBlock(item: CardItem, x: number, y: number, theme: EditorialTheme): string {
-  const diff = item.price - item.prevPrice;
-  const eps = item.decimals >= 3 ? 0.001 : 0.005;
+const cardWidth = 1600;
+const outputWidth = 1920;
+const margin = 104;
+const gap = 20;
+const green = '#0B3D2E';
+const ivory = '#FAF8F3';
+const gold = '#B6A343';
+const rule = '#436D60';
+const originalRevisionOrder = ['USD', 'USD_CHECKS', 'EUR', 'GBP', 'TND', 'EGP', 'TRY', 'AED',
+  'GOLD_SCRAP_18', 'GOLD_SCRAP_21', 'GOLD_CAST_18', 'SILVER_CAST_1000'];
+const quoteClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
 
-  if (diff > eps) {
-    return `<polygon points="${x + 8},${y + 132} ${x + 16},${y + 146} ${x},${y + 146}" fill="${theme.upColor}"/>
-      <text x="${x + 24}" y="${y + 149}" text-anchor="start" font-size="30" font-weight="700" fill="${theme.upColor}">+${diff.toFixed(item.decimals)}</text>
-      <text x="${x}" y="${y + 188}" text-anchor="start" font-size="21" fill="${theme.textMuted}">السابق ${item.prevPrice.toFixed(item.decimals)} د.ل</text>`;
-  }
-
-  if (diff < -eps) {
-    return `<polygon points="${x + 8},${y + 146} ${x + 16},${y + 132} ${x},${y + 132}" fill="${theme.downColor}"/>
-      <text x="${x + 24}" y="${y + 149}" text-anchor="start" font-size="30" font-weight="700" fill="${theme.downColor}">${diff.toFixed(item.decimals)}</text>
-      <text x="${x}" y="${y + 188}" text-anchor="start" font-size="21" fill="${theme.textMuted}">السابق ${item.prevPrice.toFixed(item.decimals)} د.ل</text>`;
-  }
-
-  return `<text x="${x}" y="${y + 149}" text-anchor="start" font-size="28" font-weight="700" fill="${theme.textMuted}">مستقر</text>
-    <text x="${x}" y="${y + 188}" text-anchor="start" font-size="20" fill="${theme.textMuted}">مقارنة بالسابق</text>`;
+function cardText(x: number, y: number, size: number, value: string, fill: string, anchor = 'end', weight = 400) {
+  return '<text x="' + x + '" y="' + y + '" text-anchor="' + anchor + '" font-size="' + size +
+    '" font-weight="' + weight + '" fill="' + fill + '">' + escapeXml(value) + '</text>';
 }
 
-function renderInlineDelta(item: CardItem, x: number, y: number, theme: EditorialTheme): string {
-  const diff = item.price - item.prevPrice;
-  const eps = item.decimals >= 3 ? 0.001 : 0.005;
-
-  if (diff > eps) {
-    return `<polygon points="${x + 6},${y - 12} ${x + 12},${y - 2} ${x},${y - 2}" fill="${theme.upColor}"/>
-      <text x="${x + 18}" y="${y}" text-anchor="start" font-size="21" font-weight="700" fill="${theme.upColor}">+${diff.toFixed(item.decimals)}<tspan font-weight="400" fill="${theme.textMuted}"> · السابق ${item.prevPrice.toFixed(item.decimals)}</tspan></text>`;
-  }
-
-  if (diff < -eps) {
-    return `<polygon points="${x + 6},${y - 2} ${x + 12},${y - 12} ${x},${y - 12}" fill="${theme.downColor}"/>
-      <text x="${x + 18}" y="${y}" text-anchor="start" font-size="21" font-weight="700" fill="${theme.downColor}">${diff.toFixed(item.decimals)}<tspan font-weight="400" fill="${theme.textMuted}"> · السابق ${item.prevPrice.toFixed(item.decimals)}</tspan></text>`;
-  }
-
-  return `<text x="${x}" y="${y}" text-anchor="start" font-size="21" font-weight="700" fill="${theme.textMuted}">مستقر</text>`;
+interface CardSection {
+  title: string;
+  unit: string;
+  items: CardItem[];
 }
 
-function buildEditorialMarketCardSvg(
-  primary: CardItem[],
-  secondary: CardItem[],
-  theme: EditorialTheme,
-  dateDisplay: string,
-  timeDisplay: string,
-  sessionTitle: string,
-  officialUsd: number | null
-): string {
-  const width = 1600;
-  const margin = 72;
-  const gap = 24;
-  const featured = primary.slice(0, 3);
-  const remaining = [...primary.slice(3), ...secondary];
-  const columns = 2;
-  const cellWidth = (width - margin * 2 - gap) / columns;
+function buildMarketCardSvg(sections: CardSection[], dateDisplay: string, timeDisplay: string, officialUsd: number | null) {
+  if (brandLogo === null) {
+    brandLogo = fs.readFileSync(path.resolve('assets/brand-logo.png')).toString('base64');
+  }
 
-  const hasFeatured = featured.length > 0;
-  const officialY = hasFeatured ? 446 : 186;
-  const detailsY = officialY + 78;
-  const rowStep = 148;
-  const contentBottom = remaining.length
-    ? detailsY + Math.ceil(remaining.length / columns) * rowStep - 16
-    : officialY + 54;
-  const footerHeight = 132;
-  const height = contentBottom + 84 + footerHeight;
+  const total = sections.reduce((sum, section) => sum + section.items.length, 0);
+  const dense = total > 5;
+  const columns = dense ? 2 : 1;
+  const contentWidth = cardWidth - 2 * margin;
+  const right = cardWidth - margin;
+  const tile = (contentWidth - gap * (columns - 1)) / columns;
+  const rowHeight = dense ? 126 : 184;
+  let y = total <= 2 ? 540 : dense ? 612 : 638;
 
-  brandLogo ??= fs.readFileSync(path.resolve('assets/brand-logo.png')).toString('base64');
+  const groups = sections.map((section, sectionIndex) => {
+    const titleY = y - 38;
+    const ruleEnd = right - (section.title.length * 19 + 24);
+    let markup = '<path d="M' + margin + ' ' + (titleY - 11) + 'H' + ruleEnd + '" stroke="' + rule + '" stroke-width="3"/>' +
+      cardText(right, titleY, 36, section.title, '#C6B052', 'end', 700);
+    section.items.forEach((item, index) => {
+      const x = right - tile - (index % columns) * (tile + gap);
+      const top = y + Math.floor(index / columns) * (rowHeight + gap);
+      const labelRight = x + tile - (dense ? 24 : 28);
+      const baseline = top + (dense ? 73 : 102);
+      const small = dense ? 19 : 25;
+      const detailY = baseline + (dense ? 25 : 38);
+      const diff = item.price - item.prevPrice;
+      const displayedDelta = Number(diff.toFixed(item.decimals));
+      const cash = item.id === 'USD';
+      const labelSize = dense ? (item.label.length > 20 ? 29 : 34) : 49;
+      const unit = /_(?:LIRA|MUJARA)_/.test(item.id) ? 'د.ل للقطعة' : section.unit;
 
-  const stamp = (item: CardItem) => item.changedAt
-    ? new Date(item.changedAt).toLocaleString('ar-LY-u-nu-latn', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hour12: false })
-    : 'غير متاح';
+      markup += '<rect data-quote="' + item.id + '" x="' + x + '" y="' + top + '" width="' + tile +
+        '" height="' + rowHeight + '" rx="' + (dense ? 35 : 39) + '" fill="' + (cash ? gold : ivory) + '"/>' +
+        cardText(x + 27, baseline, dense ? 49 : 70, item.price.toFixed(item.decimals), green, 'start', 700) +
+        cardText(x + 27, detailY, small, unit, '#334D3D', 'start') +
+        cardText(labelRight, baseline - (dense ? 8 : 9), labelSize, item.label, green, 'end', 700);
 
-  const heroWidth = (width - margin * 2 - gap * (featured.length - 1)) / Math.max(1, featured.length);
-  const priceSize = featured.length === 3 ? 82 : 90;
+      if (item.changedAt) {
+        markup += cardText(labelRight, detailY - 7, small, 'آخر تغير', '#334D3D') +
+          cardText(labelRight - (dense ? 73 : 94), detailY - 7, small, quoteClock.format(new Date(item.changedAt)), '#334D3D');
+      }
 
-  const hero = featured.map((item, index) => {
-    const x = width - margin - heroWidth - index * (heroWidth + gap);
-    const y = 186;
-    return `<rect x="${x}" y="${y}" width="${heroWidth}" height="236" rx="16" fill="${theme.cardBg}" stroke="${theme.cardBorder}" stroke-width="1.5"/>
-      <text x="${x + heroWidth - 28}" y="${y + 48}" text-anchor="end" font-size="34" font-weight="700" fill="${theme.textPrimary}">${escapeXml(item.label)}</text>
-      <text x="${x + 28}" y="${y + 46}" text-anchor="start" font-size="20" fill="${theme.textMuted}">آخر تغيّر · ${escapeXml(stamp(item))}</text>
-      <line x1="${x + 28}" y1="${y + 72}" x2="${x + heroWidth - 28}" y2="${y + 72}" stroke="${theme.divider}" stroke-width="1.5"/>
-      <text x="${x + heroWidth - 28}" y="${y + 166}" text-anchor="end" font-size="${priceSize}" font-weight="700" fill="${theme.textPrimary}">${item.price.toFixed(item.decimals)}</text>
-      <text x="${x + heroWidth - 28}" y="${y + 204}" text-anchor="end" font-size="22" fill="${theme.textMuted}">دينار ليبي لكل وحدة</text>
-      ${renderHeroDeltaBlock(item, x + 28, y, theme)}`;
+      if (displayedDelta) {
+        const up = displayedDelta > 0;
+        const label = (up ? '+' : '−') + String(Math.abs(displayedDelta));
+        const badgeWidth = (dense ? 34 : 44) + label.length * (dense ? 10 : 13);
+        const end = labelRight - (dense ? 138 : 180);
+        const left = end - badgeWidth;
+        const badgeY = detailY - (dense ? 28 : 35);
+        const color = up ? '#116040' : '#9E2D28';
+        const ax = left + (dense ? 10 : 12);
+        const ay = badgeY + (dense ? 13 : 17);
+        const triangle = up ? 'l6 10h-12z' : 'l6-10h-12z';
+        markup += '<rect x="' + left + '" y="' + badgeY + '" width="' + badgeWidth + '" height="' +
+          (dense ? 27 : 34) + '" rx="8" fill="' + (up ? '#DDF2E8' : '#F9E2DF') + '"/>' +
+          '<path d="M' + (ax + 6) + ' ' + (ay + (up ? -5 : 5)) + triangle + '" fill="' + color + '"/>' +
+          cardText(end - 9, detailY - 7, small, label, color, 'end', 700);
+      }
+    });
+    y += Math.ceil(section.items.length / columns) * (rowHeight + gap) + 98;
+    return '<g data-section="' + sectionIndex + '">' + markup + '</g>';
   }).join('');
 
-  const details = remaining.map((item, index) => {
-    const x = width - margin - cellWidth - (index % columns) * (cellWidth + gap);
-    const y = detailsY + Math.floor(index / columns) * rowStep;
-    return `<rect x="${x}" y="${y}" width="${cellWidth}" height="132" rx="14" fill="${theme.cardBg}" stroke="${theme.cardBorder}" stroke-width="1"/>
-      <text x="${x + cellWidth - 24}" y="${y + 44}" text-anchor="end" font-size="30" font-weight="700" fill="${theme.textPrimary}">${escapeXml(item.label)}</text>
-      <text x="${x + cellWidth - 24}" y="${y + 96}" text-anchor="end" font-size="21" fill="${theme.textMuted}">آخر تغيّر · ${escapeXml(stamp(item))}</text>
-      <text x="${x + 24}" y="${y + 54}" text-anchor="start" font-size="44" font-weight="700" fill="${theme.textPrimary}">${item.price.toFixed(item.decimals)} <tspan font-size="21" font-weight="400" fill="${theme.textMuted}">د.ل</tspan></text>
-      ${renderInlineDelta(item, x + 24, y + 100, theme)}`;
-  }).join('');
-
-  const officialText = officialUsd
-    ? `الدولار الرسمي (المركزي): ${officialUsd.toFixed(4)} د.ل · مرجع مستقل عن السوق الموازي`
-    : 'آخر الأسعار المرصودة في السوق الموازي';
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-    <rect width="${width}" height="${height}" fill="${theme.canvasBg}"/>
-    <rect width="${width}" height="8" fill="${theme.brandAccent}"/>
-    <text x="1528" y="74" text-anchor="end" font-size="54" font-weight="700" fill="${theme.textPrimary}">مؤشر الدينار</text>
-    <text x="1528" y="124" text-anchor="end" font-size="27" font-weight="700" fill="${theme.brandAccent}">${escapeXml(sessionTitle)} · السوق الموازي</text>
-    <text x="72" y="72" text-anchor="start" font-size="27" font-weight="700" fill="${theme.textPrimary}">${escapeXml(dateDisplay)}</text>
-    <text x="72" y="120" text-anchor="start" font-size="23" fill="${theme.textMuted}">إعداد ${escapeXml(timeDisplay)} · بتوقيت طرابلس</text>
-    <line x1="72" y1="156" x2="1528" y2="156" stroke="${theme.cardBorder}" stroke-width="1.5"/>
-    ${hero}
-    <rect x="72" y="${officialY}" width="1456" height="54" rx="12" fill="${theme.stripBg}"/>
-    <text x="1504" y="${officialY + 35}" text-anchor="end" font-size="23" font-weight="700" fill="${officialUsd ? theme.brandAccent : theme.textSecondary}">${escapeXml(officialText)}</text>
-    <text x="96" y="${officialY + 35}" text-anchor="start" font-size="21" fill="${theme.textMuted}">أسعار استرشادية · بتوقيت طرابلس</text>
-    ${details}
-    <line x1="72" y1="${contentBottom + 18}" x2="1528" y2="${contentBottom + 18}" stroke="${theme.cardBorder}"/>
-    <text x="1528" y="${contentBottom + 56}" text-anchor="end" font-size="22" font-weight="700" fill="${theme.textSecondary}">العملات للوحدة · المعادن للجرام · التغير مقارنة بالسعر السابق المحفوظ</text>
-    <text x="72" y="${contentBottom + 56}" text-anchor="start" font-size="21" fill="${theme.textMuted}">الأوقات لآخر تغير بتوقيت طرابلس</text>
-    <rect x="0" y="${height - footerHeight}" width="1600" height="${footerHeight}" fill="${theme.footerBg}"/>
-    <rect x="1416" y="${height - 122}" width="112" height="112" rx="18" fill="#0B3D2E" stroke="#B6A24B" stroke-width="1.5"/>
-    <svg x="1424" y="${height - 114}" width="96" height="96" viewBox="250 200 1500 1500">
-      <image width="2000" height="2000" href="data:image/png;base64,${brandLogo}"/>
-    </svg>
-    <text x="1394" y="${height - 72}" text-anchor="end" font-size="28" font-weight="700" fill="white">مؤشر الدينار</text>
-    <text x="1394" y="${height - 34}" text-anchor="end" font-size="21" fill="${theme.footerSub}">تابع الأسعار والتحديثات</text>
-    <rect x="72" y="${height - 102}" width="42" height="42" rx="10" fill="#FFFFFF" fill-opacity="0.10"/>
-    <g transform="translate(76 ${height - 98})" fill="none" stroke="white" stroke-width="2.5">
-      <ellipse cx="17" cy="17" rx="16" ry="16"/><ellipse cx="17" cy="17" rx="7" ry="16"/><path d="M1 17h32M4 8h26M4 26h26"/>
-    </g>
-    <text x="126" y="${height - 73}" font-size="23" fill="white">dollar-price-qp14.onrender.com</text>
-    <rect x="72" y="${height - 52}" width="42" height="42" rx="10" fill="#FFFFFF" fill-opacity="0.10"/>
-    <g transform="translate(79 ${height - 48}) scale(1.3)" fill="white"><path d="M22 2 2 10l7 3 3 8 4-5 5 4 3-17zM9 13 20 6l-8 10"/></g>
-    <text x="126" y="${height - 23}" font-size="22" fill="white">t.me/libya_index_dollar</text>
-    <rect x="703" y="${height - 102}" width="42" height="42" rx="10" fill="#FFFFFF" fill-opacity="0.10"/>
-    <g transform="translate(714 ${height - 96}) scale(1.05)" fill="white"><path d="M18 2h-4c-4 0-6 3-6 6v4H4v5h4v13h6V17h4l1-5h-5V8c0-1 1-2 2-2h2z"/></g>
-    <text x="760" y="${height - 73}" font-size="23" fill="white">فيسبوك · مؤشر الدينار</text>
-    <text x="760" y="${height - 23}" font-size="21" fill="${theme.footerSub}">facebook.com/libyaindex</text>
-  </svg>`;
+  const footerTop = y - 80;
+  const referenceHeight = officialUsd === null ? 0 : 49;
+  const footerLine = footerTop + referenceHeight;
+  const height = footerLine + 225;
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + cardWidth + '" height="' + height +
+    '" viewBox="0 0 ' + cardWidth + ' ' + height + '" data-layout="' + (dense ? 'two-columns' : 'one-column') + '">' +
+    '<rect width="' + cardWidth + '" height="' + height + '" fill="' + green + '"/>' +
+    '<svg x="550" y="43" width="500" height="260" viewBox="322 566 1356 705">' +
+    '<image width="2000" height="2000" href="data:image/png;base64,' + brandLogo + '"/></svg>' +
+    '<g font-family="' + editorialFontFamily + ', Cairo, sans-serif">' +
+    cardText(800, 402, 92, 'مؤشر الدينار', ivory, 'middle', 700) +
+    cardText(819, 482, 37, dateDisplay, '#D0BB63', 'start') +
+    cardText(789, 482, 35, timeDisplay, '#D0BB63') +
+    cardText(610, 482, 35, 'طرابلس', '#D0BB63') +
+    '<circle cx="804" cy="470" r="3" fill="#D0BB63"/><circle cx="630" cy="470" r="3" fill="#D0BB63"/>' +
+    groups +
+    (officialUsd !== null ? cardText(right, footerTop + 20, 25, 'الدولار الرسمي  ·  ' + officialUsd.toFixed(4) + ' د.ل', '#D3DFD8') : '') +
+    '<path d="M' + margin + ' ' + footerLine + 'H' + right + '" stroke="' + rule + '" stroke-width="3"/>' +
+    cardText(right, footerLine + 80, 40, 'مؤشر الدينار', ivory, 'end', 700) +
+    cardText(right, footerLine + 141, 30, 'تابع الأسعار والتحديثات', '#D3DFD8') +
+    cardText(margin, footerLine + 77, 30, 'facebook.com/libyaindex', '#D3DFD8', 'start') +
+    cardText(margin, footerLine + 140, 30, 't.me/libya_index_dollar', '#D3DFD8', 'start') +
+    '</g></svg>';
 }
+
 
 function buildFacebookCaption(
   primary: CardItem[],
@@ -305,7 +195,7 @@ function buildFacebookCaption(
 }
 
 /**
- * Generates a fresh 1600px PNG market snapshot card directly on the Worker server
+ * Generates a fresh 1920px PNG market snapshot card directly on the Worker server
  * using in-memory rates (zero extra DB queries or HTTP calls to Web).
  */
 export async function requestFacebookMarketCard(): Promise<
@@ -322,25 +212,35 @@ export async function requestFacebookMarketCard(): Promise<
   };
   const isTodayItem = (item: CardItem | null): item is CardItem => item !== null && isToday(item.changedAt);
 
-  const primaryRaw = [
-    getRateItem('USD', 'دولار كاش', 2),
-    getRateItem('USD_CHECKS', 'دولار صكوك', 2),
-    getRateItem('EUR', 'يورو', 2),
-    getRateItem('GBP', 'جنيه إسترليني', 2)
+  const currencies = [
+    getRateItem('USD', 'دولار كاش'), getRateItem('USD_CHECKS', 'دولار صكوك'),
+    getRateItem('EUR', 'يورو'), getRateItem('GBP', 'جنيه إسترليني'),
+    getRateItem('TND', 'دينار تونسي'), getRateItem('EGP', 'جنيه مصري', 4),
+    getRateItem('SAR', 'ريال سعودي'), getRateItem('AED', 'درهم إماراتي'),
+    getRateItem('TRY', 'ليرة تركية'), getRateItem('CNY', 'يوان صيني'),
+    getRateItem('JOD', 'دينار أردني'), getRateItem('BHD', 'دينار بحريني'),
+    getRateItem('KWD', 'دينار كويتي'), getRateItem('QAR', 'ريال قطري')
   ].filter(isTodayItem);
-
-  const secondaryRaw = [
-    getRateItem('TND', 'دينار تونسي', 2),
-    getRateItem('EGP', 'جنيه مصري', 4),
-    getRateItem('TRY', 'ليرة تركية', 2),
-    getRateItem('AED', 'درهم إماراتي', 2),
-    getRateItem('GOLD_SCRAP_18', 'ذهب كسر 18', 2),
-    getRateItem('GOLD_SCRAP_21', 'ذهب كسر 21', 2),
-    getRateItem('GOLD_CAST_18', 'ذهب مسبوك 18', 2),
-    getRateItem('SILVER_CAST_1000', 'مسبوك فضة', 2)
+  const transfers = [
+    getRateItem('USD_TR', 'حوالات تركيا'), getRateItem('USD_AE', 'حوالات دبي'), getRateItem('USD_CN', 'حوالات الصين')
   ].filter(isTodayItem);
+  const metals = [
+    getRateItem('GOLD_SCRAP_21', 'ذهب كسر 21'), getRateItem('GOLD_SCRAP_18', 'ذهب كسر 18'),
+    getRateItem('GOLD_CAST_21', 'ذهب مسبوك 21'), getRateItem('GOLD_CAST_18', 'ذهب مسبوك 18'),
+    getRateItem('GOLD_CAST_24', 'ذهب مسبوك 24'), getRateItem('SILVER_CAST_1000', 'مسبوك فضة'),
+    getRateItem('GOLD_EXT_21', 'ذهب خارجي 21'), getRateItem('GOLD_EXT_18', 'ذهب خارجي 18'),
+    getRateItem('GOLD_LIRA_8G', 'ليرة ذهب 8 غرام'), getRateItem('GOLD_LIRA_14G', 'ليرة ذهب 14 غرام'),
+    getRateItem('GOLD_MUJARA_14G', 'مجارة ذهب 14 غرام')
+  ].filter(isTodayItem);
+  const sections: CardSection[] = [
+    { title: 'العملات مقابل الدينار الليبي', unit: 'د.ل لكل وحدة', items: currencies },
+    { title: 'الحوالات مقابل الدينار الليبي', unit: 'د.ل لكل دولار', items: transfers },
+    { title: 'الذهب والمعادن', unit: 'د.ل للغرام', items: metals }
+  ].filter(section => section.items.length > 0);
+  const items = sections.flatMap(section => section.items);
 
-  if (primaryRaw.length === 0 && secondaryRaw.length === 0) {
+
+  if (items.length === 0) {
     const emptyRev = crypto.createHash('sha256').update(`empty:${libya.dateStr}`).digest('hex');
     return { empty: true, revision: emptyRev, caption: '', image: Buffer.alloc(0) };
   }
@@ -348,17 +248,19 @@ export async function requestFacebookMarketCard(): Promise<
   const officialUsd = Number(rates.official?.USD);
   const validOfficialUsd = Number.isFinite(officialUsd) && officialUsd > 0 && isToday(rates.lastChanged?.official?.USD) ? officialUsd : null;
 
-  const rateSignature = [...primaryRaw, ...secondaryRaw]
+  // Preserve existing deduplication for the same set of previously supported quotes.
+  const originalIds = new Set(originalRevisionOrder);
+  const byId = new Map(items.map(item => [item.id, item]));
+  const rateSignature = [
+    ...originalRevisionOrder.flatMap(id => byId.has(id) ? [byId.get(id)!] : []),
+    ...items.filter(item => !originalIds.has(item.id))
+  ]
     .map(i => `${i.id}:${i.price.toFixed(i.decimals)}`)
     .join('|');
   const revision = crypto
     .createHash('sha256')
     .update(`${libya.dateStr}|${rateSignature}|${validOfficialUsd?.toFixed(4) || ''}`)
     .digest('hex');
-
-  const sessionTitle =
-    libya.hour < 15 ? 'نشرة الظهيرة' :
-    libya.hour < 20 ? 'نشرة المساء' : 'نشرة الإغلاق';
 
   const dateDisplay = now.toLocaleDateString('ar-LY-u-nu-latn', {
     timeZone: 'Africa/Tripoli',
@@ -374,10 +276,10 @@ export async function requestFacebookMarketCard(): Promise<
     hour12: true
   });
 
-  const deltaSignature = [...primaryRaw, ...secondaryRaw]
+  const deltaSignature = items
     .map(i => `${i.id}:${i.prevPrice.toFixed(i.decimals)}:${i.changedAt || ''}`)
     .join('|');
-  const cacheKey = `${revision}|${sessionTitle}|${dateDisplay}|${timeDisplay}|${deltaSignature}`;
+  const cacheKey = `${revision}|${dateDisplay}|${timeDisplay}|${deltaSignature}`;
   if (cachedCard && cachedCard.key === cacheKey) {
     return {
       empty: false,
@@ -387,19 +289,10 @@ export async function requestFacebookMarketCard(): Promise<
     };
   }
 
-  const svg = buildEditorialMarketCardSvg(
-    primaryRaw,
-    secondaryRaw,
-    DAYLIGHT_EDITORIAL_THEME,
-    dateDisplay,
-    timeDisplay,
-    sessionTitle,
-    validOfficialUsd
-  );
-  const fontFiles = await ensureEditorialFonts();
-
+  const fontFiles = ensureEditorialFonts();
+  const svg = buildMarketCardSvg(sections, dateDisplay, timeDisplay, validOfficialUsd);
   const resvg = new Resvg(svg, {
-    fitTo: { mode: 'width', value: 1600 },
+    fitTo: { mode: 'width', value: outputWidth },
     font: {
       fontFiles,
       loadSystemFonts: fontFiles.length === 0,
@@ -409,7 +302,7 @@ export async function requestFacebookMarketCard(): Promise<
 
   const pngData = resvg.render();
   const image = Buffer.from(pngData.asPng());
-  const caption = buildFacebookCaption(primaryRaw, secondaryRaw, validOfficialUsd);
+  const caption = buildFacebookCaption([...currencies, ...transfers].slice(0, 4), metals, validOfficialUsd);
   cachedCard = { key: cacheKey, revision, caption, image };
 
   return {
