@@ -395,25 +395,38 @@ export async function saveToSupabase(
 let parallelWrite: Promise<unknown> = Promise.resolve();
 const lastObserved: Record<string, number> = {};
 
-export function refreshSavedParallelRates(updates: { id: string; newVal: number }[]): Promise<boolean> {
+async function mergeSavedParallelRates(candidate: typeof rates, updates?: { id: string; newVal: number }[]): Promise<boolean> {
+  if (!supabase) throw new Error('قاعدة بيانات الأسعار غير متاحة.');
+  const { data, error } = await withTimeout(supabase.from('parallel_rates')
+    .select('usd,rates,recorded_at,last_changed').order('recorded_at', { ascending: false }).limit(1), 4000);
+  if (error || (updates && !data?.[0])) throw new Error('تعذر تأكيد الأسعار المحفوظة في قاعدة البيانات.');
+  const row = data?.[0];
+  if (!row) return true;
+  const saved = { ...row.rates, USD: row.usd };
+  if (updates?.some(update => saved[update.id] !== update.newVal)) return false;
+  for (const [id, value] of Object.entries(saved)) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || id.toUpperCase() === 'OFFICIAL_USD') continue;
+    const observed = row.last_changed?.[id];
+    const storedAt = Date.parse(observed || '');
+    const memoryAt = Date.parse(candidate.lastChanged.parallel[id] || '');
+    if (Number.isFinite(memoryAt) && (!Number.isFinite(storedAt) || storedAt < memoryAt)) continue;
+    if (candidate.parallel[id] !== value) candidate.previousParallel[id] = candidate.parallel[id] || value;
+    candidate.parallel[id] = value;
+    if (Number.isFinite(storedAt)) candidate.lastChanged.parallel[id] = observed;
+  }
+  if (Date.parse(row.recorded_at) > (Date.parse(candidate.lastUpdated) || 0)) candidate.lastUpdated = row.recorded_at;
+  return updates?.every(update => candidate.parallel[update.id] === update.newVal) ?? true;
+}
+
+export function refreshSavedParallelRates(updates?: { id: string; newVal: number }[]): Promise<boolean> {
   const refresh = parallelWrite.then(async () => {
-    if (!supabase) throw new Error('قاعدة بيانات الأسعار غير متاحة.');
-    const { data, error } = await withTimeout(supabase.from('parallel_rates')
-      .select('usd,rates,recorded_at,last_changed').order('recorded_at', { ascending: false }).limit(1), 4000);
-    if (error || !data?.[0]) throw new Error('تعذر تأكيد الأسعار المحفوظة في قاعدة البيانات.');
-    const row = data[0];
-    const saved = { ...row.rates, USD: row.usd };
-    if (updates.some(update => saved[update.id] !== update.newVal)) return false;
-    for (const [id, value] of Object.entries(saved)) {
-      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || id.toUpperCase() === 'OFFICIAL_USD') continue;
-      const observed = row.last_changed?.[id];
-      if (observed && Date.parse(observed) < Date.parse(rates.lastChanged.parallel[id] || '')) continue;
-      if (rates.parallel[id] !== value) rates.previousParallel[id] = rates.parallel[id] || value;
-      rates.parallel[id] = value;
-      if (observed) rates.lastChanged.parallel[id] = observed;
-    }
-    if (Date.parse(row.recorded_at) > (Date.parse(rates.lastUpdated) || 0)) rates.lastUpdated = row.recorded_at;
-    return updates.every(update => rates.parallel[update.id] === update.newVal);
+    const candidate = structuredClone(rates);
+    if (!await mergeSavedParallelRates(candidate, updates)) return false;
+    rates.parallel = candidate.parallel;
+    rates.previousParallel = candidate.previousParallel;
+    rates.lastChanged.parallel = candidate.lastChanged.parallel;
+    if (Date.parse(candidate.lastUpdated) > (Date.parse(rates.lastUpdated) || 0)) rates.lastUpdated = candidate.lastUpdated;
+    return true;
   });
   parallelWrite = refresh.catch(() => {});
   return refresh;
@@ -421,7 +434,9 @@ export function refreshSavedParallelRates(updates: { id: string; newVal: number 
 
 export function commitParallelRates(extracted: { code: string; value: number; time: number; source: string }[], isManual = false) {
   const write = parallelWrite.then(async () => {
-    const candidate = structuredClone(rates);
+    const baseline = structuredClone(rates);
+    await mergeSavedParallelRates(baseline);
+    const candidate = structuredClone(baseline);
     const observed: Record<string, number> = {};
     const changes: { id: string; name: string; oldVal: number; newVal: number; flag: string; source: string }[] = [];
     for (const entry of extracted) {
@@ -442,12 +457,12 @@ export function commitParallelRates(extracted: { code: string; value: number; ti
       // Compare persisted prices, including every check alias that synchronization could overwrite.
       const baselineCodes = isCheck ? CHECK_TRIO : [term.id];
       const rejectedBaseline = baselineCodes.find(code => {
-        const previous = rates.parallel[code];
+        const previous = baseline.parallel[code];
         return Number.isFinite(previous) && previous > 0 &&
           Math.abs(entry.value - previous) > previous * maxDeviation + 1e-9;
       });
       if (!isManual && rejectedBaseline) {
-        const previous = rates.parallel[rejectedBaseline];
+        const previous = baseline.parallel[rejectedBaseline];
         rejectedRates.delete(term.id);
         rejectedRates.set(term.id, { code: term.id, name: term.name, previous, proposed: entry.value,
           source: entry.source, observedAt: new Date(entry.time).toISOString(), rejectedAt: Date.now() });
@@ -488,11 +503,11 @@ export function commitParallelRates(extracted: { code: string; value: number; ti
           candidate.lastChanged.parallel[id] !== candidate.lastChanged.parallel.USD ||
           candidate.parallel[id] !== candidate.parallel.USD) continue;
         for (const field of ['parallel', 'previousParallel'] as const) {
-          if (rates[field][id] === undefined) delete candidate[field][id];
-          else candidate[field][id] = rates[field][id];
+          if (baseline[field][id] === undefined) delete candidate[field][id];
+          else candidate[field][id] = baseline[field][id];
         }
-        if (rates.lastChanged.parallel[id] === undefined) delete candidate.lastChanged.parallel[id];
-        else candidate.lastChanged.parallel[id] = rates.lastChanged.parallel[id];
+        if (baseline.lastChanged.parallel[id] === undefined) delete candidate.lastChanged.parallel[id];
+        else candidate.lastChanged.parallel[id] = baseline.lastChanged.parallel[id];
         delete observed[id];
         changes.splice(index, 1);
         addLog('warn', 'حماية الأسعار', 'استُبعد سعر صكوك مطابق للكاش من توقيت الرصد نفسه', { code: id });
@@ -824,11 +839,25 @@ export function getWebRatesSyncError(market: WebMarket = 'both'): string {
 }
 
 export async function ensureWebRatesReady(market: WebMarket = 'both'): Promise<boolean> {
-  const snapshot = structuredClone(rates), revision = webRevision(snapshot, market);
+  let snapshot = structuredClone(rates), revision = webRevision(snapshot, market);
   const confirmed = confirmedWeb[market], failed = failedWeb[market];
   if (confirmed?.revision === revision && Date.now() - confirmed.at < 30000) return true;
   if (failed?.revision === revision && Date.now() - failed.at < 30000) return false;
   await notifyWebServers(snapshot, market);
+  if (market === 'parallel' && failedWeb.parallel?.revision === revision &&
+      failedWeb.parallel.message.includes('لا تطابق')) {
+    try {
+      await refreshSavedParallelRates();
+      const current = webRevision(rates, market);
+      if (current !== revision) {
+        snapshot = structuredClone(rates);
+        revision = current;
+        await notifyWebServers(snapshot, market);
+      }
+    } catch {
+      return false;
+    }
+  }
   // A concurrent notification can complete for another market or a newer price.
   return confirmedWeb[market]?.revision === revision && webRevision(rates, market) === revision;
 }

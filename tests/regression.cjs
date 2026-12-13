@@ -246,6 +246,25 @@ test('Primary save stays successful if compatibility history copy fails', async 
   const db = dbService(f, q => ({ error: q.table === 'exchange_rates' ? { message: 'fixture auxiliary failure' } : null }));
   assert.equal(await db.saveToSupabase('parallel'), true);
 });
+test('A cash update preserves newer Web prices from the saved snapshot', async () => {
+  const f = fixture();
+  const at = new f.Clock().toISOString();
+  const saved = { usd: 9.7, rates: { USD: 9.7, EUR: 10.7, GBP: 14.75 },
+    recorded_at: at, last_changed: { EUR: at, GBP: at } };
+  let inserted;
+  const service = dbService(f, query => {
+    if (query.table === 'parallel_rates' && query.op === 'select') return { data: [saved], error: null };
+    if (query.table === 'parallel_rates' && query.op === 'insert') inserted = query.args.insert[0][0];
+    return { data: [], error: null };
+  });
+  f.advance(1000);
+  await service.commitParallelRates([{ code: 'USD', value: 9.75, time: f.now(), source: 'fixture' }]);
+  assert.equal(inserted.rates.EUR, 10.7);
+  assert.equal(inserted.rates.GBP, 14.75);
+  assert.equal(inserted.last_changed.EUR, at);
+  assert.equal(f.rates.parallel.GBP, 14.75);
+});
+
 test('Concurrent price writes serialize and preserve both currencies', async () => {
   const f = fixture(), db = dbService(f);
   await Promise.all(['USD', 'EUR'].map((code, i) => db.commitParallelRates([{
