@@ -902,6 +902,52 @@ export function renderDashboardHtml(initialState?: any): string {
       }
     }
 
+
+    /* ─── VISITORS SUB-NAVIGATION (grouped sections) ─── */
+    .vis-subnav {
+      display: flex; gap: 6px; overflow-x: auto; padding: 8px 2px;
+      position: sticky; top: 54px; z-index: 40;
+      background: var(--bg-canvas); scrollbar-width: none;
+    }
+    .vis-subnav::-webkit-scrollbar { display: none; }
+    .vis-subnav button {
+      flex: 0 0 auto; min-height: 44px; padding: 8px 16px; border-radius: 999px;
+      font-size: 13px; font-weight: 700; color: var(--text-muted);
+      background: var(--bg-surface); border: 1px solid var(--border-strong);
+    }
+    .vis-subnav button.active { background: #0284c7; color: #fff; border-color: #38bdf8; }
+    .vis-card {
+      background: var(--bg-surface); border: 1px solid var(--border-strong);
+      border-radius: 12px; padding: 14px; margin-bottom: 14px; min-width: 0;
+    }
+    .vis-card > .section-kicker { font-size: 14px; margin-bottom: 10px; }
+    .vis-card table { display: block; overflow-x: auto; max-width: 100%; }
+    .vis-card pre { overflow-x: auto; max-width: 100%; }
+    .vis-card img, .vis-card canvas { max-width: 100%; height: auto; }
+
+    /* ─── MOBILE (phones 360-430px) ─── */
+    @media (max-width: 639px) {
+      .container { padding: 10px 10px 24px; }
+      .header { padding: 9px 10px; }
+      .brand-title { font-size: 13.5px; }
+      .tabs-nav { position: sticky; top: 0; z-index: 50; background: var(--bg-canvas); padding-top: 6px; margin: 0 -2px 10px; }
+      .tab-item { min-height: 44px; padding: 9px 14px; font-size: 13px; flex: 0 0 auto; }
+      button, .btn, .btn-sm, .btn-action { min-height: 44px; }
+      .btn-sm { padding: 9px 14px; font-size: 13px; }
+      input, select, textarea, .form-input { font-size: 16px !important; min-height: 44px; }
+      textarea.form-input { min-height: 88px; }
+      .form-group { margin-bottom: 12px; }
+      .section-card, .vis-card { padding: 12px 10px; border-radius: 12px; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .pipeline-strip { grid-template-columns: 1fr 1fr; }
+      table { max-width: 100%; }
+      .manual-table-wrapper, .table-wrapper { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      img, canvas, video { max-width: 100%; height: auto; }
+      pre { overflow-x: auto; max-width: 100%; }
+      .vis-subnav { top: 50px; }
+      .vis-card select.form-input, .vis-card input.form-input { max-width: 100% !important; flex: 1 1 140px; }
+    }
+
     .pipeline-strip {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -1987,19 +2033,37 @@ export function renderDashboardHtml(initialState?: any): string {
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
         <div>
           <div class="section-kicker" style="color:#38bdf8; margin-bottom:2px;">الزوار</div>
-          <div style="font-size:11.5px; color:#94a3b8;">رسائل الزوار وتحليلاتهم وإشعارات Push وسجل النشر — بياناتها في موقع الزوار وتُعرض هنا</div>
+          <div style="font-size:11.5px; color:#94a3b8;">كل إدارة موقع الزوار هنا: زوار وسجلات ومحتوى ونظام — اختر مجموعة من الشريط أسفله</div>
         </div>
         <button class="btn btn-secondary btn-sm" onclick="loadVisitorsTab(true)">تحديث</button>
       </div>
       <div id="visitors-error" class="hidden" style="color:#fda4af; font-size:12.5px; margin-bottom:10px;"></div>
-
-      <div class="section-kicker" style="color:#38bdf8;">رسائل الزوار</div>
+      <nav class="vis-subnav" aria-label="أقسام الإدارة">
+        <button type="button" class="active" id="vis-nav-visitors" onclick="showVisitorsGroup('visitors')">الزوار</button>
+        <button type="button" id="vis-nav-records" onclick="showVisitorsGroup('records')">السجلات</button>
+        <button type="button" id="vis-nav-content" onclick="showVisitorsGroup('content')">المحتوى والنشر</button>
+        <button type="button" id="vis-nav-system" onclick="showVisitorsGroup('system')">النظام والأدوات</button>
+      </nav>
+      <div id="vis-group-visitors" class="vis-group">
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">نظرة عامة Web</div>
+      <div id="visitors-overview" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
+        <button class="btn btn-secondary btn-sm" onclick="loadWebOverview()">تحديث النظرة العامة</button>
+        <button class="btn btn-primary btn-sm" onclick="requestWebRefresh()">طلب تحديث الأسعار من Worker</button>
+        <button class="btn btn-secondary btn-sm" onclick="runWebCleanup()">تنظيف السجلات القديمة</button>
+      </div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">رسائل الزوار</div>
       <div id="visitors-messages" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
-
-      <div class="section-kicker" style="color:#38bdf8;">تحليلات الزوار (آخر 7 أيام)</div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">تحليلات الزوار (آخر 7 أيام)</div>
       <div id="visitors-analytics" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
-
-      <div class="section-kicker" style="color:#38bdf8;">إشعارات Push</div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">إشعارات Push</div>
       <div id="visitors-push-status" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
       <div class="form-group">
         <label class="form-label" for="push-title">العنوان (حتى 60 حرفاً)</label>
@@ -2020,12 +2084,11 @@ export function renderDashboardHtml(initialState?: any): string {
         </select>
       </div>
       <button class="btn btn-primary btn-sm" onclick="sendVisitorPush()" style="margin-bottom:18px;">إرسال الإشعار للمشتركين</button>
-
-      <div class="section-kicker" style="color:#38bdf8;">سجل النشر</div>
-      <div id="visitors-broadcast-summary" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
-      <div id="visitors-broadcast-log"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
-
-      <div class="section-kicker" style="color:#38bdf8; margin-top:18px;">سجل الأسعار</div>
+      </section>
+      </div>
+      <div id="vis-group-records" class="vis-group hidden">
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">سجل الأسعار</div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
         <select id="records-market" class="form-input" style="max-width:170px;" onchange="loadVisitorRecords()">
           <option value="parallel">السوق الموازي</option>
@@ -2035,16 +2098,26 @@ export function renderDashboardHtml(initialState?: any): string {
         <button class="btn btn-secondary btn-sm" onclick="loadVisitorRecords()">تحديث السجلات</button>
       </div>
       <div id="visitors-records" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
-
-      <div class="section-kicker" style="color:#38bdf8;">حركة الأسعار</div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">حركة الأسعار</div>
       <button class="btn btn-secondary btn-sm" onclick="clearVisitorChanges()" style="margin-bottom:8px;">مسح سجل الحركة</button>
       <div id="visitors-changes" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
-
-      <div class="section-kicker" style="color:#38bdf8;">سجل الأخطاء</div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">سجل النشر</div>
+      <div id="visitors-broadcast-summary" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
+      <div id="visitors-broadcast-log"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">سجل الأخطاء</div>
       <button class="btn btn-secondary btn-sm" onclick="clearVisitorErrorLogs()" style="margin-bottom:8px;">تنظيف سجل الأخطاء</button>
       <div id="visitors-error-logs"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
-
-      <div class="section-kicker" style="color:#38bdf8; margin-top:18px;">حصاد الأسبوع</div>
+      </section>
+      </div>
+      <div id="vis-group-content" class="vis-group hidden">
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">حصاد الأسبوع</div>
       <button class="btn btn-secondary btn-sm" onclick="loadWeeklyHarvest()" style="margin-bottom:8px;">تحديث بيانات الحصاد</button>
       <div id="visitors-harvest" style="margin-bottom:8px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
       <div class="form-group">
@@ -2058,8 +2131,9 @@ export function renderDashboardHtml(initialState?: any): string {
         </select>
         <button class="btn btn-primary btn-sm" onclick="sendWeeklyHarvest()">إرسال نشرة الحصاد تلغرام</button>
       </div>
-
-      <div class="section-kicker" style="color:#38bdf8;">التحليل والاستخراج</div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">التحليل والاستخراج</div>
       <div class="form-group">
         <label class="form-label" for="extract-text">الصق نص الأسعار هنا</label>
         <textarea id="extract-text" class="form-input" rows="6" placeholder="مثال: الدولار 11.72 واليورو 12.64"></textarea>
@@ -2069,8 +2143,22 @@ export function renderDashboardHtml(initialState?: any): string {
         <button class="btn btn-secondary btn-sm" onclick="runFetchEssale()">جلب أسعار الصراف (essale)</button>
       </div>
       <div id="visitors-extract" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">لا نتائج بعد. راجع الأسعار المستخرجة وعدّلها قبل الحفظ.</div></div>
-
-      <div class="section-kicker" style="color:#38bdf8;">البوت والتنبيهات</div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">المصرف المركزي</div>
+      <div style="font-size:11.5px; color:#94a3b8; margin-bottom:8px;">الحالة أدناه كما يعيدها موقع الزوار (حالة محلية قديمة)، وليست حالة مهمة Worker الحية. مهمة Worker تعمل 09:00–11:00 بتوقيت طرابلس وتحفظ مرة واحدة يومياً، ومفتاحها وأزرارها في تبويبي المهام والأسعار.</div>
+      <div id="visitors-cbl" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
+        <button class="btn btn-secondary btn-sm" onclick="loadCblStatus()">تحديث الحالة</button>
+        <button class="btn btn-secondary btn-sm" id="cbl-toggle-btn" onclick="toggleCbl()">تفعيل/إيقاف في موقع الزوار</button>
+        <button class="btn btn-primary btn-sm" onclick="refreshOfficial()">طلب تحديث الأسعار الرسمية</button>
+        <button class="btn btn-secondary btn-sm" onclick="broadcastOfficial()">نشر النشرة الرسمية تلغرام</button>
+      </div>
+      </section>
+      </div>
+      <div id="vis-group-system" class="vis-group hidden">
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">البوت والتنبيهات</div>
       <div id="visitors-bot-status" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
       <div class="form-group">
         <label class="form-label" for="bot-token">توكن البوت (اتركه فارغاً للإبقاء على الحالي — لا يُعرض أبداً)</label>
@@ -2086,8 +2174,9 @@ export function renderDashboardHtml(initialState?: any): string {
         <button class="btn btn-secondary btn-sm" onclick="testBotDelivery('test-contact')">إرسال رسالة اتصال تجريبية</button>
         <button class="btn btn-secondary btn-sm" onclick="testBotDelivery('test-error-alert')">إرسال تنبيه تجريبي</button>
       </div>
-
-      <div class="section-kicker" style="color:#38bdf8;">واجهة API للمطورين</div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">واجهة API للمطورين</div>
       <div id="visitors-api-stats" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
       <div class="form-group">
         <label class="form-label"><input type="checkbox" id="api-enabled"> تفعيل الرابط المجاني</label>
@@ -2098,30 +2187,14 @@ export function renderDashboardHtml(initialState?: any): string {
         <button class="btn btn-primary btn-sm" onclick="saveApiConfig()">حفظ سياسة الوصول</button>
       </div>
       <div id="visitors-api-requests" style="margin-bottom:18px;"></div>
-
-      <div class="section-kicker" style="color:#38bdf8; margin-top:18px;">نظرة عامة Web</div>
-      <div id="visitors-overview" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
-        <button class="btn btn-secondary btn-sm" onclick="loadWebOverview()">تحديث النظرة العامة</button>
-        <button class="btn btn-primary btn-sm" onclick="requestWebRefresh()">طلب تحديث الأسعار من Worker</button>
-        <button class="btn btn-secondary btn-sm" onclick="runWebCleanup()">تنظيف السجلات القديمة</button>
-      </div>
-
-      <div class="section-kicker" style="color:#38bdf8;">المصرف المركزي</div>
-      <div style="font-size:11.5px; color:#94a3b8; margin-bottom:8px;">الحالة أدناه كما يعيدها موقع الزوار (حالة محلية قديمة)، وليست حالة مهمة Worker الحية. مهمة Worker تعمل 09:00–11:00 بتوقيت طرابلس وتحفظ مرة واحدة يومياً، ومفتاحها وأزرارها في تبويبي المهام والأسعار.</div>
-      <div id="visitors-cbl" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
-        <button class="btn btn-secondary btn-sm" onclick="loadCblStatus()">تحديث الحالة</button>
-        <button class="btn btn-secondary btn-sm" id="cbl-toggle-btn" onclick="toggleCbl()">تفعيل/إيقاف في موقع الزوار</button>
-        <button class="btn btn-primary btn-sm" onclick="refreshOfficial()">طلب تحديث الأسعار الرسمية</button>
-        <button class="btn btn-secondary btn-sm" onclick="broadcastOfficial()">نشر النشرة الرسمية تلغرام</button>
-      </div>
-
-      <div class="section-kicker" style="color:#38bdf8;">تقرير Web</div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">تقرير Web</div>
       <button class="btn btn-secondary btn-sm" onclick="loadWebReport()" style="margin-bottom:8px;">تحديث التقرير</button>
       <div id="visitors-report" style="font-size:12.5px; color:#cbd5e1; margin-bottom:18px;">جاري التحميل…</div>
-
-      <div class="section-kicker" style="color:#38bdf8;">أدوات متقدمة</div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">أدوات متقدمة</div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
         <button class="btn btn-secondary btn-sm" onclick="runWebDiagnostics()">تشغيل التشخيص</button>
         <button class="btn btn-secondary btn-sm" onclick="clearWebRam()">تنظيف ذاكرة Web</button>
@@ -2134,6 +2207,9 @@ export function renderDashboardHtml(initialState?: any): string {
         <input type="text" id="live-feed-search" class="form-input" oninput="renderLiveFeed()">
       </div>
       <div id="visitors-live-feed" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
+    </div>
+      </section>
+      </div>
     </div>
 
     <!-- TAB 4: JOBS (8) -->
@@ -2833,7 +2909,7 @@ export function renderDashboardHtml(initialState?: any): string {
       const body = document.getElementById('push-body').value.trim();
       const url = document.getElementById('push-url').value;
       if (!title || !body) { showToast('أدخل عنوان الإشعار ونصه أولاً.', true); return; }
-      if (!confirm('إرسال هذا الإشعار إلى جميع المشتركين؟\n' + title)) return;
+      if (!confirm('إرسال هذا الإشعار إلى جميع المشتركين؟\\n' + title)) return;
       try {
         await webAdminFetch('push/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, body, url }) });
         showToast('قُبل الإشعار وبدأ الإرسال من موقع الزوار.');
@@ -2955,9 +3031,9 @@ export function renderDashboardHtml(initialState?: any): string {
           (i.changePct == null ? '—' : (i.changePct > 0 ? '+' : '') + Number(i.changePct).toFixed(2) + '%') + '</span></div>').join('');
       const caption = document.getElementById('harvest-caption');
       if (!caption.value) {
-        caption.value = ((data.title || 'حصاد الأسبوع') + '\n' + (data.dateRange || '') + '\n' +
-          items.slice(0, 12).map(i => i.name + ': ' + i.close + ' د.ل').join('\n') +
-          '\nالأرقام من السجلات المتاحة خلال الفترة، وليست أسعار تنفيذ ملزمة.').slice(0, 1024);
+        caption.value = ((data.title || 'حصاد الأسبوع') + '\\n' + (data.dateRange || '') + '\\n' +
+          items.slice(0, 12).map(i => i.name + ': ' + i.close + ' د.ل').join('\\n') +
+          '\\nالأرقام من السجلات المتاحة خلال الفترة، وليست أسعار تنفيذ ملزمة.').slice(0, 1024);
       }
     }
     function harvestImageDataUrl() {
@@ -3288,6 +3364,16 @@ export function renderDashboardHtml(initialState?: any): string {
       } catch (e) { showToast(e.message, true); }
     }
 
+
+    function showVisitorsGroup(group) {
+      document.querySelectorAll('.vis-group').forEach(el => el.classList.add('hidden'));
+      document.querySelectorAll('.vis-subnav button').forEach(el => el.classList.remove('active'));
+      const sec = document.getElementById('vis-group-' + group);
+      const btn = document.getElementById('vis-nav-' + group);
+      if (sec) sec.classList.remove('hidden');
+      if (btn) { btn.classList.add('active'); btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); }
+    }
+
     function switchTab(tabId) {
       document.querySelectorAll('[id^="tab-content-"]').forEach(el => el.classList.add('hidden'));
       document.querySelectorAll('.tab-item').forEach(el => el.classList.remove('active'));
@@ -3295,7 +3381,7 @@ export function renderDashboardHtml(initialState?: any): string {
       const activeSec = document.getElementById('tab-content-' + tabId);
       const activeBtn = document.getElementById('tab-btn-' + tabId);
       if (activeSec) activeSec.classList.remove('hidden');
-      if (activeBtn) activeBtn.classList.add('active');
+      if (activeBtn) { activeBtn.classList.add('active'); activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); }
 
       if (tabId === 'manual') {
         renderManualTable();
