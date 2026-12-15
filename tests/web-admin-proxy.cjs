@@ -37,7 +37,7 @@ async function main() {
   assert.equal(isWebAdminPathAllowed('PUT', 'records/official/123'), true);
   assert.equal(isWebAdminPathAllowed('DELETE', 'recent-changes'), true);
   assert.equal(isWebAdminPathAllowed('GET', 'error-logs'), true);
-  assert.equal(isWebAdminPathAllowed('POST', 'cleanup'), false);
+  assert.equal(isWebAdminPathAllowed('POST', 'cleanup'), true);
   assert.equal(isWebAdminPathAllowed('GET', 'records/parallel/USD/extra'), false);
   assert.equal(isWebAdminPathAllowed('GET', 'records/../config'), false);
   assert.equal(isWebAdminPathAllowed('GET', 'weekly-harvest/data'), true);
@@ -53,9 +53,23 @@ async function main() {
   assert.equal(isWebAdminPathAllowed('POST', 'config'), false);
   assert.equal(isWebAdminPathAllowed('GET', 'config'), false);
   assert.equal(isWebAdminPathAllowed('POST', 'telegram/send-code'), false);
-  assert.equal(isWebAdminPathAllowed('POST', 'telegram/official-broadcast'), false);
+  assert.equal(isWebAdminPathAllowed('POST', 'telegram/official-broadcast'), true);
   assert.equal(isWebAdminPathAllowed('POST', 'facebook/test-broadcast'), false);
-  assert.equal(isWebAdminPathAllowed('POST', 'refresh'), false);
+  assert.equal(isWebAdminPathAllowed('POST', 'refresh'), true);
+  assert.equal(isWebAdminPathAllowed('GET', 'stats'), true);
+  assert.equal(isWebAdminPathAllowed('GET', 'cbl-status'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'cbl-toggle'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'refresh-official'), true);
+  assert.equal(isWebAdminPathAllowed('GET', 'system-report'), true);
+  assert.equal(isWebAdminPathAllowed('GET', 'diagnostics'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'clear-ram'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'clear-queue'), true);
+  assert.equal(isWebAdminPathAllowed('GET', 'live-feed'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'manual-extract'), true);
+  assert.equal(isWebAdminPathAllowed('GET', 'refresh'), false);
+  assert.equal(isWebAdminPathAllowed('POST', 'stats'), false);
+  assert.equal(isWebAdminPathAllowed('POST', 'telegram/test-broadcast'), false);
+  assert.equal(isWebAdminPathAllowed('GET', 'tracking/logs'), false);
 
   // Fake Web internal door capturing what the proxy forwards.
   const seen = [];

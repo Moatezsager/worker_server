@@ -35,6 +35,20 @@ const ALLOWLIST: Array<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^telegram\/bot-config$/ },
   { method: "GET", pattern: /^api-stats$/ },
   { method: "POST", pattern: /^api-config$/ },
+  // Overview, central bank, Web report and advanced tools.
+  { method: "GET", pattern: /^stats$/ },
+  { method: "POST", pattern: /^refresh$/ },
+  { method: "POST", pattern: /^cleanup$/ },
+  { method: "GET", pattern: /^cbl-status$/ },
+  { method: "POST", pattern: /^cbl-toggle$/ },
+  { method: "POST", pattern: /^refresh-official$/ },
+  { method: "POST", pattern: /^telegram\/official-broadcast$/ },
+  { method: "GET", pattern: /^system-report$/ },
+  { method: "GET", pattern: /^diagnostics$/ },
+  { method: "POST", pattern: /^clear-ram$/ },
+  { method: "POST", pattern: /^clear-queue$/ },
+  { method: "GET", pattern: /^live-feed$/ },
+  { method: "POST", pattern: /^manual-extract$/ },
 ];
 
 export function isWebAdminPathAllowed(method: string, path: string): boolean {
@@ -78,7 +92,7 @@ export async function webAdminProxyHandler(req: Request, res: Response): Promise
         "User-Agent": "Dollar-Price-Worker/1.0",
       },
       body: req.method === "GET" || req.method === "DELETE" ? undefined : JSON.stringify(req.body || {}),
-      signal: AbortSignal.timeout(/^(weekly-harvest\/send-telegram|telegram\/test-|extract$|fetch-essale$|rates$)/.test(path) ? 50000 : 15000),
+      signal: AbortSignal.timeout(/^(weekly-harvest\/send-telegram|telegram\/test-|telegram\/official-broadcast$|extract$|fetch-essale$|rates$|manual-extract$|refresh-official$|cleanup$|diagnostics$|system-report$)/.test(path) ? 50000 : 15000),
     });
     const text = await upstream.text();
     res.status(upstream.status);

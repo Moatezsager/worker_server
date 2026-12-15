@@ -2098,6 +2098,42 @@ export function renderDashboardHtml(initialState?: any): string {
         <button class="btn btn-primary btn-sm" onclick="saveApiConfig()">حفظ سياسة الوصول</button>
       </div>
       <div id="visitors-api-requests" style="margin-bottom:18px;"></div>
+
+      <div class="section-kicker" style="color:#38bdf8; margin-top:18px;">نظرة عامة Web</div>
+      <div id="visitors-overview" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
+        <button class="btn btn-secondary btn-sm" onclick="loadWebOverview()">تحديث النظرة العامة</button>
+        <button class="btn btn-primary btn-sm" onclick="requestWebRefresh()">طلب تحديث الأسعار من Worker</button>
+        <button class="btn btn-secondary btn-sm" onclick="runWebCleanup()">تنظيف السجلات القديمة</button>
+      </div>
+
+      <div class="section-kicker" style="color:#38bdf8;">المصرف المركزي</div>
+      <div style="font-size:11.5px; color:#94a3b8; margin-bottom:8px;">الحالة أدناه كما يعيدها موقع الزوار (حالة محلية قديمة)، وليست حالة مهمة Worker الحية. مهمة Worker تعمل 09:00–11:00 بتوقيت طرابلس وتحفظ مرة واحدة يومياً، ومفتاحها وأزرارها في تبويبي المهام والأسعار.</div>
+      <div id="visitors-cbl" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
+        <button class="btn btn-secondary btn-sm" onclick="loadCblStatus()">تحديث الحالة</button>
+        <button class="btn btn-secondary btn-sm" id="cbl-toggle-btn" onclick="toggleCbl()">تفعيل/إيقاف في موقع الزوار</button>
+        <button class="btn btn-primary btn-sm" onclick="refreshOfficial()">طلب تحديث الأسعار الرسمية</button>
+        <button class="btn btn-secondary btn-sm" onclick="broadcastOfficial()">نشر النشرة الرسمية تلغرام</button>
+      </div>
+
+      <div class="section-kicker" style="color:#38bdf8;">تقرير Web</div>
+      <button class="btn btn-secondary btn-sm" onclick="loadWebReport()" style="margin-bottom:8px;">تحديث التقرير</button>
+      <div id="visitors-report" style="font-size:12.5px; color:#cbd5e1; margin-bottom:18px;">جاري التحميل…</div>
+
+      <div class="section-kicker" style="color:#38bdf8;">أدوات متقدمة</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <button class="btn btn-secondary btn-sm" onclick="runWebDiagnostics()">تشغيل التشخيص</button>
+        <button class="btn btn-secondary btn-sm" onclick="clearWebRam()">تنظيف ذاكرة Web</button>
+        <button class="btn btn-secondary btn-sm" onclick="clearWebQueue()">تفريغ طابور الرسائل</button>
+        <button class="btn btn-secondary btn-sm" onclick="loadLiveFeed()">تحديث البث الحي</button>
+      </div>
+      <div id="visitors-diagnostics" style="margin-bottom:12px;"></div>
+      <div class="form-group">
+        <label class="form-label" for="live-feed-search">بحث في البث الحي (قناة أو نص أو حالة)</label>
+        <input type="text" id="live-feed-search" class="form-input" oninput="renderLiveFeed()">
+      </div>
+      <div id="visitors-live-feed" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
     </div>
 
     <!-- TAB 4: JOBS (8) -->
@@ -2743,7 +2779,7 @@ export function renderDashboardHtml(initialState?: any): string {
       if (visitorsLoaded && !force) return;
       visitorsLoaded = true;
       visitorsError('');
-      const results = await Promise.allSettled([loadVisitorMessages(), loadVisitorAnalytics(), loadVisitorPush(), loadVisitorBroadcast(), loadVisitorRecords(), loadVisitorChanges(), loadVisitorErrorLogs(), loadWeeklyHarvest(), loadBotStatus(), loadApiStats()]);
+      const results = await Promise.allSettled([loadVisitorMessages(), loadVisitorAnalytics(), loadVisitorPush(), loadVisitorBroadcast(), loadVisitorRecords(), loadVisitorChanges(), loadVisitorErrorLogs(), loadWeeklyHarvest(), loadBotStatus(), loadApiStats(), loadWebOverview(), loadCblStatus(), loadWebReport(), loadLiveFeed()]);
       const failed = results.find(r => r.status === 'rejected');
       if (failed) visitorsError(failed.reason && failed.reason.message ? failed.reason.message : 'تعذر جلب بعض بيانات الزوار.');
     }
@@ -3101,6 +3137,154 @@ export function renderDashboardHtml(initialState?: any): string {
         });
         showToast(data.persisted ? 'تم حفظ الإعدادات وتطبيقها.' : 'طُبقت محلياً وتعذرت المزامنة مع قاعدة البيانات.');
         await loadApiStats();
+      } catch (e) { showToast(e.message, true); }
+    }
+
+    async function loadWebOverview() {
+      const box = document.getElementById('visitors-overview');
+      const s = await webAdminFetch('stats');
+      const cell = (label, value) => '<div style="border:1px solid #1e293b; border-radius:8px; padding:8px;"><div style="color:#94a3b8; font-size:11px;">' + label + '</div><strong style="color:#e2e8f0;">' + escapeHtml(value ?? '—') + '</strong></div>';
+      box.innerHTML = '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px;">' +
+        cell('الزوار الآن', s.onlineUsers) + cell('العملات والأصناف', s.termsCount) +
+        cell('ذاكرة Web (MB)', s.memoryUsage ? Math.round(s.memoryUsage.heapUsed / 1048576) : null) +
+        cell('تثبيت التطبيق اليوم', s.installs && s.installs.today) +
+        cell('قاعدة البيانات', s.dbConnected === true ? 'متصلة' : s.dbConnected === false ? 'تعذر التحقق' : 'غير متحقق') +
+        cell('آخر تحديث أسعار', s.lastRateUpdate || s.lastSuccessfulScrape) +
+        cell('سجلات الموازي', s.dbStats && s.dbStats.parallelRatesCount) +
+        cell('السجلات الرسمية', s.dbStats && s.dbStats.officialRatesCount) +
+        cell('تغيرات الأسعار', s.dbStats && s.dbStats.priceChangesCount) +
+        cell('سجل الأخطاء', s.dbStats && s.dbStats.errorLogsCount) + '</div>';
+    }
+    async function requestWebRefresh() {
+      try {
+        const data = await webAdminFetch('refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        showToast(data.message || 'قبل Worker طلب التحديث.');
+        await loadWebOverview();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function runWebCleanup() {
+      if (!confirm('تشغيل تنظيف السجلات القديمة في موقع الزوار؟ سيُحتفظ بقراءات آخر 30 يوماً وملخصات ما قبلها.')) return;
+      try {
+        const data = await webAdminFetch('cleanup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        showToast(data.message || 'أُرسلت مهمة التنظيف.');
+        await loadWebOverview();
+      } catch (e) { showToast(e.message, true); }
+    }
+    let cblEnabled = null;
+    async function loadCblStatus() {
+      const box = document.getElementById('visitors-cbl');
+      const data = await webAdminFetch('cbl-status');
+      const st = data.status || data;
+      cblEnabled = st.enabled === true;
+      const rates = st.rates ? Object.entries(st.rates).slice(0, 20).map(([code, value]) =>
+        '<span style="border:1px solid #1e293b; border-radius:6px; padding:2px 8px;" dir="ltr">' + escapeHtml(code) + ': ' + escapeHtml(value) + '</span>').join(' ') : '';
+      box.innerHTML = 'الحالة في موقع الزوار: <strong>' + (cblEnabled ? 'مفعّلة' : 'متوقفة') + '</strong>' +
+        ' · جُلبت اليوم: ' + (st.isTodayFetched ? 'نعم' : 'لا') +
+        ' · داخل نافذة العمل: ' + (st.isInActiveWindow ? 'نعم' : 'لا') +
+        ' · عطلة نهاية أسبوع: ' + (st.isWeekend ? 'نعم' : 'لا') +
+        '<br>توقيت ليبيا: ' + escapeHtml([st.currentLibyaDate, st.currentLibyaTime].filter(Boolean).join(' ')) +
+        ' · آخر جلب رسمي: ' + escapeHtml(st.lastOfficialFetchDate || '—') +
+        ' · آخر نشر رسمي: ' + escapeHtml(st.lastOfficialBroadcastDate || '—') +
+        (rates ? '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">' + rates + '</div>' : '');
+      document.getElementById('cbl-toggle-btn').textContent = cblEnabled ? 'إيقاف في موقع الزوار' : 'تفعيل في موقع الزوار';
+    }
+    async function toggleCbl() {
+      if (cblEnabled === null) { showToast('حدّث الحالة أولاً.', true); return; }
+      try {
+        const data = await webAdminFetch('cbl-toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: !cblEnabled }) });
+        showToast(data.message || 'تم تغيير الحالة في موقع الزوار.');
+        await loadCblStatus();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function refreshOfficial() {
+      if (!confirm('طلب تحديث الأسعار الرسمية من المصرف المركزي الآن؟ مهمة Worker ترفض خارج 09:00–11:00 أو بعد حفظ اليوم.')) return;
+      try {
+        const data = await webAdminFetch('refresh-official', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        showToast(data.message || 'تم طلب تحديث الأسعار الرسمية.');
+        await loadCblStatus();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function broadcastOfficial() {
+      if (!confirm('نشر نشرة الأسعار الرسمية على قنوات تلغرام الآن؟')) return;
+      try {
+        const data = await webAdminFetch('telegram/official-broadcast', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        showToast(data.message || 'تم إرسال النشرة الرسمية.');
+        await loadCblStatus();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function loadWebReport() {
+      const box = document.getElementById('visitors-report');
+      const r = await webAdminFetch('system-report');
+      const h = r.system_health || {}; const db = r.database_status || {}; const net = r.network_stats || {};
+      const row = (label, value) => '<div style="display:flex; justify-content:space-between; gap:8px; border-bottom:1px solid #1e293b; padding:5px 0;"><span style="color:#94a3b8;">' + label + '</span><strong style="color:#e2e8f0;">' + escapeHtml(value ?? 'غير متاح') + '</strong></div>';
+      box.innerHTML =
+        row('وقت التقرير', r.generated_at ? new Date(r.generated_at).toLocaleString('ar-LY') : null) +
+        row('مدة تشغيل Web', h.uptime_formatted) +
+        row('الذاكرة Heap (MB)', h.memory_mb && h.memory_mb.heap_used) +
+        row('إجمالي RSS (MB)', h.memory_mb && h.memory_mb.rss) +
+        row('إصدار Node', h.node_version) +
+        row('قراءة Supabase', db.supabase && db.supabase.connected === true ? 'ناجحة' : db.supabase && db.supabase.connected === false ? 'تعذر التحقق' : null) +
+        row('سجلات الموازي / الرسمي', db.supabase && db.supabase.stats ? (db.supabase.stats.parallel_rates ?? '—') + ' / ' + (db.supabase.stats.official_rates ?? '—') : null) +
+        row('رسائل الزوار / مشتركو Push', db.sqlite ? (db.sqlite.visitor_messages_count ?? '—') + ' / ' + (db.sqlite.push_subscriptions_count ?? '—') : null) +
+        row('اتصالات Socket.IO', net.active_websocket_connections) +
+        row('طلبات API العامة / المميزة', (net.public_api_requests ?? '—') + ' / ' + (net.premium_api_requests ?? '—')) +
+        row('العناوين المحظورة مؤقتاً', net.banned_ips_count) +
+        row('الدولار / اليورو الرسمي', r.central_bank_status ? (r.central_bank_status.usd_official ?? '—') + ' / ' + (r.central_bank_status.eur_official ?? '—') : null) +
+        '<details style="margin-top:8px;"><summary style="cursor:pointer; color:#94a3b8;">البيانات التشخيصية الكاملة JSON</summary><pre dir="ltr" style="white-space:pre-wrap; word-break:break-word; font-size:11px; color:#cbd5e1;">' + escapeHtml(JSON.stringify(r, null, 2)) + '</pre></details>';
+    }
+    async function runWebDiagnostics() {
+      const box = document.getElementById('visitors-diagnostics');
+      box.innerHTML = '<div style="color:#64748b; font-size:12px;">جاري التشخيص…</div>';
+      try {
+        const data = await webAdminFetch('diagnostics');
+        box.innerHTML = '<pre dir="ltr" style="white-space:pre-wrap; word-break:break-word; font-size:11px; color:#cbd5e1; border:1px solid #1e293b; border-radius:8px; padding:10px;">' + escapeHtml(JSON.stringify(data, null, 2)) + '</pre>';
+      } catch (e) { box.innerHTML = '<div style="color:#fda4af; font-size:12.5px;">' + escapeHtml(e.message) + '</div>'; }
+    }
+    async function clearWebRam() {
+      if (!confirm('تنظيف ذاكرة موقع الزوار وكاشه الداخلي؟')) return;
+      try {
+        const data = await webAdminFetch('clear-ram', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        showToast(data.message || 'تم تنظيف الذاكرة.');
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function clearWebQueue() {
+      if (!confirm('تفريغ طابور الرسائل والبث الحي في موقع الزوار؟')) return;
+      try {
+        const data = await webAdminFetch('clear-queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        showToast(data.message || 'تم تفريغ الطابور.');
+        await loadLiveFeed();
+      } catch (e) { showToast(e.message, true); }
+    }
+    let liveFeedItems = [];
+    async function loadLiveFeed() {
+      const data = await webAdminFetch('live-feed');
+      liveFeedItems = Array.isArray(data.feed) ? data.feed : [];
+      renderLiveFeed();
+    }
+    function renderLiveFeed() {
+      const box = document.getElementById('visitors-live-feed');
+      const query = (document.getElementById('live-feed-search').value || '').trim().toLowerCase();
+      const items = liveFeedItems.filter(m => !query || [m.channel, m.text, m.status].join(' ').toLowerCase().includes(query)).slice(0, 50);
+      if (!items.length) { box.innerHTML = '<div style="color:#64748b; font-size:12px;">لا رسائل في البث الحي مطابقة.</div>'; return; }
+      box.innerHTML = items.map(m => {
+        const index = liveFeedItems.indexOf(m);
+        const extracted = Array.isArray(m.extractedRates) && m.extractedRates.length
+          ? '<div style="color:#6ee7b7; margin-top:4px;" dir="ltr">' + escapeHtml(m.extractedRates.map(r => (r.code || '') + ': ' + (r.value ?? r.rate ?? '')).join(' · ')) + '</div>' : '';
+        return '<div style="border:1px solid #1e293b; border-radius:8px; padding:10px; margin-bottom:8px; font-size:12.5px;">' +
+          '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;"><strong style="color:#e2e8f0;">' + escapeHtml(m.channel || '') + '</strong>' +
+          '<span style="color:#94a3b8;">' + escapeHtml(m.time ? new Date(m.time).toLocaleString('ar-LY') : '') + ' · ' + escapeHtml(m.status || '') + '</span></div>' +
+          '<div style="color:#cbd5e1; white-space:pre-wrap; word-break:break-word; margin-top:4px;">' + escapeHtml(m.text || '') + '</div>' + extracted +
+          '<button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="manualExtractFeed(' + index + ')">استخراج وحفظ يدوي من هذه الرسالة</button></div>';
+      }).join('');
+    }
+    async function manualExtractFeed(index) {
+      const m = liveFeedItems[index];
+      if (!m) return;
+      if (!confirm('استخراج الأسعار من هذه الرسالة وحفظها في قاعدة البيانات وتحديث شاشات الزوار؟')) return;
+      try {
+        const data = await webAdminFetch('manual-extract', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: m.text, time: m.time, channel: m.channel }) });
+        showToast(data.message || 'تم الاستخراج اليدوي.');
+        await loadLiveFeed();
       } catch (e) { showToast(e.message, true); }
     }
 
