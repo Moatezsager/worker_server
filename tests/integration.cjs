@@ -163,6 +163,7 @@ async function main() {
   const adminAuth = f.load('server/middleware/auth.ts', { express, '../config': { appConfig: f.config } });
   assert.equal(adminAuth.validateAdminPassword('admin'), false);
   const token = adminAuth.createAdminSession('fixture', 'fixture').token;
+  assert.equal(adminAuth.extractAdminToken({ headers: {}, query: { token } }), '', 'Admin token in the query string is not accepted');
   const systemRoutes = f.load('server/routes/system.routes.ts', {
     express, '../state': { rates: f.rates }, '../config': { appConfig: f.config },
     '../utils/version': { serverStartTime: new f.Clock() }, '../../telegramClient': {},

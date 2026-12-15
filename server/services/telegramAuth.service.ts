@@ -132,7 +132,6 @@ export async function verifyTelegramLoginCode(phoneCode: string): Promise<{
   success: boolean;
   requires2FA: boolean;
   message: string;
-  sessionString?: string;
 }> {
   return withLoginVerification(async () => {
     const session = pendingSession;
@@ -171,8 +170,7 @@ export async function verifyTelegramLoginCode(phoneCode: string): Promise<{
       return {
         success: true,
         requires2FA: false,
-        message: "تم تسجيل الدخول بنجاح وحفظ جلسة تيليجرام السحابية الدائمة!",
-        sessionString
+        message: "تم تسجيل الدخول بنجاح وحفظ جلسة تيليجرام السحابية الدائمة!"
       };
     } catch (error: any) {
       const errorMsg = error?.errorMessage || error?.message || String(error);
@@ -206,7 +204,6 @@ export async function verifyTelegramLoginCode(phoneCode: string): Promise<{
 export async function verifyTelegram2FAPassword(password: string): Promise<{
   success: boolean;
   message: string;
-  sessionString: string;
 }> {
   return withLoginVerification(async () => {
     const session = pendingSession;
@@ -244,8 +241,7 @@ export async function verifyTelegram2FAPassword(password: string): Promise<{
 
       return {
         success: true,
-        message: "تم التحقق من كلمة المرور الثنائية بنجاح وحفظ جلسة تيليجرام السحابية الدائمة!",
-        sessionString
+        message: "تم التحقق من كلمة المرور الثنائية بنجاح وحفظ جلسة تيليجرام السحابية الدائمة!"
       };
     } catch (error: any) {
       const errorMsg = error?.errorMessage || error?.message || String(error);

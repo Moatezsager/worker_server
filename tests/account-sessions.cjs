@@ -199,7 +199,9 @@ test('Telegram OTP completion requires durable save and destroys the login clien
   await assert.rejects(auth.sendTelegramLoginCode({ phoneNumber: '+218900000001' }), /قيد التنفيذ/);
   await checking;
   assert.equal(initialized, 0); assert.equal(loginClient.connected, true);
-  fail = false; assert.equal((await auth.verifyTelegramLoginCode('12345')).success, true);
+  fail = false; const loginResult = await auth.verifyTelegramLoginCode('12345');
+  assert.equal(loginResult.success, true);
+  assert.equal('sessionString' in loginResult, false, 'Telegram session must never reach the browser');
   assert.equal(signIns, 1, 'Retrying persistence does not repeat a successful OTP authorization');
   assert.equal(initialized, 1); assert.equal(loginClient.connected, false);
 });

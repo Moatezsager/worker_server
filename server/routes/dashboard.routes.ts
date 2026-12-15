@@ -187,7 +187,6 @@ dashboardRouter.post("/api/auth/login", loginLimiter, async (req: Request, res: 
 
   return res.json({
     success: true,
-    token: session.token,
     expiresAt: session.expiresAt,
     message: "تم تسجيل الدخول بنجاح"
   });

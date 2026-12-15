@@ -160,7 +160,7 @@ export function clearFailedLogins(ip: string): void {
  */
 export function createAdminSession(ip: string, userAgent: string): AdminSession {
   const randomBytes = crypto.randomBytes(48).toString('hex');
-  const secretKey = process.env.API_HMAC_SECRET || process.env.WORKER_INTERNAL_SECRET || 'lyd-shield-master-key-2026';
+  const secretKey = process.env.API_HMAC_SECRET || process.env.WORKER_INTERNAL_SECRET || crypto.randomBytes(32).toString('hex');
   const signature = crypto.createHmac('sha256', secretKey).update(`${randomBytes}:${ip}`).digest('hex').substring(0, 16);
   const token = `${randomBytes}.${signature}`;
 
@@ -212,7 +212,7 @@ export function verifyAdminSession(token?: string | null): boolean {
 }
 
 /**
- * Extracts admin token from request (Bearer header, custom headers, cookies, or query)
+ * Extracts admin token from request (Bearer header, custom headers, or cookies; never the query string)
  */
 export function extractAdminToken(req: express.Request): string {
   // 1. Authorization header (Bearer)
@@ -233,14 +233,6 @@ export function extractAdminToken(req: express.Request): string {
   if (cookies.lyd_admin_token) return cookies.lyd_admin_token.trim();
   if (cookies.admin_session) return cookies.admin_session.trim();
   if (cookies.admin_token) return cookies.admin_token.trim();
-
-  // 4. Query param
-  if (typeof req.query.token === 'string' && req.query.token.trim()) {
-    return req.query.token.trim();
-  }
-  if (typeof req.query.admin_token === 'string' && req.query.admin_token.trim()) {
-    return req.query.admin_token.trim();
-  }
 
   return '';
 }

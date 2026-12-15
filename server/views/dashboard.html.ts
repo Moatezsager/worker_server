@@ -347,10 +347,7 @@ export function renderLoginHtml(options: LoginHtmlOptions = {}): string {
 
         if (res.ok && data.success) {
           btnText.textContent = 'تم التحقق، جارٍ الدخول...';
-          if (data.token) {
-            localStorage.setItem('lyd_admin_token', data.token);
-            document.cookie = 'lyd_admin_token=' + encodeURIComponent(data.token) + '; path=/; max-age=43200; SameSite=Lax';
-          }
+          localStorage.removeItem('lyd_admin_token'); // legacy cleanup; session lives in the HttpOnly cookie
           setTimeout(() => {
             window.location.reload();
           }, 300);
@@ -2553,21 +2550,6 @@ export function renderDashboardHtml(initialState?: any): string {
     // ─── AUTHENTICATED FETCH & SESSION INTERCEPTOR ───
     const originalFetch = window.fetch;
     window.fetch = async function(url, options = {}) {
-      options.headers = options.headers || {};
-      const token = localStorage.getItem('lyd_admin_token');
-      if (token) {
-        if (options.headers instanceof Headers) {
-          if (!options.headers.has('Authorization')) options.headers.set('Authorization', 'Bearer ' + token);
-          if (!options.headers.has('x-admin-token')) options.headers.set('x-admin-token', token);
-        } else if (Array.isArray(options.headers)) {
-          options.headers.push(['Authorization', 'Bearer ' + token]);
-          options.headers.push(['x-admin-token', token]);
-        } else {
-          if (!options.headers['Authorization']) options.headers['Authorization'] = 'Bearer ' + token;
-          if (!options.headers['x-admin-token']) options.headers['x-admin-token'] = token;
-        }
-      }
-
       const res = await originalFetch(url, options);
 
       // Handle session timeout / unauthorized
@@ -2575,7 +2557,6 @@ export function renderDashboardHtml(initialState?: any): string {
         stopPolling();
         stopFastWaPoll();
         localStorage.removeItem('lyd_admin_token');
-        document.cookie = 'lyd_admin_token=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT';
         showToast('انتهت صلاحية الجلسة، جارٍ التحويل لشاشة الدخول...', true);
         setTimeout(() => {
           window.location.reload();
