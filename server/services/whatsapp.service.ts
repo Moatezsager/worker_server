@@ -1,11 +1,39 @@
-import makeWASocket, {
-  DisconnectReason,
-  useMultiFileAuthState,
-  normalizeMessageContent,
-  fetchLatestBaileysVersion,
-  WAMessage,
-  WASocket
-} from '@whiskeysockets/baileys';
+import type { WAMessage, WASocket } from '@whiskeysockets/baileys';
+
+type BaileysModule = typeof import('@whiskeysockets/baileys');
+let cachedBaileysModule: BaileysModule | null = null;
+let baileysModulePromise: Promise<BaileysModule> | null = null;
+
+function tryRequireBaileys(): BaileysModule | null {
+  if (cachedBaileysModule) return cachedBaileysModule;
+  try {
+    if (typeof require === 'function') {
+      cachedBaileysModule = require('@whiskeysockets/baileys') as BaileysModule;
+      return cachedBaileysModule;
+    }
+  } catch {
+    // Node 20 throws ERR_REQUIRE_ESM for ESM packages; fall back to native import().
+  }
+  return null;
+}
+
+async function loadBaileys(): Promise<BaileysModule> {
+  const sync = tryRequireBaileys();
+  if (sync) return sync;
+  if (!baileysModulePromise) {
+    const nativeImport = new Function('specifier', 'return import(specifier);') as (specifier: string) => Promise<BaileysModule>;
+    baileysModulePromise = nativeImport('@whiskeysockets/baileys')
+      .then(mod => {
+        cachedBaileysModule = mod;
+        return mod;
+      })
+      .catch(err => {
+        baileysModulePromise = null;
+        throw err;
+      });
+  }
+  return baileysModulePromise;
+}
 import QRCode from 'qrcode';
 import pino from 'pino';
 import path from 'path';
@@ -472,7 +500,8 @@ class WhatsAppManager {
       }
       if (epoch !== this.connectionEpoch) return;
 
-      const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+      const baileys = await loadBaileys();
+      const { state, saveCreds } = await baileys.useMultiFileAuthState(AUTH_DIR);
       const persist = (write: () => Promise<void>): Promise<void> => {
         const operation = authFileWrite.catch(() => {}).then(write);
         authFileWrite = operation;
@@ -484,7 +513,7 @@ class WhatsAppManager {
         queueAuthBackup();
       };
       if (!cachedBaileysVersion) {
-        const result = await fetchLatestBaileysVersion().catch(() => ({
+        const result = await baileys.fetchLatestBaileysVersion().catch(() => ({
           version: [2, 3000, 1015901307] as [number, number, number],
           isLatest: true
         }));
@@ -496,13 +525,22 @@ class WhatsAppManager {
       const logger = pino({ level: 'silent' });
 
       // Step 2: Clean up previous socket if exists before creating new one
-      // Step 2: Clean up previous socket if exists before creating new one
       await this.teardownSocket(false);
       if (epoch !== this.connectionEpoch) return;
 
       // Step 3: Instantiate socket
       if (this.closing || !await ensureAccountLease()) return;
-      const makeSocketFn = (makeWASocket as any).default || makeWASocket;
+      const makeSocketFn =
+        typeof (baileys as any).default === 'function'
+          ? (baileys as any).default
+          : typeof (baileys as any).default?.default === 'function'
+            ? (baileys as any).default.default
+            : (baileys as any).makeWASocket || baileys;
+      const DisconnectReason = baileys.DisconnectReason || {
+        connectionReplaced: 440,
+        loggedOut: 401,
+        restartRequired: 515
+      };
       const sock: WASocket = makeSocketFn({
         version,
         logger,
@@ -699,7 +737,8 @@ class WhatsAppManager {
   }
 
   private extractMessageText(rawMessage: WAMessage['message']): string {
-    let mObj = normalizeMessageContent(rawMessage);
+    const normalize = (cachedBaileysModule || tryRequireBaileys())?.normalizeMessageContent;
+    let mObj = normalize ? normalize(rawMessage) : rawMessage;
     if (!mObj) return '';
 
     // Unwrap edited / child / documentWithCaption messages in Baileys v7
@@ -708,8 +747,8 @@ class WhatsAppManager {
       (mObj as any)?.documentWithCaptionMessage?.message ||
       (mObj as any)?.associatedChildMessage?.message ||
       (mObj as any)?.groupStatusMentionMessage?.message;
-    if (nested) {
-      mObj = normalizeMessageContent(nested) || mObj;
+    if (nested && normalize) {
+      mObj = normalize(nested) || mObj;
     }
 
     return (
