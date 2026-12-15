@@ -432,7 +432,8 @@ export function refreshSavedParallelRates(updates?: { id: string; newVal: number
   return refresh;
 }
 
-export function commitParallelRates(extracted: { code: string; value: number; time: number; source: string }[], isManual = false) {
+export function commitParallelRates(extracted: { code: string; value: number; time: number; source: string }[], isManual = false,
+  { strictSourceTime = false } = {}) {
   const write = parallelWrite.then(async () => {
     const baseline = structuredClone(rates);
     await mergeSavedParallelRates(baseline);
@@ -449,7 +450,7 @@ export function commitParallelRates(extracted: { code: string; value: number; ti
       }
       const lastTime = Math.max(Date.parse(candidate.lastChanged.parallel[term.id] || '') || 0,
         observed[term.id] || lastObserved[term.id] || 0);
-      if (!isManual && (entry.time < lastTime || observed[term.id] !== undefined)) continue;
+      if (!isManual && (entry.time < lastTime || strictSourceTime && entry.time === lastTime || observed[term.id] !== undefined)) continue;
       const oldVal = candidate.parallel[term.id];
       const isCheck = CHECK_TRIO.includes(term.id as typeof CHECK_TRIO[number]);
       const maxDeviation = term.id === 'USD' || term.id === 'EUR' || isCheck ? 0.03

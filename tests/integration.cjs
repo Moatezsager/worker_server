@@ -36,6 +36,48 @@ async function main() {
   assert.equal(jobStateWrites, 0, 'Scheduler status never writes an unused Supabase checkpoint');
   console.log('PASS job status and sanitized errors remain available without Supabase writes');
 
+  const beforeWatchdogTest = f.now();
+  const callbacks = new Map();
+  let alerts = 0, automatic = 0, official = 0, checkOfficial = false;
+  const health = { telegram: { lastValidAt: 0 }, whatsapp: { lastValidAt: 0 } };
+  const nightSource = {
+    ...source, isTelegramFetchEnabled: true, sourceHealth: health,
+    getTelegramFetchWindow(now = new f.Clock()) {
+      const { dateStr, hour } = f.helper.getLibyaTimeInfo(now);
+      return { active: hour >= 9 && hour < 23, openedAt: Date.parse(dateStr + 'T09:00:00+02:00') };
+    },
+    getCblStatusInfo: () => ({ enabled: true, isInActiveWindow: checkOfficial, isTodayFetched: false }),
+    fetchOfficialRates: async () => { official++; return false; }
+  };
+  nightSource.fetchAutomaticTelegramRates = async () => { if (nightSource.getTelegramFetchWindow().active) automatic++; return null; };
+  const night = f.load('server/schedulers/tasks.scheduler.ts', {
+    '../services/maintenance.service': { monitorMemory() {}, cleanupUserLogs() {} },
+    '../services/db.service': { cleanupOldData: async () => {}, logErrorArabic: async () => {} },
+    '../services/scraper.service': nightSource, '../state': { rates: f.rates },
+    '../services/social.service': { getOrInitTelegramManager: () => ({ sendMessage: async () => { alerts++; return true; } }) },
+    '../../telegramClient': {}, '../services/whatsapp.service': {}, '../utils/logger': f.logger
+  }, { setInterval(fn, ms) { callbacks.set(ms, fn); return {}; }, setTimeout, clearTimeout });
+  night.initBackgroundTasks(3000);
+  const tick = time => f.advance(Date.parse(time) - f.now());
+  const watchdog = callbacks.get(30 * 60000);
+  const refresh = callbacks.get(10 * 60000);
+  tick('2026-10-12T22:30:00Z');
+  await watchdog(); await refresh();
+  assert.equal(alerts, 0); assert.equal(automatic, 0);
+  tick('2026-10-13T07:00:00Z'); checkOfficial = true;
+  await watchdog(); await refresh();
+  assert.equal(alerts, 0); assert.equal(automatic, 1); assert.equal(official, 1);
+  tick('2026-10-13T11:05:00Z'); health.whatsapp.lastValidAt = f.now();
+  await watchdog(); await watchdog();
+  assert.equal(alerts, 1, 'Four open hours are required and WhatsApp success does not mask a Telegram outage');
+  health.telegram.lastValidAt = f.now();
+  tick('2026-10-13T15:10:00Z');
+  await watchdog();
+  assert.equal(alerts, 2, 'A later independent outage may alert after a real Telegram recovery');
+  night.stopBackgroundTasks();
+  f.advance(beforeWatchdogTest - f.now());
+  console.log('PASS Telegram-only monitoring hours, alert deduplication and independent official schedule');
+
   const internal = f.load('server/routes/internal.routes.ts', {
     express, 'express-rate-limit': require('express-rate-limit'),
     '../schedulers/tasks.scheduler': scheduler, '../services/scraper.service': source,
@@ -81,9 +123,11 @@ async function main() {
     if (root === process.env.WEB_PROJECT_PATH) mocks['../../shared/developerApi'] = f.load(path.join(root, 'shared/developerApi.ts'));
     const security = f.load(path.join(root, 'server/middleware/security.ts'), mocks,
       { process: { env: { CRON_SECRET: 'fixture-cleanup-only-secret' } } });
-    let cleanups = 0, fails = false;
+    let cleanups = 0, fails = false, telegramReads = 0;
+    const cronSource = { ...source, getTelegramFetchWindow: () => ({ active: false }),
+      fetchAutomaticTelegramRates: async () => { telegramReads++; return false; } };
     const cron = f.load(path.join(root, 'server/routes/cron.routes.ts'), {
-      express, '../middleware/security': security, '../state': { rates: f.rates }, '../services/scraper.service': source,
+      express, '../middleware/security': security, '../state': { rates: f.rates }, '../services/scraper.service': cronSource,
       '../services/worker-maintenance.service': { requestWorkerMaintenance: async () => { cleanups++; if (fails) throw Error('Fixture Worker dispatch failed'); } },
       '../services/db.service': { cleanupOldData: async () => { cleanups++; if (fails) throw Error('Fixture boundary read failed'); return { total_removed_rates: 2 }; } }
     }).default;
@@ -93,6 +137,12 @@ async function main() {
       assert.equal((await fetch(http.url + '/api/cleanup-db')).status, 403); assert.equal(cleanups, 0);
       assert.equal((await fetch(http.url + '/api/cleanup-db?key=fixture-cleanup-only-secret')).status, 403); assert.equal(cleanups, 0);
       const options = { headers: { 'x-cron-key': 'fixture-cleanup-only-secret' } };
+      if (root === process.cwd()) {
+        const quiet = await fetch(http.url + '/api/refresh-parallel', options);
+        assert.equal(quiet.status, 200);
+        assert.equal((await quiet.json()).skipped, 'telegram_quiet_hours');
+        assert.equal(telegramReads, 0);
+      }
       const response = await fetch(http.url + '/api/cleanup-db', options);
       if (root === process.env.WEB_PROJECT_PATH) { assert.equal(response.status, 202); assert.equal((await response.json()).success, true); }
       else { assert.equal(response.status, 200); assert.equal((await response.json()).details.total_removed_rates, 2); }

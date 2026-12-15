@@ -2,6 +2,7 @@ import cron, { ScheduledTask } from "node-cron";
 import { broadcastWeeklyReport } from "../services/reporting.service";
 import { cleanupLocalDatabase } from "../services/maintenance.service";
 import { delay } from "../utils/helpers";
+import { fetchAutomaticTelegramRates } from "../services/scraper.service";
 
 let isCronInitialized = false;
 const activeCronTasks: ScheduledTask[] = [];
@@ -47,6 +48,11 @@ export function initCronSchedulers() {
     timezone: "Africa/Tripoli"
   });
   activeCronTasks.push(cleanupTask);
+
+  const telegramOpeningTask = cron.schedule('0 9 * * *', async () => {
+    if (isCronInitialized) await fetchAutomaticTelegramRates();
+  }, { timezone: 'Africa/Tripoli' });
+  activeCronTasks.push(telegramOpeningTask);
 
   console.log(`[Cron] Successfully registered ${activeCronTasks.length} recurring cron jobs.`);
 }

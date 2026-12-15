@@ -1,7 +1,7 @@
 import express from "express";
 import { rates } from "../state";
 import { cleanupOldData } from "../services/db.service";
-import { fetchParallelRatesFromTelegram, fetchOfficialRates } from "../services/scraper.service";
+import { fetchAutomaticTelegramRates, getTelegramFetchWindow, fetchOfficialRates } from "../services/scraper.service";
 import { 
   extractProvidedCronKey, 
   isValidCronSecret, 
@@ -30,6 +30,10 @@ router.get("/refresh-parallel", cronParallelLimiter, async (req: express.Request
     return res.status(403).json({ success: false, error: "Forbidden: Invalid security key" });
   }
   
+  if (!getTelegramFetchWindow().active) {
+    return res.json({ success: true, skipped: 'telegram_quiet_hours' });
+  }
+
   console.log(`\n[Cron-Job] Refresh request received!`);
   
   try {
@@ -37,7 +41,7 @@ router.get("/refresh-parallel", cronParallelLimiter, async (req: express.Request
     const oldUsd = rates.parallel.USD;
 
     // 1. Fetch data from Telegram
-    const parallelUpdate = await fetchParallelRatesFromTelegram();
+    const parallelUpdate = await fetchAutomaticTelegramRates();
     
     if (parallelUpdate === true) {
       console.log(`[Cron-Job] Fetch completed (Changes: ${parallelUpdate}). Syncing with database...`);

@@ -6,7 +6,7 @@ import { logErrorArabic, logPriceChange, saveToSupabase, syncCheckRates, saveWor
 import { extractRatesWithAI } from './ai.service';
 import { broadcastOfficialRates, broadcastRateChanges, getOrInitTelegramManager, lastBroadcastState, lastOfficialBroadcastDate } from './social.service';
 import { fetchPublicChannelMessages } from '../../telegramClient';
-import { isSignificantChange, isProbablyDateOrTime, isNonPriceAnnouncement, isLineExecutionOrNonPrice } from '../utils/helpers';
+import { isSignificantChange, isProbablyDateOrTime, isNonPriceAnnouncement, isLineExecutionOrNonPrice, getLibyaTimeInfo } from '../utils/helpers';
 import { updateStats } from './reporting.service';
 import { recordIngestion } from './ingestion.service';
 
@@ -167,6 +167,7 @@ export const sourceHealth = {
   cbl: { lastReadAt: 0, lastValidAt: 0, lastError: '' }
 };
 export let lastAttemptTime = 0;
+let lastMorningTelegramDate = '';
 export let channelStatusTracker: Record<string, ChannelStatusInfo> = {};
 export let liveFeed: LiveFeedMessage[] = [];
 
@@ -835,7 +836,23 @@ export const extractRatesFromText = (originalText: string) => {
   return results;
 };
 
-export async function fetchParallelRatesFromTelegram(isManual: boolean = false): Promise<boolean | null> {
+export function getTelegramFetchWindow(now = new Date()) {
+  const { dateStr, hour, minute } = getLibyaTimeInfo(now);
+  const openedAt = Date.parse(dateStr + 'T09:00:00+02:00');
+  return { dateStr, hour, minute, openedAt, active: hour >= 9 && hour < 23 };
+}
+
+export function fetchAutomaticTelegramRates(): Promise<boolean | null> {
+  return fetchParallelRatesFromTelegram(false, true);
+}
+
+export async function fetchParallelRatesFromTelegram(isManual: boolean = false, automatic = false): Promise<boolean | null> {
+  const now = Date.now();
+  const window = automatic ? getTelegramFetchWindow(new Date(now)) : null;
+  if (window && !window.active) return null;
+  const morning = window?.hour === 9 && lastMorningTelegramDate !== window.dateStr;
+  // The 09:00 cron, startup and periodic scheduler can all reach the same opening slot.
+  if (window?.hour === 9 && window.minute < 10 && !morning) return null;
   console.log(`\n[Scraper] Starting parallel rates fetch at ${new Date().toISOString()}`);
   
   if (!isTelegramFetchEnabled && !isManual) {
@@ -848,13 +865,13 @@ export async function fetchParallelRatesFromTelegram(isManual: boolean = false):
     return null;
   }
   
-  const now = Date.now();
   if (now - lastAttemptTime < 2 * 60 * 1000) {
     const remaining = Math.ceil((2 * 60 * 1000 - (now - lastAttemptTime)) / 1000);
     console.log(`[Scraper] Too soon since last attempt, skipping... (${remaining}s remaining)`);
     return null;
   }
   
+  if (morning) lastMorningTelegramDate = window.dateStr;
   lastAttemptTime = now;
   isScraping = true;
   console.log("[Scraper] Lock acquired, starting extraction...");
@@ -901,7 +918,8 @@ export async function fetchParallelRatesFromTelegram(isManual: boolean = false):
       const startOfTodayLibya = new Date(`${libyaDateStr}T00:00:00+02:00`).getTime();
       // ─────────────────────────────────────────────────────────────────────────────
       
-      console.log(`[Scraper] Filtering messages sent after: ${new Date(startOfTodayLibya).toISOString()} (Start of today in Libya time: ${libyaDateStr})`);
+      const messageCutoff = morning ? window.openedAt - 10 * 3600000 : startOfTodayLibya;
+      console.log(`[Scraper] Filtering messages since ${new Date(messageCutoff).toISOString()} (morning catch-up=${morning})`);
 
       const mgr = getOrInitTelegramManager();
       if (mgr) {
@@ -909,8 +927,9 @@ export async function fetchParallelRatesFromTelegram(isManual: boolean = false):
         
         const gramJsResults: Array<{ status: 'fulfilled'; value: { channel: string; messages: { text: string; date: number }[] } } | { status: 'rejected'; reason: { channel: string; error: any } }> = [];
         for (const channel of channels) {
+          if (automatic && !getTelegramFetchWindow().active) break;
           try {
-            // Fetch last 4 messages per channel as requested
+            // Keep the read bounded to the latest messages in each channel.
             const messages = await mgr.fetchMessages(channel, 4);
             gramJsResults.push({ status: 'fulfilled', value: { channel, messages } });
             // Small pause between channels to keep MTProto connection calm and avoid flood wait
@@ -939,7 +958,7 @@ export async function fetchParallelRatesFromTelegram(isManual: boolean = false):
               
               let skippedOldCount = 0;
               for (const msg of messages) {
-                if (msg.date < startOfTodayLibya) {
+                if (msg.date < messageCutoff || (morning && (!Number.isFinite(msg.date) || msg.date > Date.now()))) {
                   skippedOldCount++;
                   continue;
                 }
@@ -1052,7 +1071,7 @@ export async function fetchParallelRatesFromTelegram(isManual: boolean = false):
         // Newest first: rejected quotes must not hide a valid newer-than-saved alternative.
         const collectedUpdates = await commitParallelRates(foundKeys.flatMap(code =>
           priceHistory[code].map(entry => ({ code, value: entry.value, time: entry.time, source: entry.channel }))
-        ));
+        ), false, { strictSourceTime: morning });
         const anyChanged = collectedUpdates.length > 0;
         const validUnchangedPrice = foundKeys.some(code => latestRates[code] === rates.parallel[code] &&
           latestTimes[code] <= Date.now() + 300000 &&

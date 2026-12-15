@@ -20,7 +20,7 @@ import {
 import { loadConfigFromSupabase } from "./config";
 import { loadRecentBroadcastTimestamps, loadBroadcastQueueState, flushBroadcastQueueState, stopSocialPublishing } from "./services/social.service";
 import { initStatsIfEmpty } from "./services/reporting.service";
-import { fetchParallelRatesFromTelegram, loadCblStateFromSupabase } from "./services/scraper.service";
+import { fetchAutomaticTelegramRates, loadCblStateFromSupabase } from "./services/scraper.service";
 import { whatsappManager, restoreAuthFromStorage, backupAuthToStorage } from "./services/whatsapp.service";
 import { activeClient, initializeTelegram, disconnectTelegram } from "../telegramClient";
 import { restoreTelegramSession } from './services/telegramSession.service';
@@ -312,17 +312,7 @@ export async function startWorkerServer() {
         console.log("[Worker Startup] Waiting 3s for networks and sessions to settle...");
         await new Promise((resolve) => setTimeout(resolve, 3000));
 
-        const libyaFormatter = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Tripoli", hour: "numeric", hourCycle: "h23" });
-        const currentLibyaHour = parseInt(libyaFormatter.format(new Date()), 10);
-
-        if (currentLibyaHour >= 1 && currentLibyaHour < 7) {
-          console.log(`[Worker Startup] Skipping initial scrape during quiet hours (Hour ${currentLibyaHour} Libya Time).`);
-        } else {
-          console.log("[Worker Startup] Triggering initial rates verification...");
-          const parallelChanged = await fetchParallelRatesFromTelegram();
-
-          if (parallelChanged) console.log("[Worker Startup] Sources saved updated rates.");
-        }
+        if (await fetchAutomaticTelegramRates()) console.log("[Worker Startup] Sources saved updated rates.");
       }, { timeoutMs: 60000 });
     })();
 

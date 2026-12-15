@@ -2,10 +2,11 @@ import { monitorMemory, cleanupUserLogs } from "../services/maintenance.service"
 import { cleanupOldData, logErrorArabic } from "../services/db.service";
 import { 
   fetchOfficialRates, 
-  fetchParallelRatesFromTelegram, 
+  fetchAutomaticTelegramRates,
   getCblStatusInfo,
-  lastSuccessfulFetchTime, 
-  setLastSuccessfulFetchTime, 
+  getTelegramFetchWindow,
+  isTelegramFetchEnabled,
+  sourceHealth,
   clearLiveFeed 
 } from "../services/scraper.service";
 import { rates } from "../state";
@@ -268,23 +269,23 @@ export function initBackgroundTasks(port: number) {
   activeIntervals.push(dbCleanupInterval);
 
   // 4. Admin Watchdog: alerts if no successful scrape for > 4 hours during active market hours
+  let alertedForTelegramBaseline = 0;
   const adminWatchdogInterval = setInterval(async () => {
     await runJobSafely('admin_watchdog', 'مراقب الطوارئ للجلب الآلي', async () => {
-      const libyaFormatter = new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Tripoli', hour: 'numeric', hourCycle: 'h23' });
-      const currentLibyaHour = parseInt(libyaFormatter.format(new Date()), 10);
-      
-      // Active market hours (09:00 - 01:00)
-      if (currentLibyaHour >= 9 || currentLibyaHour < 1) {
-        const hoursSinceSuccess = (Date.now() - (lastSuccessfulFetchTime || monitoringStartedAt)) / (1000 * 60 * 60);
-        if (hoursSinceSuccess > 4) {
+      const window = getTelegramFetchWindow();
+      if (window.active && isTelegramFetchEnabled) {
+        const baseline = Math.max(window.openedAt, sourceHealth.telegram.lastValidAt, monitoringStartedAt);
+        const hoursSinceSuccess = (Date.now() - baseline) / (1000 * 60 * 60);
+        if (hoursSinceSuccess > 4 && alertedForTelegramBaseline !== baseline) {
           console.warn(`[Watchdog] ⚠️ No successful scrape for ${hoursSinceSuccess.toFixed(1)} hours!`);
-          addLog('warn', 'مراقب الطوارئ', `لم يُسجّل جلب ناجح للسوق الموازي منذ ${hoursSinceSuccess.toFixed(1)} ساعة`, {
+          addLog('warn', 'مراقب الطوارئ', `لم يُسجّل جلب تيليجرام ناجح منذ ${hoursSinceSuccess.toFixed(1)} ساعة`, {
             stage: 'watchdog', hoursSinceSuccess: Number(hoursSinceSuccess.toFixed(1))
           });
           const tgMgr = getOrInitTelegramManager();
           if (tgMgr) {
             try {
-              await tgMgr.sendMessage('me', `⚠️ *تنبيه للمدير (Watchdog)* ⚠️\n\nيبدو أن هناك مشكلة في الجلب الآلي للسوق الموازي.\nمرت أكثر من 4 ساعات دون أي عملية جلب ناجحة.\n\nرجاءً تحقق من حالة السيرفر أو حساب التليجرام.`);
+              const sent = await tgMgr.sendMessage('me', `⚠️ *تنبيه للمدير (Watchdog)* ⚠️\n\nيبدو أن هناك مشكلة في الجلب الآلي من تيليجرام.\nمرت أكثر من 4 ساعات دون أي عملية جلب ناجحة.\n\nرجاءً تحقق من حالة السيرفر أو حساب التليجرام.`);
+              if (sent) alertedForTelegramBaseline = baseline;
             } catch (e) {
               console.error("[Watchdog] Failed to send alert message:", e);
             }
@@ -314,17 +315,7 @@ export function initBackgroundTasks(port: number) {
   // 6. Core Currency Rates Auto-Refresh (Every 10 mins)
   const ratesAutoRefreshInterval = setInterval(async () => {
     await runJobSafely('rates_auto_refresh', 'تحديث أسعار العملات والمعادن ومزامنة Supabase', async () => {
-      // Quiet hours check (01:00 to 07:00 Libya Time)
-      const libyaFormatter = new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Tripoli', hour: 'numeric', hourCycle: 'h23' });
-      const currentLibyaHour = parseInt(libyaFormatter.format(new Date()), 10);
-      
-      if (currentLibyaHour >= 1 && currentLibyaHour < 7) {
-        console.log(`[Auto-Refresh] Skipping scheduled update during quiet hours (${currentLibyaHour}:00 Libya Time). Market is sleeping.`);
-        return;
-      }
-
-      console.log("[Auto-Refresh] Triggering automatic rates update cycle...");
-      const parallelChanged = await fetchParallelRatesFromTelegram();
+      const parallelChanged = await fetchAutomaticTelegramRates();
       const cblInfo = typeof getCblStatusInfo === 'function' ? getCblStatusInfo() : null;
       const shouldCheckCbl = !cblInfo || (cblInfo.enabled && cblInfo.isInActiveWindow && !cblInfo.isTodayFetched);
       const officialChanged = shouldCheckCbl ? await fetchOfficialRates() : false;

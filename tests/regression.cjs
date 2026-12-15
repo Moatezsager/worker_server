@@ -1363,16 +1363,68 @@ test('Recent post recovery uses ISO for Supabase and milliseconds for SQLite', a
   assert.equal(filter[0], 'created_at'); assert.equal(filter[1], new f.Clock(f.now() - 3600000).toISOString());
   assert.equal(env.social.getBroadcastQueueStatus().recentPostsThisHour, 1);
 });
+test('Automatic Telegram sleeps in Tripoli and opens once with only recent, newer quotes', async () => {
+  const f = fixture();
+  const move = value => f.advance(Date.parse(value) - f.now());
+  const stamp = value => Date.parse(value);
+  const writes = [];
+  const db = dbService(f, query => {
+    if (query.table === 'parallel_rates' && query.op === 'insert') writes.push(query.args.insert[0][0]);
+    return { data: [], error: null };
+  });
+  f.rates.lastChanged.parallel = { USD: '2026-10-11T21:20:00Z', EUR: '2026-10-11T20:00:00Z' };
+  let reads = 0, terms = 0, messages = [];
+  const manager = { fetchMessages: async (_channel, limit) => { reads++; assert.equal(limit, 4); return messages; } };
+  const source = scraper(f, db, { getOrInitTelegramManager: () => manager }, undefined, undefined, {
+    appConfig: f.config, refreshExtractionTerms: async () => { terms++; }
+  }, { process: { memoryUsage: () => ({ rss: 0, heapUsed: 0 }) }, setTimeout(fn, ms) { if (ms === 250) queueMicrotask(fn); } });
+
+  move('2026-10-11T20:59:00Z');
+  assert.equal(source.getTelegramFetchWindow().active, true, '22:59 Tripoli is still open');
+  move('2026-10-11T21:00:00Z');
+  assert.equal(await source.fetchAutomaticTelegramRates(), null);
+  move('2026-10-12T06:55:00Z');
+  assert.equal(await source.fetchAutomaticTelegramRates(), null);
+  assert.equal(terms, 0); assert.equal(reads, 0, 'Night returns before config reads or Telegram I/O');
+  assert.equal(await source.fetchParallelRatesFromTelegram(), false, 'The manual path still reads Telegram at night');
+  assert.equal(reads, 1);
+
+  move('2026-10-12T07:00:00Z');
+  messages = [
+    { text: 'USD 9.80', date: stamp('2026-10-11T21:20:00Z') },
+    { text: 'EUR 10.51', date: stamp('2026-10-11T21:10:00Z') },
+    { text: 'EUR 10.60', date: stamp('2026-10-11T20:59:00Z') },
+    { text: 'EUR 10.80', date: stamp('2026-10-12T07:01:00Z') }
+  ];
+  assert.equal(await source.fetchAutomaticTelegramRates(), true);
+  assert.equal(reads, 2);
+  assert.equal(writes.length, 1);
+  assert.equal(f.rates.parallel.EUR, 10.51, 'The opening round can save a newer observation from before midnight');
+  assert.equal(f.rates.parallel.USD, 9.7, 'A quote at exactly the saved timestamp cannot replace the saved USD');
+  move('2026-10-12T07:06:00Z');
+  assert.equal(await source.fetchAutomaticTelegramRates(), null);
+  assert.equal(reads, 2, 'Startup and interval cannot repeat the opening round');
+  move('2026-10-12T07:10:00Z');
+  messages = [{ text: 'EUR 10.56', date: stamp('2026-10-11T21:30:00Z') }];
+  assert.equal(await source.fetchAutomaticTelegramRates(), false);
+  assert.equal(f.rates.parallel.EUR, 10.51, 'Regular rounds keep the previous midnight cutoff');
+  assert.equal(reads, 3);
+});
+
 test('Weekly scheduling waits until the complete Friday closes in Tripoli', async () => {
-  const f = fixture(), scheduled = [], waits = []; let attempts = 0;
+  const f = fixture(), scheduled = [], waits = []; let attempts = 0, openings = 0;
   const cron = f.load('server/schedulers/cron.scheduler.ts', {
     'node-cron': { schedule: (expression, work, options) => { scheduled.push({ expression, work, options }); return { stop() {}, destroy() {} }; } },
     '../services/reporting.service': { broadcastWeeklyReport: async () => { if (++attempts < 3) throw Error('Web temporarily unavailable'); } },
     '../utils/helpers': { delay: async ms => waits.push(ms) },
-    '../services/maintenance.service': { cleanupLocalDatabase() {} }
+    '../services/maintenance.service': { cleanupLocalDatabase() {} },
+    '../services/scraper.service': { fetchAutomaticTelegramRates: async () => { openings++; } }
   });
   cron.initCronSchedulers(); cron.initCronSchedulers();
-  assert.equal(scheduled.length, 2); assert.equal(scheduled[0].expression, '5 0 * * 6');
+  assert.equal(scheduled.length, 3); assert.equal(scheduled[0].expression, '5 0 * * 6');
+  assert.equal(scheduled[2].expression, '0 9 * * *');
+  assert.equal(scheduled[2].options.timezone, 'Africa/Tripoli');
+  await scheduled[2].work(); assert.equal(openings, 1);
   assert.equal(scheduled[0].options.timezone, 'Africa/Tripoli');
   await scheduled[0].work(); assert.equal(attempts, 3); assert.deepEqual(waits, [15000, 30000]);
   cron.stopCronSchedulers(); await scheduled[0].work(); assert.equal(attempts, 3, 'Shutdown prevents preparation retries');
