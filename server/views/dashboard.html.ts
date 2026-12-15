@@ -925,6 +925,65 @@ export function renderDashboardHtml(initialState?: any): string {
     .vis-card pre { overflow-x: auto; max-width: 100%; }
     .vis-card img, .vis-card canvas { max-width: 100%; height: auto; }
 
+
+    /* ─── VISITOR ANALYTICS (live KPIs, trend, breakdowns, visitor cards) ─── */
+    .vis-kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin-bottom: 12px; }
+    @media (min-width: 720px) { .vis-kpi-grid { grid-template-columns: repeat(3, minmax(0,1fr)); } }
+    .vis-kpi { border: 1px solid var(--border-strong); border-radius: 12px; padding: 12px; min-width: 0;
+      background: linear-gradient(160deg, rgba(56,189,248,.08), rgba(15,23,42,0) 55%); }
+    .vis-kpi-label { color: var(--text-muted); font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .vis-kpi-value { color: #f1f5f9; font-size: 30px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    .vis-kpi-sub { color: #94a3b8; font-size: 11.5px; margin-top: 2px; }
+    .vis-kpi-sub .up { color: #6ee7b7; font-weight: 700; }
+    .vis-kpi-sub .down { color: #fda4af; font-weight: 700; }
+    .vis-live-dot { width: 9px; height: 9px; border-radius: 999px; background: #34d399; flex: 0 0 auto;
+      box-shadow: 0 0 0 0 rgba(52,211,153,.55); animation: vis-pulse 2s infinite; }
+    @keyframes vis-pulse { 70% { box-shadow: 0 0 0 7px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
+    @media (prefers-reduced-motion: reduce) { .vis-live-dot { animation: none; } }
+    .vis-period { display: inline-flex; gap: 4px; background: rgba(15,23,42,.6); border: 1px solid var(--border-strong);
+      border-radius: 999px; padding: 4px; }
+    .vis-period button { min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 0; cursor: pointer;
+      background: transparent; color: var(--text-muted); font-size: 12.5px; font-weight: 700; touch-action: manipulation; }
+    .vis-period button.active { background: #0284c7; color: #fff; }
+    .vis-period button:focus-visible, .vis-subnav button:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+    .vis-trend-wrap { overflow-x: auto; padding-bottom: 4px; }
+    .vis-trend { display: flex; align-items: flex-end; justify-content: center; gap: 6px; height: 132px; min-width: 100%; padding-top: 18px; }
+    .vis-trend-day { flex: 1 0 26px; max-width: 84px; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+    .vis-trend-bars { display: flex; align-items: flex-end; gap: 2px; height: 96px; }
+    .vis-trend-bar { width: 9px; border-radius: 4px 4px 0 0; min-height: 2px; }
+    .vis-trend-bar.views { background: #38bdf8; }
+    .vis-trend-bar.visitors { background: #f59e0b; }
+    .vis-trend-label { color: #94a3b8; font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .vis-legend { display: flex; gap: 14px; flex-wrap: wrap; color: #94a3b8; font-size: 11.5px; margin: 6px 0 2px; }
+    .vis-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 5px; }
+    .vis-break-grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 14px; }
+    @media (min-width: 720px) { .vis-break-grid { grid-template-columns: 1fr 1fr; } }
+    .vis-break h4 { color: #e2e8f0; font-size: 13px; margin: 0 0 8px; }
+    .vis-break-row { margin-bottom: 8px; }
+    .vis-break-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #cbd5e1; }
+    .vis-break-head span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .vis-break-head strong { font-variant-numeric: tabular-nums; color: #f1f5f9; flex: 0 0 auto; }
+    .vis-break-track { height: 7px; border-radius: 999px; background: rgba(148,163,184,.16); margin-top: 4px; overflow: hidden; }
+    .vis-break-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0284c7, #38bdf8); }
+    .vis-warn { color: #fbbf24; font-size: 12px; margin-top: 8px; }
+    .vis-sys-strip { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+    .vis-sys-strip span { border: 1px solid var(--border-strong); border-radius: 999px; padding: 4px 10px;
+      font-size: 11.5px; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+    .vis-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .vis-controls .form-input { flex: 1 1 150px; min-width: 0; }
+    .vis-visitor { border: 1px solid var(--border-strong); border-radius: 12px; padding: 11px 12px; margin-bottom: 8px; }
+    .vis-visitor-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .vis-visitor-name { color: #f1f5f9; font-weight: 800; font-size: 14px; overflow-wrap: anywhere; }
+    .vis-visitor-meta { color: #94a3b8; font-size: 12px; margin-top: 3px; line-height: 1.7; overflow-wrap: anywhere; }
+    .vis-status { flex: 0 0 auto; font-size: 11px; font-weight: 800; border-radius: 999px; padding: 4px 10px; }
+    .vis-status.on { background: rgba(52,211,153,.14); color: #6ee7b7; border: 1px solid rgba(52,211,153,.4); }
+    .vis-status.off { background: rgba(148,163,184,.1); color: #94a3b8; border: 1px solid var(--border-strong); }
+    .vis-visitor details { margin-top: 8px; }
+    .vis-visitor summary { cursor: pointer; color: #38bdf8; font-size: 12.5px; font-weight: 700; min-height: 32px; }
+    .vis-visitor dl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 8px 0 0; font-size: 12px; }
+    .vis-visitor dt { color: #94a3b8; } .vis-visitor dd { color: #e2e8f0; margin: 0; overflow-wrap: anywhere; }
+    .vis-empty { color: #64748b; font-size: 12.5px; padding: 10px 2px; }
+
     /* ─── MOBILE (phones 360-430px) ─── */
     @media (max-width: 639px) {
       .container { padding: 10px 10px 24px; }
@@ -2045,22 +2104,66 @@ export function renderDashboardHtml(initialState?: any): string {
         <button type="button" id="vis-nav-system" onclick="showVisitorsGroup('system')">النظام والأدوات</button>
       </nav>
       <div id="vis-group-visitors" class="vis-group">
-      <section class="vis-card">
-<div class="section-kicker" style="color:#38bdf8;">نظرة عامة Web</div>
-      <div id="visitors-overview" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
-      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
-        <button class="btn btn-secondary btn-sm" onclick="loadWebOverview()">تحديث النظرة العامة</button>
-        <button class="btn btn-primary btn-sm" onclick="requestWebRefresh()">طلب تحديث الأسعار من Worker</button>
-        <button class="btn btn-secondary btn-sm" onclick="runWebCleanup()">تنظيف السجلات القديمة</button>
-      </div>
+      <section class="vis-card" aria-label="مؤشرات الزوار">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <div class="section-kicker" style="color:#38bdf8; margin:0;">الزوار الآن ونمو الزيارات</div>
+          <div class="vis-period" role="group" aria-label="فترة التحليلات">
+            <button type="button" id="vis-days-1" onclick="setVisitorDays(1)">اليوم</button>
+            <button type="button" id="vis-days-7" class="active" onclick="setVisitorDays(7)">7 أيام</button>
+            <button type="button" id="vis-days-30" onclick="setVisitorDays(30)">30 يوماً</button>
+          </div>
+        </div>
+        <div class="vis-kpi-grid">
+          <div class="vis-kpi"><div class="vis-kpi-label"><span class="vis-live-dot" aria-hidden="true"></span>متصلون الآن</div>
+            <div class="vis-kpi-value" id="kpi-online">—</div><div class="vis-kpi-sub" id="kpi-online-sub">يتحدث كل 30 ثانية</div></div>
+          <div class="vis-kpi"><div class="vis-kpi-label">تثبيت التطبيق اليوم</div>
+            <div class="vis-kpi-value" id="kpi-installs">—</div><div class="vis-kpi-sub" id="kpi-installs-sub">إجمالي التثبيتات: —</div></div>
+          <div class="vis-kpi"><div class="vis-kpi-label">مشاهدات الصفحات</div>
+            <div class="vis-kpi-value" id="kpi-views">—</div><div class="vis-kpi-sub" id="kpi-views-sub">جارٍ التحميل…</div></div>
+          <div class="vis-kpi"><div class="vis-kpi-label">زوار فريدون</div>
+            <div class="vis-kpi-value" id="kpi-visitors">—</div><div class="vis-kpi-sub" id="kpi-visitors-sub">جارٍ التحميل…</div></div>
+          <div class="vis-kpi"><div class="vis-kpi-label">الجلسات</div>
+            <div class="vis-kpi-value" id="kpi-sessions">—</div><div class="vis-kpi-sub">تتجدد بعد 30 دقيقة خمول</div></div>
+          <div class="vis-kpi"><div class="vis-kpi-label">زوار عائدون</div>
+            <div class="vis-kpi-value" id="kpi-returning">—</div><div class="vis-kpi-sub">ظهروا في أكثر من جلسة</div></div>
+        </div>
+        <div id="visitors-analytics-warn" aria-live="polite"></div>
+        <h4 style="color:#e2e8f0; font-size:13px; margin:12px 0 2px;">الحركة اليومية</h4>
+        <div class="vis-legend"><span><i style="background:#38bdf8;"></i>المشاهدات</span><span><i style="background:#f59e0b;"></i>الزوار الفريدون</span></div>
+        <div id="visitors-trend" class="vis-trend-wrap"><div class="vis-empty">جارٍ التحميل…</div></div>
+        <div id="visitors-breakdowns" class="vis-break-grid"></div>
+        <div id="visitors-overview" class="vis-sys-strip" aria-label="حالة موقع الزوار"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+          <button class="btn btn-secondary btn-sm" onclick="refreshVisitorLive(true)">تحديث المؤشرات</button>
+          <button class="btn btn-primary btn-sm" onclick="requestWebRefresh()">طلب تحديث الأسعار من Worker</button>
+          <button class="btn btn-secondary btn-sm" onclick="runWebCleanup()">تنظيف السجلات القديمة</button>
+        </div>
+      </section>
+      <section class="vis-card" aria-label="الزوار المتصلون والأخيرون">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div class="section-kicker" style="color:#38bdf8; margin:0;">الزوار المتصلون والأخيرون</div>
+          <span id="visitors-tracking-count" style="color:#94a3b8; font-size:12px;"></span>
+        </div>
+        <p style="color:#94a3b8; font-size:11.5px; margin:6px 0 10px;">الموقع تقدير من عنوان الشبكة لا GPS، والجهاز كما يبلّغ عنه المتصفح. السجل مؤقت لأحدث 200 جهاز ويُفقد عند إعادة تشغيل موقع الزوار.</p>
+        <div id="visitors-tracking-warn" aria-live="polite"></div>
+        <div class="vis-controls">
+          <input type="search" id="vis-search" class="form-input" placeholder="ابحث بالمدينة أو الجهاز أو المتصفح…" aria-label="بحث في الزوار" oninput="renderVisitorTracking()">
+          <select id="vis-status-filter" class="form-input" aria-label="حالة الاتصال" onchange="renderVisitorTracking()">
+            <option value="all">كل الاتصالات</option><option value="online">متصلون الآن</option><option value="offline">غير متصلين</option>
+          </select>
+          <select id="vis-sort" class="form-input" aria-label="ترتيب الزوار" onchange="renderVisitorTracking()">
+            <option value="smart">المتصلون أولاً</option><option value="recent">الأحدث نشاطاً</option><option value="visits">الأكثر اتصالاً</option>
+          </select>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <button class="btn btn-secondary btn-sm" id="vis-tracking-toggle" onclick="toggleVisitorTracking()">تفعيل/إيقاف التتبع</button>
+          <button class="btn btn-secondary btn-sm" onclick="clearVisitorTracking()">مسح سجل الزوار</button>
+        </div>
+        <div id="visitors-tracking"><div class="vis-empty">جارٍ التحميل…</div></div>
       </section>
       <section class="vis-card">
 <div class="section-kicker" style="color:#38bdf8;">رسائل الزوار</div>
       <div id="visitors-messages" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
-      </section>
-      <section class="vis-card">
-<div class="section-kicker" style="color:#38bdf8;">تحليلات الزوار (آخر 7 أيام)</div>
-      <div id="visitors-analytics" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
       </section>
       <section class="vis-card">
 <div class="section-kicker" style="color:#38bdf8;">إشعارات Push</div>
@@ -2855,9 +2958,25 @@ export function renderDashboardHtml(initialState?: any): string {
       if (visitorsLoaded && !force) return;
       visitorsLoaded = true;
       visitorsError('');
-      const results = await Promise.allSettled([loadVisitorMessages(), loadVisitorAnalytics(), loadVisitorPush(), loadVisitorBroadcast(), loadVisitorRecords(), loadVisitorChanges(), loadVisitorErrorLogs(), loadWeeklyHarvest(), loadBotStatus(), loadApiStats(), loadWebOverview(), loadCblStatus(), loadWebReport(), loadLiveFeed()]);
+      const results = await Promise.allSettled([loadVisitorMessages(), loadVisitorAnalytics(), loadVisitorTracking(), loadVisitorPush(), loadVisitorBroadcast(), loadVisitorRecords(), loadVisitorChanges(), loadVisitorErrorLogs(), loadWeeklyHarvest(), loadBotStatus(), loadApiStats(), loadWebOverview(), loadCblStatus(), loadWebReport(), loadLiveFeed()]);
       const failed = results.find(r => r.status === 'rejected');
       if (failed) visitorsError(failed.reason && failed.reason.message ? failed.reason.message : 'تعذر جلب بعض بيانات الزوار.');
+      startVisitorLiveTimer();
+    }
+    let visitorLiveTimer = null;
+    function visitorsGroupVisible() {
+      const tab = document.getElementById('tab-content-visitors');
+      const group = document.getElementById('vis-group-visitors');
+      return tab && group && !tab.classList.contains('hidden') && !group.classList.contains('hidden') && document.visibilityState === 'visible';
+    }
+    function startVisitorLiveTimer() {
+      if (visitorLiveTimer) return;
+      visitorLiveTimer = setInterval(() => { if (visitorsGroupVisible()) refreshVisitorLive(false); }, 30000);
+    }
+    async function refreshVisitorLive(manual) {
+      const results = await Promise.allSettled([loadWebOverview(), loadVisitorTracking()]);
+      if (manual && results.some(r => r.status === 'rejected')) showToast('تعذر تحديث بعض مؤشرات الزوار.', true);
+      if (manual && results.every(r => r.status === 'fulfilled')) showToast('حُدّثت مؤشرات الزوار.');
     }
     async function loadVisitorMessages() {
       const box = document.getElementById('visitors-messages');
@@ -2888,16 +3007,147 @@ export function renderDashboardHtml(initialState?: any): string {
         await loadVisitorMessages();
       } catch (e) { showToast(e.message, true); }
     }
+    let visitorDays = 7;
+    const visNum = value => Number.isFinite(Number(value)) ? Number(value).toLocaleString('ar-LY') : '—';
+    const visGrowth = value => value == null || !Number.isFinite(Number(value))
+      ? 'المقارنة غير متاحة'
+      : '<span class="' + (Number(value) >= 0 ? 'up' : 'down') + '">' + (Number(value) > 0 ? '+' : '') + visNum(value) + '%</span> عن الفترة السابقة';
+    function setVisitorDays(days) {
+      visitorDays = days;
+      [1, 7, 30].forEach(d => document.getElementById('vis-days-' + d).classList.toggle('active', d === days));
+      loadVisitorAnalytics().catch(e => visitorsError(e.message));
+    }
+    function visBreakdown(title, values, names) {
+      const entries = Object.entries(values || {}).filter(([, v]) => Number(v) > 0).sort((a, b) => b[1] - a[1]).slice(0, 8);
+      const total = entries.reduce((sum, [, v]) => sum + Number(v), 0);
+      if (!entries.length) return '<div class="vis-break"><h4>' + title + '</h4><div class="vis-empty">لا بيانات مسجلة بعد.</div></div>';
+      return '<div class="vis-break"><h4>' + title + '</h4>' + entries.map(([name, count]) => {
+        const pct = total ? Math.round(Number(count) / total * 100) : 0;
+        const label = (names && names[name]) || name;
+        return '<div class="vis-break-row"><div class="vis-break-head"><span dir="auto" title="' + escapeHtml(label) + '">' + escapeHtml(label) +
+          '</span><strong>' + visNum(count) + ' · ' + visNum(pct) + '%</strong></div>' +
+          '<div class="vis-break-track" role="img" aria-label="' + escapeHtml(label) + ' ' + pct + '%">' +
+          '<div class="vis-break-fill" style="width:' + pct + '%"></div></div></div>';
+      }).join('') + '</div>';
+    }
     async function loadVisitorAnalytics() {
-      const box = document.getElementById('visitors-analytics');
-      const data = await webAdminFetch('analytics?days=7');
+      const data = await webAdminFetch('analytics?days=' + visitorDays);
       const s = (data && data.summary) || {};
-      const cell = (label, value) => '<div style="border:1px solid #1e293b; border-radius:8px; padding:10px;"><div style="color:#94a3b8; font-size:11px;">' + label + '</div><strong style="color:#e2e8f0; font-size:16px;">' + escapeHtml(value ?? '—') + '</strong></div>';
-      box.innerHTML = '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px;">' +
-        cell('مشاهدات الصفحات', s.totalPageviews) + cell('الزوار', s.totalVisitors) +
-        cell('الجلسات', s.sessions) + cell('زوار عائدون', s.returningVisitors) +
-        cell('نمو المشاهدات %', s.pageviewGrowth) + cell('نمو الزوار %', s.visitorGrowth) + '</div>' +
-        (data && data.trackingEnabled === false ? '<div style="color:#fbbf24; font-size:12px; margin-top:6px;">تتبع الزوار متوقف حالياً في إعدادات الموقع.</div>' : '');
+      const set = (id, value) => { document.getElementById(id).textContent = value; };
+      set('kpi-views', visNum(s.totalPageviews));
+      set('kpi-visitors', visNum(s.totalVisitors));
+      set('kpi-sessions', visNum(s.sessions));
+      set('kpi-returning', visNum(s.returningVisitors));
+      document.getElementById('kpi-views-sub').innerHTML = visGrowth(s.pageviewGrowth);
+      document.getElementById('kpi-visitors-sub').innerHTML = visGrowth(s.visitorGrowth);
+      const warn = [];
+      if (data && data.trackingEnabled === false) warn.push('تسجيل الزيارات متوقف من إعدادات الموقع؛ المعروض بيانات سابقة فقط.');
+      if (data && data.writeHealth && data.writeHealth.localOnly) warn.push('تعذر تأكيد الحفظ البعيد لـ ' + visNum(data.writeHealth.localOnly) + ' مشاهدة؛ حُفظت محلياً وقد تنقص من التقرير.');
+      if (data && (data.source === 'local' || data.truncated)) warn.push('الأرقام قد تكون غير مكتملة، ومقارنة النمو معطلة لهذه النتيجة.');
+      document.getElementById('visitors-analytics-warn').innerHTML = warn.map(w => '<div class="vis-warn">' + escapeHtml(w) + '</div>').join('');
+      const trend = Array.isArray(data && data.trend) ? data.trend : [];
+      const max = Math.max(1, ...trend.map(d => Math.max(Number(d.pageviews) || 0, Number(d.visitors) || 0)));
+      document.getElementById('visitors-trend').innerHTML = !trend.length || !Number(s.totalPageviews)
+        ? '<div class="vis-empty">لا مشاهدات مسجلة لهذه الفترة بعد.</div>'
+        : '<div class="vis-trend" role="img" aria-label="رسم الحركة اليومية للمشاهدات والزوار">' + trend.map(d => {
+            const views = Number(d.pageviews) || 0, visitors = Number(d.visitors) || 0;
+            const label = String(d.date || '').slice(5);
+            return '<div class="vis-trend-day" title="' + escapeHtml(d.date) + ': ' + visNum(views) + ' مشاهدة، ' + visNum(visitors) + ' زائر">' +
+              '<div class="vis-trend-bars">' +
+              '<div class="vis-trend-bar views" style="height:' + Math.max(2, Math.round(views / max * 96)) + 'px"></div>' +
+              '<div class="vis-trend-bar visitors" style="height:' + Math.max(2, Math.round(visitors / max * 96)) + 'px"></div></div>' +
+              '<div class="vis-trend-label">' + escapeHtml(label) + '</div></div>';
+          }).join('') + '</div>';
+      const pageNames = { '/': 'الأسعار (الرئيسية)', '/api': 'بوابة المطورين', '/contact': 'اتصل بنا', '/about': 'عن المنصة', '/privacy': 'الخصوصية', '/terms': 'شروط الاستخدام' };
+      const deviceNames = { Mobile: 'هاتف', Tablet: 'جهاز لوحي', Desktop: 'كمبيوتر', Bot: 'أداة آلية', Other: 'جهاز آخر', Unknown: 'غير محدد' };
+      document.getElementById('visitors-breakdowns').innerHTML =
+        visBreakdown('أكثر الصفحات زيارة', data && data.pages, pageNames) +
+        visBreakdown('مصادر الزيارة', data && data.sources, { direct: 'دخول مباشر', Direct: 'دخول مباشر' }) +
+        visBreakdown('أنواع الأجهزة', data && data.deviceTypes, deviceNames) +
+        visBreakdown('المتصفحات', data && data.browsers, {}) +
+        visBreakdown('أنظمة التشغيل', data && data.os, {});
+    }
+    let visitorLogs = [], visitorTrackingEnabled = null, visitorLogsStamp = '';
+    const visDate = value => {
+      const parsed = new Date(value);
+      return Number.isFinite(parsed.getTime())
+        ? parsed.toLocaleString('ar-LY', { timeZone: 'Africa/Tripoli', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : 'غير متاح';
+    };
+    async function loadVisitorTracking() {
+      const data = await webAdminFetch('tracking/logs');
+      const logs = Array.isArray(data && data.logs) ? data.logs : [];
+      visitorTrackingEnabled = data && data.trackingEnabled !== undefined ? data.trackingEnabled : null;
+      const stamp = JSON.stringify(logs) + '|' + visitorTrackingEnabled;
+      if (stamp === visitorLogsStamp) return;
+      visitorLogsStamp = stamp;
+      visitorLogs = logs;
+      renderVisitorTracking();
+    }
+    function renderVisitorTracking() {
+      const box = document.getElementById('visitors-tracking');
+      if (!box) return;
+      const deviceNames = { Mobile: 'هاتف', Tablet: 'جهاز لوحي', Desktop: 'كمبيوتر', Bot: 'أداة آلية', Other: 'جهاز آخر', Unknown: 'غير محدد' };
+      const search = (document.getElementById('vis-search').value || '').trim().toLowerCase();
+      const status = document.getElementById('vis-status-filter').value;
+      const sortBy = document.getElementById('vis-sort').value;
+      const online = visitorLogs.filter(l => l.isOnline).length;
+      document.getElementById('visitors-tracking-count').textContent = visNum(online) + ' متصل الآن · ' + visNum(visitorLogs.length) + ' في السجل';
+      document.getElementById('visitors-tracking-warn').innerHTML = visitorTrackingEnabled === false
+        ? '<div class="vis-warn">جمع سجل الزوار متوقف حالياً؛ البيانات الظاهرة سابقة لإيقافه.</div>' : '';
+      const toggleBtn = document.getElementById('vis-tracking-toggle');
+      toggleBtn.textContent = visitorTrackingEnabled === false ? 'تفعيل تتبع الزوار' : 'إيقاف تتبع الزوار';
+      const filtered = visitorLogs.filter(l =>
+        (status === 'all' || Boolean(l.isOnline) === (status === 'online')) &&
+        [l.location, l.deviceName, l.deviceModel, l.browser, l.os, l.ip, deviceNames[l.deviceType]]
+          .some(v => String(v || '').toLowerCase().includes(search)));
+      const time = l => { const t = new Date(l.last_active || l.timestamp || 0).getTime(); return Number.isFinite(t) ? t : 0; };
+      filtered.sort((a, b) => sortBy === 'visits'
+        ? (Number(b.visits) || 1) - (Number(a.visits) || 1) || time(b) - time(a)
+        : sortBy === 'recent' ? time(b) - time(a)
+        : Boolean(a.isOnline) !== Boolean(b.isOnline) ? (a.isOnline ? -1 : 1) : time(b) - time(a));
+      if (!filtered.length) {
+        box.innerHTML = '<div class="vis-empty">' + (visitorLogs.length ? 'لا زوار مطابقين للبحث أو التصفية.' : 'لا اتصالات زوار مسجلة بعد.') + '</div>';
+        return;
+      }
+      box.innerHTML = filtered.slice(0, 100).map(l => {
+        const name = l.deviceName || deviceNames[l.deviceType] || 'جهاز غير محدد';
+        const meta = [l.location || 'الموقع غير متاح', deviceNames[l.deviceType] || '', l.os || '', l.browser || '']
+          .filter(Boolean).map(escapeHtml).join(' · ');
+        return '<article class="vis-visitor"><div class="vis-visitor-top"><div style="min-width:0;">' +
+          '<div class="vis-visitor-name" dir="auto">' + escapeHtml(name) + '</div>' +
+          '<div class="vis-visitor-meta">' + meta + '<br>آخر نشاط: ' + escapeHtml(visDate(l.last_active || l.timestamp)) +
+          ' · مرات الاتصال: ' + visNum(l.visits) + '</div></div>' +
+          '<span class="vis-status ' + (l.isOnline ? 'on' : 'off') + '">' + (l.isOnline ? 'متصل الآن' : 'غير متصل') + '</span></div>' +
+          '<details><summary>تفاصيل الجهاز والشبكة</summary><dl>' +
+          '<div><dt>الطراز المبلّغ عنه</dt><dd dir="auto">' + escapeHtml(l.deviceModel || 'غير متاح') + '</dd></div>' +
+          '<div><dt>المتصفح</dt><dd dir="auto">' + escapeHtml(l.browser || 'غير متاح') + '</dd></div>' +
+          '<div><dt>نظام التشغيل</dt><dd dir="auto">' + escapeHtml(l.os || 'غير متاح') + '</dd></div>' +
+          '<div><dt>عنوان الشبكة IP</dt><dd dir="ltr" style="text-align:right;">' + escapeHtml(l.ip || 'غير متاح') + '</dd></div>' +
+          '<div><dt>أول اتصال مسجل</dt><dd>' + escapeHtml(visDate(l.firstVisit)) + '</dd></div>' +
+          '<div><dt>آخر اتصال / انقطاع</dt><dd>' + escapeHtml(visDate(l.last_active || l.timestamp)) + '</dd></div>' +
+          '</dl></details></article>';
+      }).join('') + (filtered.length > 100 ? '<div class="vis-empty">تُعرض أحدث 100 نتيجة؛ ضيّق البحث لعرض غيرها.</div>' : '');
+    }
+    async function toggleVisitorTracking() {
+      const turningOff = visitorTrackingEnabled !== false;
+      if (!confirm(turningOff ? 'إيقاف جمع سجل الزوار؟ ستتوقف بيانات الموقع والجهاز الجديدة.' : 'تفعيل جمع سجل الزوار من جديد؟')) return;
+      try {
+        const data = await webAdminFetch('tracking/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        visitorTrackingEnabled = data.enabled;
+        visitorLogsStamp = '';
+        showToast(data.enabled ? 'فُعّل تتبع الزوار.' : 'أُوقف تتبع الزوار.');
+        await loadVisitorTracking();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function clearVisitorTracking() {
+      if (!confirm('مسح سجل الزوار الحالي كله؟ لا يمكن التراجع.')) return;
+      try {
+        await webAdminFetch('tracking/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        visitorLogsStamp = '';
+        showToast('مُسح سجل الزوار.');
+        await loadVisitorTracking();
+      } catch (e) { showToast(e.message, true); }
     }
     async function loadVisitorPush() {
       const box = document.getElementById('visitors-push-status');
@@ -3217,19 +3467,20 @@ export function renderDashboardHtml(initialState?: any): string {
     }
 
     async function loadWebOverview() {
-      const box = document.getElementById('visitors-overview');
       const s = await webAdminFetch('stats');
-      const cell = (label, value) => '<div style="border:1px solid #1e293b; border-radius:8px; padding:8px;"><div style="color:#94a3b8; font-size:11px;">' + label + '</div><strong style="color:#e2e8f0;">' + escapeHtml(value ?? '—') + '</strong></div>';
-      box.innerHTML = '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px;">' +
-        cell('الزوار الآن', s.onlineUsers) + cell('العملات والأصناف', s.termsCount) +
-        cell('ذاكرة Web (MB)', s.memoryUsage ? Math.round(s.memoryUsage.heapUsed / 1048576) : null) +
-        cell('تثبيت التطبيق اليوم', s.installs && s.installs.today) +
-        cell('قاعدة البيانات', s.dbConnected === true ? 'متصلة' : s.dbConnected === false ? 'تعذر التحقق' : 'غير متحقق') +
-        cell('آخر تحديث أسعار', s.lastRateUpdate || s.lastSuccessfulScrape) +
-        cell('سجلات الموازي', s.dbStats && s.dbStats.parallelRatesCount) +
-        cell('السجلات الرسمية', s.dbStats && s.dbStats.officialRatesCount) +
-        cell('تغيرات الأسعار', s.dbStats && s.dbStats.priceChangesCount) +
-        cell('سجل الأخطاء', s.dbStats && s.dbStats.errorLogsCount) + '</div>';
+      document.getElementById('kpi-online').textContent = visNum(s.onlineUsers);
+      document.getElementById('kpi-installs').textContent = visNum(s.installs && s.installs.today);
+      document.getElementById('kpi-installs-sub').textContent = 'إجمالي التثبيتات: ' + visNum(s.installs && s.installs.total);
+      const chip = (label, value) => '<span>' + label + ': <strong>' + escapeHtml(value ?? '—') + '</strong></span>';
+      document.getElementById('visitors-overview').innerHTML =
+        chip('قاعدة البيانات', s.dbConnected === true ? 'متصلة' : s.dbConnected === false ? 'تعذر التحقق' : 'غير متحقق') +
+        chip('ذاكرة Web', s.memoryUsage ? Math.round(s.memoryUsage.heapUsed / 1048576) + ' MB' : null) +
+        chip('العملات والأصناف', s.termsCount) +
+        chip('آخر تحديث أسعار', s.lastRateUpdate || s.lastSuccessfulScrape ? visDate(s.lastRateUpdate || s.lastSuccessfulScrape) : null) +
+        chip('سجلات الموازي', s.dbStats && s.dbStats.parallelRatesCount) +
+        chip('السجلات الرسمية', s.dbStats && s.dbStats.officialRatesCount) +
+        chip('تغيرات الأسعار', s.dbStats && s.dbStats.priceChangesCount) +
+        chip('سجل الأخطاء', s.dbStats && s.dbStats.errorLogsCount);
     }
     async function requestWebRefresh() {
       try {

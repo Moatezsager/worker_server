@@ -69,7 +69,11 @@ async function main() {
   assert.equal(isWebAdminPathAllowed('GET', 'refresh'), false);
   assert.equal(isWebAdminPathAllowed('POST', 'stats'), false);
   assert.equal(isWebAdminPathAllowed('POST', 'telegram/test-broadcast'), false);
-  assert.equal(isWebAdminPathAllowed('GET', 'tracking/logs'), false);
+  assert.equal(isWebAdminPathAllowed('GET', 'tracking/logs'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'tracking/toggle'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'tracking/clear'), true);
+  assert.equal(isWebAdminPathAllowed('DELETE', 'tracking/logs'), false);
+  assert.equal(isWebAdminPathAllowed('GET', 'tracking/toggle'), false);
 
   // Fake Web internal door capturing what the proxy forwards.
   const seen = [];
