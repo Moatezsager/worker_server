@@ -1166,6 +1166,28 @@ export function renderDashboardHtml(initialState?: any): string {
       padding: 15px;
       margin-bottom: 14px;
     }
+    .paste-extract-card { border: 1px solid rgba(56,189,248,.45); background: linear-gradient(160deg, rgba(2,132,199,.14), var(--bg-surface) 55%); }
+    .paste-extract-text { width: 100%; min-height: 168px; font-size: 16px; line-height: 1.9; resize: vertical; }
+    .paste-extract-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    .paste-extract-actions .btn { min-height: 44px; font-size: 14px; font-weight: 700; padding: 10px 18px; }
+    .paste-row { display: grid; grid-template-columns: minmax(130px,1.4fr) 1fr 1fr auto; gap: 10px; align-items: center; padding: 10px 4px; border-bottom: 1px solid #1e293b; }
+    .paste-row label { display: flex; align-items: center; gap: 8px; color: #f1f5f9; font-size: 14px; font-weight: 700; min-height: 44px; cursor: pointer; }
+    .paste-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: #10b981; flex: none; }
+    .paste-current { color: #94a3b8; font-size: 13px; text-align: center; }
+    .paste-current strong { display: block; color: #cbd5e1; font-size: 15px; }
+    .paste-row input[type="number"] { font-size: 16px; min-height: 44px; text-align: center; width: 100%; }
+    .paste-diff { font-size: 12.5px; font-weight: 700; min-width: 74px; text-align: center; padding: 6px 8px; border-radius: 999px; background: #1e293b; color: #94a3b8; }
+    .paste-diff.up { color: #6ee7b7; background: rgba(16,185,129,.14); }
+    .paste-diff.down { color: #fda4af; background: rgba(244,63,94,.13); }
+    .paste-note { border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.7; margin-top: 10px; }
+    .paste-note.warn { color: #fcd34d; background: rgba(245,158,11,.12); border: 1px solid rgba(245,158,11,.35); }
+    .paste-note.err { color: #fda4af; background: rgba(244,63,94,.1); border: 1px solid rgba(244,63,94,.35); }
+    .paste-note.ok { color: #6ee7b7; background: rgba(16,185,129,.12); border: 1px solid rgba(16,185,129,.35); }
+    @media (max-width: 560px) {
+      .paste-row { grid-template-columns: 1fr 1fr; }
+      .paste-row label { grid-column: 1 / -1; min-height: 32px; }
+      .paste-extract-actions .btn { flex: 1 1 140px; justify-content: center; }
+    }
     .section-header {
       display: flex;
       justify-content: space-between;
@@ -1633,6 +1655,29 @@ export function renderDashboardHtml(initialState?: any): string {
             <span>جدول أسعار الذهب والمعادن الثمينة</span>
           </button>
         </div>
+      </div>
+
+      <!-- Paste-to-update: extract rates from free text -->
+      <div class="section-card paste-extract-card">
+        <div class="section-header" style="flex-wrap: wrap; gap: 8px;">
+          <div>
+            <div class="section-title" style="display:flex; align-items:center; gap:8px;">
+              ${svgIcon('edit', 16)}
+              <span>الاستخراج من النصوص — الصق وحدّث</span>
+            </div>
+            <div style="font-size: 12.5px; color: #94a3b8; margin-top: 4px; max-width: 720px; line-height: 1.7;">
+              الصق الأسعار سطراً لكل صنف مثل «الدولار 9» و«ذهب عيار 21 850»، ثم استخرج وراجع المعاينة وعدّل أي قيمة قبل الحفظ. لا يُحفظ شيء تلقائياً.
+            </div>
+          </div>
+        </div>
+        <label class="form-label" for="paste-extract-text" style="margin-top:12px;">نص الأسعار</label>
+        <textarea id="paste-extract-text" class="form-input paste-extract-text" rows="8" placeholder="الدولار 9&#10;شيك 9&#10;يورو 12&#10;ذهب عيار 21 850"></textarea>
+        <div class="paste-extract-actions">
+          <button class="btn btn-primary" onclick="runPasteExtract()">استخراج الأسعار</button>
+          <button class="btn btn-secondary" onclick="fillPasteExtractExample()">مثال جاهز للتجربة</button>
+          <button class="btn btn-secondary" onclick="clearPasteExtract()">مسح</button>
+        </div>
+        <div id="paste-extract-preview" style="margin-top:14px;" aria-live="polite"></div>
       </div>
 
       <!-- Table Toolbar Card: Search, Select/Deselect All, Broadcast Settings -->
@@ -3391,6 +3436,127 @@ export function renderDashboardHtml(initialState?: any): string {
         document.getElementById('visitors-extract').innerHTML = '<div style="color:#6ee7b7; font-size:12.5px;">تم الحفظ.</div>';
         extractedRates = {};
       } catch (e) { showToast(e.message, true); }
+    }
+
+    // ─── Paste-to-update extraction (manual tab) ───
+    let pasteExtractedRates = {};
+    const PASTE_NAMES = { USD: 'الدولار', USD_CHECKS: 'شيك', USD_TR: 'حوالة تركيا', USD_AE: 'حوالة دبي', USD_CN: 'حوالة الصين', TND: 'دينار تونسي', TRY: 'ليرة تركية', EUR: 'يورو', EGP: 'جنيه مصري', GBP: 'باوند', GOLD_SCRAP_18: 'ذهب عيار 18', GOLD_SCRAP_21: 'ذهب عيار 21', GOLD_CAST_24: 'ذهب عيار 24', GOLD_CAST_18: 'سبيكة 18', GOLD_EXT_18: 'ذهب خارجي 18', GOLD_EXT_21: 'ذهب خارجي 21', GOLD_SCRAP_24: 'ذهب كسر 24' };
+    function fillPasteExtractExample() {
+      document.getElementById('paste-extract-text').value = ['الدولار 9', 'شيك 9', 'حوالة تركيا 9', 'حوالة دبي 9', 'حوالة الصين 9', 'دينار تونسي 3', 'ليرة تركيا 0.15', 'يورو 12', 'جنيه مصري 17', 'باوند 10', 'ذهب عيار 21 850'].join('\\n');
+      document.getElementById('paste-extract-preview').innerHTML = '<div class="paste-note warn">هذا مثال للتجربة فقط، عدّل الأرقام ثم اضغط «استخراج الأسعار». لن يُحفظ شيء قبل تأكيدك.</div>';
+    }
+    function clearPasteExtract() {
+      document.getElementById('paste-extract-text').value = '';
+      document.getElementById('paste-extract-preview').innerHTML = '';
+      pasteExtractedRates = {};
+    }
+    function pasteCurrentPrice(code) {
+      const parallel = (currentRates && currentRates.parallel) || {};
+      const value = Number(parallel[code] ?? parallel[code.toLowerCase()]);
+      return Number.isFinite(value) && value > 0 ? value : null;
+    }
+    function updatePasteDiff(code) {
+      const badge = document.getElementById('paste-diff-' + code);
+      const input = document.getElementById('paste-value-' + code);
+      if (!badge || !input) return;
+      const current = pasteCurrentPrice(code);
+      const next = Number(input.value);
+      if (current === null || !Number.isFinite(next) || next <= 0) { badge.textContent = '—'; badge.className = 'paste-diff'; return; }
+      const diff = next - current;
+      const pct = (diff / current) * 100;
+      badge.textContent = (diff > 0 ? '+' : '') + diff.toFixed(2) + ' (' + (pct > 0 ? '+' : '') + pct.toFixed(1) + '%)';
+      badge.className = 'paste-diff' + (diff > 0 ? ' up' : diff < 0 ? ' down' : '');
+      updatePasteSaveLabel();
+    }
+    function updatePasteSaveLabel() {
+      const btn = document.getElementById('paste-save-btn');
+      if (!btn) return;
+      const count = Object.keys(pasteExtractedRates).filter(code => {
+        const box = document.getElementById('paste-include-' + code);
+        return box && box.checked;
+      }).length;
+      btn.textContent = 'حفظ ' + count + ' سعراً محدداً';
+      btn.disabled = count === 0;
+    }
+    function renderPasteExtracted(data) {
+      const box = document.getElementById('paste-extract-preview');
+      pasteExtractedRates = (data && data.extractedRates) || {};
+      const codes = Object.keys(pasteExtractedRates);
+      const names = Object.assign({}, PASTE_NAMES);
+      (Array.isArray(currentTerms) ? currentTerms : []).forEach(t => { if (!names[t.id]) names[t.id] = t.name; });
+      let html = '';
+      if (!codes.length) {
+        html += '<div class="paste-note err">' + escapeHtml((data && data.message) || 'لم يتم العثور على أسعار في النص. تأكد أن كل سطر فيه اسم الصنف وسعره.') + '</div>';
+      } else {
+        html += '<div style="font-size:13px; color:#cbd5e1; margin-bottom:6px;">راجع الأسعار المستخرجة، عدّل أي قيمة، وألغِ تحديد ما لا تريد حفظه:</div>';
+        html += codes.map(code => {
+          const current = pasteCurrentPrice(code);
+          return '<div class="paste-row">' +
+            '<label><input type="checkbox" checked id="paste-include-' + escapeHtml(code) + '" onchange="updatePasteSaveLabel()"> ' +
+            escapeHtml(names[code] || code) + '</label>' +
+            '<div class="paste-current">الحالي<strong dir="ltr">' + (current === null ? '—' : current.toFixed(2)) + '</strong></div>' +
+            '<input type="number" step="0.001" min="0" class="form-input" dir="ltr" id="paste-value-' + escapeHtml(code) + '" value="' + escapeHtml(pasteExtractedRates[code]) + '" aria-label="السعر الجديد" oninput="updatePasteDiff(\\'' + escapeHtml(code) + '\\')">' +
+            '<span class="paste-diff" dir="ltr" id="paste-diff-' + escapeHtml(code) + '">—</span></div>';
+        }).join('');
+        html += '<label style="display:flex; align-items:center; gap:8px; margin:14px 0 4px; font-size:13.5px; color:#e2e8f0; cursor:pointer; min-height:44px;">' +
+          '<input type="checkbox" id="paste-publish" style="width:20px; height:20px; accent-color:#10b981;"> نشر الأسعار المحفوظة في تلغرام وفيسبوك</label>' +
+          '<div class="paste-extract-actions"><button class="btn btn-primary" id="paste-save-btn" onclick="savePasteExtractedRates()">حفظ الأسعار المحددة</button></div>';
+      }
+      const warnings = (data && data.warnings) || [];
+      if (warnings.length) {
+        html += '<div class="paste-note warn"><strong>تنبيهات لم تُحفظ:</strong><br>' +
+          warnings.slice(0, 10).map(w => escapeHtml(w.line) + ' — ' + escapeHtml(w.message)).join('<br>') + '</div>';
+      }
+      const unmatched = (data && data.unmatchedLines) || [];
+      if (unmatched.length) {
+        html += '<div class="paste-note warn"><strong>أسطر لم تُفهم، صحّحها أو تجاهلها:</strong><br>' +
+          unmatched.slice(0, 10).map(line => escapeHtml(line)).join('<br>') + '</div>';
+      }
+      box.innerHTML = html;
+      codes.forEach(updatePasteDiff);
+      updatePasteSaveLabel();
+    }
+    async function runPasteExtract() {
+      const text = document.getElementById('paste-extract-text').value.trim();
+      if (!text) { showToast('الصق نص الأسعار أولاً.', true); return; }
+      const box = document.getElementById('paste-extract-preview');
+      box.innerHTML = '<div style="color:#94a3b8; font-size:13px;">جاري الاستخراج…</div>';
+      try {
+        renderPasteExtracted(await webAdminFetch('extract', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+        }));
+      } catch (e) {
+        box.innerHTML = '<div class="paste-note err">' + escapeHtml(e.message) + '</div>';
+      }
+    }
+    async function savePasteExtractedRates() {
+      const updates = {};
+      for (const code of Object.keys(pasteExtractedRates)) {
+        const include = document.getElementById('paste-include-' + code);
+        if (!include || !include.checked) continue;
+        const value = Number(document.getElementById('paste-value-' + code).value);
+        if (!Number.isFinite(value) || value <= 0) { showToast('سعر غير صالح لصنف ' + (PASTE_NAMES[code] || code), true); return; }
+        updates[code] = value;
+      }
+      const count = Object.keys(updates).length;
+      if (!count) { showToast('حدد سعراً واحداً على الأقل للحفظ.', true); return; }
+      const publish = document.getElementById('paste-publish').checked;
+      if (!confirm('حفظ ' + count + ' سعراً وتحديث شاشات الزوار' + (publish ? ' مع النشر في تلغرام وفيسبوك' : ' دون نشر اجتماعي') + '؟')) return;
+      const btn = document.getElementById('paste-save-btn');
+      if (btn) btn.disabled = true;
+      try {
+        const data = await webAdminFetch('rates', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ updates, isManual: true, publishToSocial: publish, queueAfterSave: true }),
+        });
+        document.getElementById('paste-extract-preview').innerHTML =
+          '<div class="paste-note ok">' + escapeHtml(data.message || 'تم حفظ الأسعار بنجاح.') + '</div>';
+        showToast(data.message || 'تم حفظ الأسعار.');
+        pasteExtractedRates = {};
+      } catch (e) {
+        showToast(e.message, true);
+        if (btn) btn.disabled = false;
+      }
     }
 
     async function loadBotStatus() {
