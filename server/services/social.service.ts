@@ -1503,7 +1503,7 @@ async function deliverQueuedUpdates(
       });
       try {
         const headers = new Set(pending.map(([, item]) => item.headerTitle));
-        const header = customHeaderTitle || (headers.size === 1 ? pending[0]?.[1].headerTitle : 'مؤشر الدينار — السوق الموازي');
+        const header = customHeaderTitle || (headers.size === 1 ? pending[0]?.[1].headerTitle : undefined);
         const sent = await executeBroadcast(pending.map(([, item]) => item), false, platform, true, isManual, header);
         if (!sent) { failed = true; continue; }
         for (const [, item] of pending) item.delivered = { ...item.delivered, [platform]: true };
@@ -1797,8 +1797,221 @@ function escapeTelegramHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
+type BroadcastUpdateItem = { id?: string; name: string; oldVal: number; newVal: number; flag: string };
+
+function isMetalUpdate(u: BroadcastUpdateItem): boolean {
+  const id = (u.id || '').toUpperCase();
+  const flag = (u.flag || '').toLowerCase();
+  return id.startsWith('GOLD') || id.startsWith('SILVER') || flag === 'gold' || flag === 'silver';
+}
+
+function isRemittanceUpdate(u: BroadcastUpdateItem): boolean {
+  if (isMetalUpdate(u)) return false;
+  const id = (u.id || '').toUpperCase();
+  return id === 'USD_TR' || id === 'USD_AE' || id === 'USD_CN' || (u.name || '').includes('حوال');
+}
+
+function getHeadlineAssetName(u: BroadcastUpdateItem): string {
+  const id = (u.id || '').toUpperCase();
+  if (id === 'USD') return 'الدولار';
+  if (id === 'USD_CHECKS' || id === 'USD_SUKUK') return 'دولار الصكوك';
+  if (id === 'EUR') return 'اليورو';
+  if (id === 'GBP') return 'الإسترليني';
+  if (id === 'TND') return 'الدينار التونسي';
+  if (id === 'EGP') return 'الجنيه المصري';
+  if (id === 'JOD') return 'الدينار الأردني';
+  if (id === 'USD_TR') return 'حوالات تركيا';
+  if (id === 'USD_AE') return 'حوالات دبي';
+  if (id === 'USD_CN') return 'حوالات الصين';
+  if (id.startsWith('GOLD')) return 'الذهب';
+  if (id.startsWith('SILVER')) return 'الفضة';
+  return (u.name || 'السوق').trim();
+}
+
+function buildDynamicMarketHeadline(
+  sorted: BroadcastUpdateItem[],
+  sessionLabel: string,
+  variant: number
+): string {
+  let upCount = 0;
+  let downCount = 0;
+  let leadMover: BroadcastUpdateItem | null = null;
+  let leadScore = -1;
+
+  for (const item of sorted) {
+    const eps = isMetalUpdate(item) ? 0.005 : 0.0005;
+    const diff = item.newVal - item.oldVal;
+    if (diff > eps) upCount++;
+    else if (diff < -eps) downCount++;
+
+    if (Math.abs(diff) > eps) {
+      const id = (item.id || '').toUpperCase();
+      const baseWeight = id === 'USD' ? 4 : id === 'USD_CHECKS' ? 3 : id === 'EUR' ? 2 : 1;
+      const pct = Math.abs(diff) / Math.max(item.oldVal, 0.01);
+      const score = baseWeight + pct;
+      if (score > leadScore) {
+        leadScore = score;
+        leadMover = item;
+      }
+    }
+  }
+
+  const leadName = getHeadlineAssetName(leadMover || sorted[0]);
+  const allMetals = sorted.every(isMetalUpdate);
+  const allRemittances = sorted.every(isRemittanceUpdate);
+  const hasRemittances = sorted.some(isRemittanceUpdate);
+
+  const pick = (options: [string, string, string]) => options[variant % 3];
+
+  if (allMetals) {
+    if (upCount > downCount) {
+      return pick([
+        'ارتفاع أسعار الذهب في السوق المحلي',
+        `صعود أسعار الذهب والمعادن · ${sessionLabel}`,
+        'الذهب يسجل ارتفاعاً في التداولات المحلية'
+      ]);
+    }
+    if (downCount > upCount) {
+      return pick([
+        'تراجع أسعار الذهب في السوق المحلي',
+        `هبوط في أسعار الذهب والمعادن · ${sessionLabel}`,
+        'الذهب يتراجع في التداولات المحلية'
+      ]);
+    }
+    if (upCount > 0 && downCount > 0) {
+      return pick([
+        'تحركات متباينة في أسعار الذهب والمعادن',
+        `تباين أسعار الذهب والمعادن · ${sessionLabel}`,
+        'تذبذب محدود في أسعار الذهب محلياً'
+      ]);
+    }
+    return pick([
+      `استقرار أسعار الذهب والمعادن · ${sessionLabel}`,
+      'هدوء في أسعار الذهب محلياً',
+      'أسعار الذهب والمعادن تحافظ على مستوياتها'
+    ]);
+  }
+
+  if (allRemittances) {
+    if (upCount > downCount) {
+      return pick([
+        `ارتفاع أسعار الحوالات الخارجية · ${sessionLabel}`,
+        'صعود أسعار الحوالات في السوق الموازي',
+        'الحوالات الخارجية تسجل ارتفاعاً جديداً'
+      ]);
+    }
+    if (downCount > upCount) {
+      return pick([
+        `تراجع أسعار الحوالات الخارجية · ${sessionLabel}`,
+        `هبوط في أسعار الحوالات · ${sessionLabel}`,
+        'انخفاض أسعار الحوالات في السوق الموازي'
+      ]);
+    }
+    if (upCount > 0 && downCount > 0) {
+      return pick([
+        `تحركات متباينة في أسعار الحوالات · ${sessionLabel}`,
+        'تباين أسعار الحوالات الخارجية',
+        `تذبذب في أسعار الحوالات · ${sessionLabel}`
+      ]);
+    }
+    return pick([
+      `استقرار أسعار الحوالات الخارجية · ${sessionLabel}`,
+      `ثبات في أسعار الحوالات · ${sessionLabel}`,
+      'هدوء تداولات الحوالات الخارجية'
+    ]);
+  }
+
+  if (sorted.length === 1) {
+    if (upCount === 1) {
+      return pick([
+        `ارتفاع ${leadName} في السوق الموازي`,
+        `صعود جديد لـ${leadName} · ${sessionLabel}`,
+        `تحرك صعودي لـ${leadName} في السوق الموازي`
+      ]);
+    }
+    if (downCount === 1) {
+      return pick([
+        `تراجع ${leadName} في السوق الموازي`,
+        `هبوط ${leadName} · ${sessionLabel}`,
+        `انخفاض في سعر ${leadName} بالسوق الموازي`
+      ]);
+    }
+    return pick([
+      `استقرار ${leadName} في السوق الموازي · ${sessionLabel}`,
+      `ثبات سعر ${leadName} دون تغيير`,
+      `${leadName} يحافظ على مستواه · ${sessionLabel}`
+    ]);
+  }
+
+  const usdCash = sorted.find(u => (u.id || '').toUpperCase() === 'USD');
+  const usdCashEps = 0.0005;
+  const usdCashDir = usdCash
+    ? (usdCash.newVal - usdCash.oldVal > usdCashEps ? 'up' : usdCash.newVal - usdCash.oldVal < -usdCashEps ? 'down' : 'flat')
+    : null;
+  const basketNoun = hasRemittances ? 'العملات والحوالات' : 'الصكوك والعملات';
+
+  if (usdCashDir === 'flat' && downCount > upCount) {
+    return pick([
+      `ثبات الدولار كاش وتراجع ${basketNoun}`,
+      `استقرار الكاش مع هبوط ${leadName} وبقية العملات`,
+      `الدولار كاش يحافظ على سعره وسط تراجع ${leadName}`
+    ]);
+  }
+  if (usdCashDir === 'flat' && upCount > downCount) {
+    return pick([
+      `ثبات الدولار كاش وصعود ${basketNoun}`,
+      `استقرار الكاش مع ارتفاع ${leadName} وبقية العملات`,
+      `الدولار كاش مستقر وسط صعود ${leadName}`
+    ]);
+  }
+
+  if (downCount > upCount) {
+    if (usdCashDir === 'down') {
+      return pick([
+        'تراجع الدولار والعملات في السوق الموازي',
+        `هبوط الدولار و${hasRemittances ? 'الحوالات' : 'العملات الأجنبية'} · ${sessionLabel}`,
+        'انخفاض جماعي يقوده الدولار في السوق الموازي'
+      ]);
+    }
+    return pick([
+      `تراجع ${leadName} والعملات في السوق الموازي`,
+      `هبوط ${leadName} ${hasRemittances ? 'والحوالات' : 'في التداولات'} · ${sessionLabel}`,
+      `موجة تراجع تطال ${leadName} بالسوق الموازي`
+    ]);
+  }
+
+  if (upCount > downCount) {
+    if (usdCashDir === 'up') {
+      return pick([
+        'صعود الدولار والعملات في السوق الموازي',
+        `ارتفاع الدولار و${hasRemittances ? 'الحوالات' : 'العملات الأجنبية'} · ${sessionLabel}`,
+        'الدولار يرتفع ويدفع العملات للصعود'
+      ]);
+    }
+    return pick([
+      `صعود ${leadName} والعملات في السوق الموازي`,
+      `ارتفاع ${leadName} ${hasRemittances ? 'والحوالات' : 'في التداولات'} · ${sessionLabel}`,
+      `تحرك صعودي لـ${leadName} في السوق الموازي`
+    ]);
+  }
+
+  if (upCount > 0 && downCount > 0) {
+    return pick([
+      `تباين أسعار الصرف مع تحرك ${leadName}`,
+      'تحركات متباينة للعملات في السوق الموازي',
+      `تذبذب السوق الموازي وتحرك ${leadName} · ${sessionLabel}`
+    ]);
+  }
+
+  return pick([
+    `استقرار ${leadName} والعملات · ${sessionLabel}`,
+    `هدوء واستقرار في السوق الموازي · ${sessionLabel}`,
+    `العملات تحافظ على مستوياتها · ${sessionLabel}`
+  ]);
+}
+
 export function formatSmartBroadcastMessage(
-  updates: { id?: string; name: string; oldVal: number; newVal: number; flag: string }[],
+  updates: BroadcastUpdateItem[],
   customHeaderTitle?: string
 ): string {
   const now = new Date();
@@ -1829,10 +2042,12 @@ export function formatSmartBroadcastMessage(
 
   const sorted = [...updates].sort((a, b) => getBroadcastDisplayRank(a) - getBroadcastDisplayRank(b));
 
-  const formatItemLine = (u: typeof sorted[0]) => {
-    const isUp = u.newVal > u.oldVal;
-    const isDown = u.newVal < u.oldVal;
-    const diff = Math.abs(u.newVal - u.oldVal);
+  const formatItemLine = (u: BroadcastUpdateItem) => {
+    const isMetal = isMetalUpdate(u);
+    const eps = isMetal ? 0.005 : 0.0005;
+    const diff = u.newVal - u.oldVal;
+    const isUp = diff > eps;
+    const isDown = diff < -eps;
 
     let fe = flagMap[(u.flag || '').toLowerCase()] || '';
     if (u.id === 'USD' || u.id === 'USD_CHECKS' || u.id === 'USD_JBANK' || u.id === 'USD_NCB' || u.id === 'USD_BCD' || u.id === 'USD_AB' || u.id === 'USD_WB' || u.id === 'USD_SUKUK') fe = '🇺🇸';
@@ -1848,7 +2063,8 @@ export function formatSmartBroadcastMessage(
     else if (u.id === 'KWD') fe = '🇰🇼';
     else if (u.id === 'QAR') fe = '🇶🇦';
     else if (u.id === 'BHD') fe = '🇧🇭';
-    else if (u.id?.startsWith('GOLD') || u.id?.startsWith('SILVER') || u.flag === 'gold' || u.flag === 'silver') fe = '';
+
+    if (isMetal) fe = '';
 
     let displayName = u.name;
     if (u.id === 'USD' && !displayName.includes('كاش')) {
@@ -1858,38 +2074,32 @@ export function formatSmartBroadcastMessage(
     }
 
     const safeName = escapeTelegramHtml(displayName);
-    const isMetal = u.id?.startsWith('GOLD') || u.id?.startsWith('SILVER');
     const decimals = isMetal ? 2 : 3;
     const priceTxt = u.newVal.toFixed(decimals);
-    const oldTxt = u.oldVal.toFixed(decimals);
-    const diffTxt = diff.toFixed(decimals);
+    const diffTxt = Math.abs(diff).toFixed(decimals);
     const prefix = fe ? `${fe} ` : '';
 
-    if (variant === 0) {
-      const changeText = isUp
-        ? `صعد +${diffTxt} عن ${oldTxt}`
-        : isDown
-          ? `تراجع -${diffTxt} عن ${oldTxt}`
-          : 'مستقر';
-      return `${prefix}<b>${safeName}</b>: <b>${priceTxt} د.ل</b> · ${changeText}`;
-    }
-
     if (variant === 1) {
-      const changeText = isUp
-        ? `(+${diffTxt} مقارنة بـ ${oldTxt})`
-        : isDown
-          ? `(-${diffTxt} مقارنة بـ ${oldTxt})`
-          : '(دون تغيير)';
-      return `${prefix}<b>${safeName}</b> — <b>${priceTxt} د.ل</b> ${changeText}`;
+      const deltaBadge = isUp ? `(+${diffTxt})` : isDown ? `(-${diffTxt})` : '(ثابت)';
+      return `${prefix}<b>${safeName}</b> — <b>${priceTxt} د.ل</b> ${deltaBadge}`;
     }
 
-    const changeText = isUp
-      ? `(ارتفع +${diffTxt} من ${oldTxt})`
-      : isDown
-        ? `(انخفض -${diffTxt} من ${oldTxt})`
-        : '(ثابت)';
-    return `${prefix}<b>${safeName}</b>: <b>${priceTxt} د.ل</b> ${changeText}`;
+    const deltaText = isUp ? `(+${diffTxt})` : isDown ? `(-${diffTxt})` : '· ثابت';
+    return `${prefix}<b>${safeName}</b>: <b>${priceTxt} د.ل</b> ${deltaText}`;
   };
+
+  const currencyItems = sorted.filter(u => !isMetalUpdate(u) && !isRemittanceUpdate(u));
+  const remittanceItems = sorted.filter(isRemittanceUpdate);
+  const metalItems = sorted.filter(isMetalUpdate);
+  const groups = [
+    { label: 'العملات الأجنبية', items: currencyItems },
+    { label: 'الحوالات', items: remittanceItems },
+    { label: 'الذهب والمعادن', items: metalItems }
+  ].filter(group => group.items.length > 0);
+
+  const body = groups.length > 1
+    ? groups.map(group => `<b>${group.label}</b>\n${group.items.map(formatItemLine).join('\n')}`).join('\n\n')
+    : sorted.map(formatItemLine).join('\n');
 
   const strippedCustomHeader = customHeaderTitle
     ? customHeaderTitle
@@ -1897,14 +2107,10 @@ export function formatSmartBroadcastMessage(
         .replace(/\*/g, '')
         .trim()
     : '';
-  const cleanCustomHeader = strippedCustomHeader ? escapeTelegramHtml(strippedCustomHeader) : '';
-
-  const headers = [
-    `<b>مؤشر الدينار — السوق الموازي</b>`,
-    `<b>تحديث السوق الموازي · ${sessionLabel}</b>`,
-    `<b>رصد أسعار الصرف — ${sessionLabel}</b>`
-  ];
-  const titleLine = cleanCustomHeader ? `<b>${cleanCustomHeader}</b>` : headers[variant];
+  const dynamicTitle = sorted.length
+    ? buildDynamicMarketHeadline(sorted, sessionLabel, variant)
+    : `مؤشر الدينار · ${sessionLabel}`;
+  const titleLine = `<b>${escapeTelegramHtml(strippedCustomHeader || dynamicTitle)}</b>`;
 
   const dateLines = [
     `${dayName} ${dateStr} · ${timeStr} بتوقيت طرابلس`,
@@ -1918,7 +2124,7 @@ export function formatSmartBroadcastMessage(
     `التحديثات المباشرة وحركة السوق: https://tinyurl.com/2j7667u2`
   ];
 
-  return `${titleLine}\n${dateLines[variant]}\n\n${sorted.map(formatItemLine).join('\n')}\n\n${footers[variant]}`;
+  return `${titleLine}\n${dateLines[variant]}\n\n${body}\n\n${footers[variant]}`;
 }
 
 export async function executeBroadcast(

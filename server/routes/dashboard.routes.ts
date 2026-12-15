@@ -646,16 +646,12 @@ dashboardRouter.post("/api/dashboard/manual-rates-batch", async (req: Request, r
       // Sort in correct sequence according to official market hierarchy
       broadcastUpdates.sort((a, b) => getBroadcastDisplayRank(a) - getBroadcastDisplayRank(b));
 
-      const title = isMetals
-        ? "مؤشر الدينار — أسعار الذهب والمعادن"
-        : "مؤشر الدينار — السوق الموازي";
-
       const targetPlatform = (broadcastTarget === "telegram" || broadcastTarget === "facebook") 
         ? broadcastTarget 
         : "all";
 
       console.log(`[ManualBatch] 📢 Broadcasting ${broadcastUpdates.length} ${catLabelAr} items to ${targetPlatform}...`);
-      await broadcastRateChanges(broadcastUpdates, false, targetPlatform, true, title);
+      await broadcastRateChanges(broadcastUpdates, false, targetPlatform, true);
       broadcastSuccess = true;
 
       addLog("success", "النشر التلقائي الذكي", `تم نشر نشرة [${catLabelAr}] بنجاح (${broadcastUpdates.length} صنف) على (${targetPlatform})`);
