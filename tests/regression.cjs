@@ -47,7 +47,7 @@ function socialFixture(f, options = {}) {
   f.config.facebookReelsEnabled = options.reelsEnabled ?? !!options.reel;
   const extra = { fetch: async (url, request) => {
     assert.ok(url.startsWith('https://graph.facebook.com/'));
-    if (url.endsWith('/v20.0/')) return { ok: !failFB, json: async () => failFB
+    if (url.endsWith('/v24.0/')) return { ok: !failFB, json: async () => failFB
       ? { error: { code: 190 } } : { og_object: { title: `دولار: ${f.rates.parallel.USD.toFixed(2)} | يورو: ${f.rates.parallel.EUR.toFixed(2)}` } } };
     if (url.endsWith('/comments')) {
       options.onComment?.(JSON.parse(request.body));

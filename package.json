@@ -12,8 +12,8 @@
     "build": "esbuild src/worker.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --external:node-cron --external:@resvg/resvg-js --sourcemap --outfile=dist/worker.cjs",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "node tests/regression.cjs && node tests/integration.cjs && node tests/social-previews.cjs && node tests/account-sessions.cjs && node tests/rate-history-archive.cjs",
-    "start": "node dist/worker.cjs",
+    "test": "node tests/regression.cjs && node tests/integration.cjs && node tests/social-previews.cjs && node tests/account-sessions.cjs && node tests/rate-history-archive.cjs && node tests/facebook-card-layout.cjs && node tests/facebook-reel.cjs && node tests/market-reel.cjs",
+    "start": "node --expose-gc dist/worker.cjs",
     "postinstall": "npm run build"
   },
   "dependencies": {

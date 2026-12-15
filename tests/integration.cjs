@@ -8,10 +8,10 @@ async function listen(app) {
 }
 async function main() {
   const f = fixture(), source = { fetchOfficialRates: async () => true, fetchParallelRatesFromTelegram: async () => false };
-  let monitorWrites = 0;
+  let jobStateWrites = 0;
   const scheduler = f.load('server/schedulers/tasks.scheduler.ts', {
     '../services/maintenance.service': { monitorMemory() {}, cleanupUserLogs() {} },
-    '../services/db.service': { cleanupOldData() {}, logErrorArabic: async () => {}, saveWorkerStateToSupabase: async key => { if (key === 'job_state_connection_monitor') monitorWrites++; } },
+    '../services/db.service': { cleanupOldData() {}, logErrorArabic: async () => {}, saveWorkerStateToSupabase: async () => { jobStateWrites++; } },
     '../services/scraper.service': source, '../state': { rates: f.rates },
     '../services/social.service': {}, '../../telegramClient': {},
     '../services/whatsapp.service': {}, '../utils/logger': f.logger
@@ -29,15 +29,12 @@ async function main() {
     await scheduler.runJobSafely('connection_monitor', 'fixture', async () => {});
     f.advance(60000);
   }
-  assert.equal(monitorWrites, 1);
   await scheduler.runJobSafely('connection_monitor', 'fixture', async () => {});
-  assert.equal(monitorWrites, 2);
   await scheduler.runJobSafely('connection_monitor', 'fixture', async () => { throw Error('Bearer private-fixture'); });
-  assert.equal(monitorWrites, 3);
   assert(!scheduler.getWorkerJobsStatus().find(j => j.id === 'connection_monitor').lastError.includes('private-fixture'));
   await scheduler.runJobSafely('connection_monitor', 'fixture', async () => {});
-  assert.equal(monitorWrites, 4);
-  console.log('PASS monitor checkpoints are throttled, failures/recovery persist immediately and errors are redacted');
+  assert.equal(jobStateWrites, 0, 'Scheduler status never writes an unused Supabase checkpoint');
+  console.log('PASS job status and sanitized errors remain available without Supabase writes');
 
   const internal = f.load('server/routes/internal.routes.ts', {
     express, 'express-rate-limit': require('express-rate-limit'),
@@ -94,12 +91,13 @@ async function main() {
     const http = await listen(app);
     try {
       assert.equal((await fetch(http.url + '/api/cleanup-db')).status, 403); assert.equal(cleanups, 0);
-      const options = { headers: { 'x-cron-secret': 'fixture-cleanup-only-secret' } };
-      const response = await fetch(http.url + '/api/cleanup-db?key=fixture-cleanup-only-secret', options);
+      assert.equal((await fetch(http.url + '/api/cleanup-db?key=fixture-cleanup-only-secret')).status, 403); assert.equal(cleanups, 0);
+      const options = { headers: { 'x-cron-key': 'fixture-cleanup-only-secret' } };
+      const response = await fetch(http.url + '/api/cleanup-db', options);
       if (root === process.env.WEB_PROJECT_PATH) { assert.equal(response.status, 202); assert.equal((await response.json()).success, true); }
       else { assert.equal(response.status, 200); assert.equal((await response.json()).details.total_removed_rates, 2); }
       fails = true;
-      assert.equal((await fetch(http.url + '/api/cleanup-db?key=fixture-cleanup-only-secret', options)).status, 500);
+      assert.equal((await fetch(http.url + '/api/cleanup-db', options)).status, 500);
       assert.equal(cleanups, 2);
     } finally { await http.close(); }
   }
@@ -269,7 +267,7 @@ async function main() {
 
   const securityCron = f.load('server/middleware/security.ts', {
     express, 'express-rate-limit': require('express-rate-limit'), helmet: require('helmet'), '../config': { appConfig: f.config }
-  }, { process: { env: { CRON_SECRET: 'fixture-cron-only-secret' } } });
+  }, { process: { env: { CRON_SECRET: 'fixture-cron-only-secret', WORKER_INTERNAL_SECRET: 'fixture-worker-only', API_HMAC_SECRET: 'fixture-hmac-only' } } });
   const failingCron = f.load('server/routes/cron.routes.ts', {
     express, '../middleware/security': securityCron, '../state': { rates: f.rates },
     '../services/scraper.service': { fetchOfficialRates: async () => { throw new Error('Bearer secret-leak-test'); }, fetchParallelRatesFromTelegram: async () => false },
@@ -278,7 +276,12 @@ async function main() {
   const cronApp = express(); cronApp.use('/api', failingCron);
   const cronHttp = await listen(cronApp);
   try {
-    const res = await fetch(cronHttp.url + '/api/refresh-official?key=fixture-cron-only-secret');
+    const cronUrl = cronHttp.url + '/api/refresh-official';
+    assert.equal((await fetch(cronUrl + '?key=fixture-cron-only-secret')).status, 403);
+    for (const key of ['fixture-hmac-only', 'fixture-worker-only']) {
+      assert.equal((await fetch(cronUrl, { headers: { 'x-cron-key': key } })).status, 403);
+    }
+    const res = await fetch(cronUrl, { headers: { 'x-cron-key': 'fixture-cron-only-secret' } });
     assert.equal(res.status, 500);
     const payload = await res.json();
     assert.equal(payload.stack, undefined);

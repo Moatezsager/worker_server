@@ -1,5 +1,5 @@
 import { monitorMemory, cleanupUserLogs } from "../services/maintenance.service";
-import { cleanupOldData, logErrorArabic, saveWorkerStateToSupabase } from "../services/db.service";
+import { cleanupOldData, logErrorArabic } from "../services/db.service";
 import { 
   fetchOfficialRates, 
   fetchParallelRatesFromTelegram, 
@@ -32,7 +32,6 @@ export interface WorkerJob {
 }
 
 export const jobRegistry = new Map<string, WorkerJob>();
-const jobCheckpoints = new Map<string, { state: string; time: number }>();
 const monitoringStartedAt = Date.now();
 
 function getOrCreateJob(id: string, name: string): WorkerJob {
@@ -193,22 +192,6 @@ export async function runJobSafely<T>(
   } finally {
     if (timeoutHandle) {
       clearTimeout(timeoutHandle);
-    }
-
-    // Persist critical job state to Supabase in background
-    const state = JSON.stringify([job.status, job.lastError]);
-    const checkpoint = jobCheckpoints.get(jobId);
-    if (jobId !== 'connection_monitor' || !checkpoint || checkpoint.state !== state || Date.now() - checkpoint.time >= 30 * 60000) {
-      jobCheckpoints.set(jobId, { state, time: Date.now() });
-      saveWorkerStateToSupabase(`job_state_${jobId}`, {
-      id: job.id,
-      name: job.name,
-      status: job.status,
-      lastSuccessTime: job.lastSuccessTime,
-      lastRunDurationMs: job.lastRunDurationMs,
-      consecutiveFailures: job.consecutiveFailures,
-      lastError: job.lastError
-      }).catch(() => { jobCheckpoints.delete(jobId); });
     }
   }
 }
@@ -392,5 +375,4 @@ export function resetSchedulerForTesting() {
   stopBackgroundTasks();
   isSchedulerShuttingDown = false;
   jobRegistry.clear();
-  jobCheckpoints.clear();
 }

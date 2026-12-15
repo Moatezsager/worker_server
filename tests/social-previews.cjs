@@ -29,6 +29,7 @@ async function main() {
       '../state': { rates: f.rates }, '../db': { db: noopDb, supabase: null, supabaseKey: '', supabaseAnonKey: '' },
       './broadcastLog.service': { addBroadcastLog() {} }, '../utils/helpers': { ...helper, delay: async () => {} }
     }, { fetch: async (_url, options) => {
+      assert.equal(new URL(_url).pathname.split('/')[1], 'v24.0');
       const payload = options.body ? JSON.parse(options.body) : Object.fromEntries(new URL(_url).searchParams);
       events.push(payload.scrape ? 'scrape ' + payload.id : !options.body ? 'read preview' : _url.endsWith('/comments') ? 'comment' : 'facebook');
       if (payload.scrape) {
@@ -44,7 +45,7 @@ async function main() {
     const message = 'Prices\nhttps://tinyurl.com/2j7667u2\n';
     await social.broadcastToSocialMedia(message, false, 'telegram', true);
     assert.equal(messages.length, 2); assert.equal(messages[0], messages[1], 'Retries keep the same preview URL');
-    const first = new URL(messages[0].match(/https:\/\/\S+/)[0]);
+    const first = new URL(messages[0].match(/https:\/\/[^\s"<]+/)[0]);
     assert.equal(first.origin, 'https://dollar-price-qp14.onrender.com');
     assert(/^\d{6,32}$/.test(first.searchParams.get('r')));
     f.advance(1); await social.broadcastToSocialMedia(message, false, 'telegram', true);

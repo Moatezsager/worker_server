@@ -1,3 +1,4 @@
+import { FACEBOOK_API_VERSION } from './facebook-api-version';
 import { requestFacebookMarketCard } from './facebook-card.service';
 import { prepareScheduledReel, publishScheduledReel } from './facebook-reel.service';
 import { TelegramManager, getTelegramManager } from '../../telegramClient';
@@ -451,7 +452,7 @@ export async function broadcastToSocialMedia(
         try {
           if (publishingStopped || !ownsAccountLease()) throw new Error('توقفت ملكية النشر أثناء الإرسال.');
           const targetId = appConfig.facebookPageId.trim() || 'me';
-          const url = `https://graph.facebook.com/v20.0/${encodeURIComponent(targetId)}/feed`;
+          const url = `https://graph.facebook.com/${FACEBOOK_API_VERSION}/${encodeURIComponent(targetId)}/feed`;
           
           const payload: any = { message: fbMessage, access_token: appConfig.facebookAccessToken };
 
@@ -465,7 +466,7 @@ export async function broadcastToSocialMedia(
 
           if (!scheduledFacebook && fbData.error && (fbData.error.code === 100 || fbData.error.message?.includes('global id'))) {
             console.log("[Facebook Broadcast] Trying fallback to /me/feed...");
-            const fallbackUrl = `https://graph.facebook.com/v20.0/me/feed`;
+            const fallbackUrl = `https://graph.facebook.com/${FACEBOOK_API_VERSION}/me/feed`;
             const fallbackRes = await fetch(fallbackUrl, {
               signal: AbortSignal.timeout(15000),
               method: 'POST',
@@ -541,7 +542,7 @@ async function addFacebookLinksComment(postId: string, contextLabel?: string) {
       `اشترك في قناة تيليجرام للتنبيهات${labelPart}:\nhttps://tinyurl.com/m3m4jrd2\n\nتصفح الموقع الرسمي للرسوم البيانية:\nhttps://tinyurl.com/2j7667u2`
     ];
     const commentText = variants[fbCommentVariant++ % variants.length];
-    const response = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(postId)}/comments`, {
+    const response = await fetch(`https://graph.facebook.com/${FACEBOOK_API_VERSION}/${encodeURIComponent(postId)}/comments`, {
       signal: AbortSignal.timeout(15000), method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: commentText, access_token: appConfig.facebookAccessToken })
     });
@@ -1141,7 +1142,7 @@ export async function processFacebookSchedule(): Promise<boolean> {
     form.set('caption', facebookPostText(card.caption));
     form.set('alt_text_custom', card.caption.slice(0, 1000));
     sending = true;
-    const response = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(appConfig.facebookPageId)}/photos`, {
+    const response = await fetch(`https://graph.facebook.com/${FACEBOOK_API_VERSION}/${encodeURIComponent(appConfig.facebookPageId)}/photos`, {
       method: 'POST', headers: { Authorization: `Bearer ${appConfig.facebookAccessToken}` }, body: form, signal: AbortSignal.timeout(20000)
     });
     const result = await response.json() as { id?: string; post_id?: string; error?: { message?: string } };
@@ -1304,7 +1305,7 @@ export async function processWeeklyBroadcastQueue(): Promise<boolean> {
             form.set('source', new Blob([image], { type: 'image/png' }), `weekly-harvest-${weeklyDelivery.date}.png`);
             form.set('caption', plainCaption);
             form.set('alt_text_custom', plainCaption.split('\n').slice(0, 6).join(' '));
-            const response = await fetch(`https://graph.facebook.com/v20.0/${encodeURIComponent(appConfig.facebookPageId)}/photos`, {
+            const response = await fetch(`https://graph.facebook.com/${FACEBOOK_API_VERSION}/${encodeURIComponent(appConfig.facebookPageId)}/photos`, {
               method: 'POST', headers: { Authorization: `Bearer ${appConfig.facebookAccessToken}` }, body: form, signal: AbortSignal.timeout(20000)
             });
             const result: any = await response.json();

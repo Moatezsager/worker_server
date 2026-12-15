@@ -1,3 +1,4 @@
+import { FACEBOOK_API_VERSION } from './facebook-api-version';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -126,8 +127,8 @@ export async function prepareScheduledReel(date: string, admit: (revision: strin
 }
 
 export async function publishScheduledReel(video: Buffer, pageId: string, token: string, description: string, canPublish: () => boolean, markPublishing: () => void) {
-  const graph = 'https://graph.facebook.com/v24.0/me/video_reels';
-  const identity = await fetch('https://graph.facebook.com/v24.0/me?fields=id', {
+  const graph = `https://graph.facebook.com/${FACEBOOK_API_VERSION}/me/video_reels`;
+  const identity = await fetch(`https://graph.facebook.com/${FACEBOOK_API_VERSION}/me?fields=id`, {
     headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(8000)
   });
   const page = await identity.json() as { id?: string };
@@ -141,7 +142,7 @@ export async function publishScheduledReel(video: Buffer, pageId: string, token:
   const graphHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/x-www-form-urlencoded' };
   const start = await post(graph, graphHeaders, new URLSearchParams({ upload_phase: 'start' }), 'start');
   if (typeof start.video_id !== 'string' || !/^\d+$/.test(start.video_id)) throw new Error('Facebook returned an invalid Reel ID.');
-  const uploadUrl = `https://rupload.facebook.com/video-upload/v24.0/${start.video_id}`;
+  const uploadUrl = `https://rupload.facebook.com/video-upload/${FACEBOOK_API_VERSION}/${start.video_id}`;
   const upload = await post(uploadUrl, { Authorization: `OAuth ${token}`, 'Content-Type': 'application/octet-stream',
     offset: '0', file_size: String(video.length) }, video, 'upload');
   if (upload.success !== true) throw new Error('Facebook did not confirm Reel upload.');
