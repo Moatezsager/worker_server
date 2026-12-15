@@ -205,6 +205,39 @@ async function main() {
   assert.equal(alerts.length, 2, 'one alert + one recovery');
   assert.ok(alerts[0].includes('تنبيه') && alerts[1].includes('تعافى'));
 
+  // 6) Mutual watch: Web down alerts only after 2 consecutive failures.
+  const peerAlerts = [];
+  let peerUp = false;
+  const peerMonitor = svc.createBackupAlertService({
+    client: fakeClient({}, new Date(now).toISOString()),
+    config: { telegramBotToken: SECRET, telegramAdminChatId: '424242' },
+    fetchImpl: async (url, options) => {
+      if (String(url).includes('api.telegram.org')) { peerAlerts.push(JSON.parse(options.body).text); return { ok: true, json: async () => ({ ok: true }) }; }
+      if (!peerUp) throw new Error('connect ECONNREFUSED');
+      return { ok: true, status: 200, body: { cancel: async () => {} }, json: async () => ({ status: 'online' }) };
+    },
+    now: () => now,
+    marketWindow: () => ({ active: true, openedAt: now - 3600000, dateStr: '2026-12-16', hour: 12, minute: 0 }),
+    fetchEnabled: () => true,
+    lastActivityAt: () => now,
+    queueStatus: () => ({ items: [] }),
+    peerUrl: () => 'https://web.example',
+    log: () => {}
+  });
+  peerMonitor._state().lastBackupDate = '2026-12-16';
+  let peerCheck = await peerMonitor.checkHealth();
+  assert.equal(peerCheck.alerted, 0, 'single peer failure must not alert');
+  peerCheck = await peerMonitor.checkHealth();
+  assert.equal(peerCheck.alerted, 1, 'second consecutive peer failure alerts');
+  assert.ok(peerAlerts[0].includes('موقع الزوار'));
+  peerCheck = await peerMonitor.checkHealth();
+  assert.equal(peerCheck.alerted, 0, 'peer alert suppressed until reminder');
+  peerUp = true;
+  peerCheck = await peerMonitor.checkHealth();
+  assert.deepEqual(peerCheck.recovered, ['web_down']);
+  assert.equal(peerAlerts.length, 2, 'one down alert + one recovery');
+  assert.equal(peerMonitor.status().peerOk, true);
+
   console.log(`backup-alert: PASS (fake backup ${result.size} bytes, monitor 96 checks/day)`);
 }
 

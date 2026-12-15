@@ -2263,7 +2263,7 @@ export function renderDashboardHtml(initialState?: any): string {
       <section class="vis-card">
 <div class="section-kicker" style="color:#38bdf8;">النسخ الاحتياطي والتنبيه</div>
       <div id="backup-alert-status" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
-      <p style="color:#94a3b8; font-size:11.5px; margin:0 0 10px;">نسخة يومية 03:15 بتوقيت طرابلس تصل إلى تلغرام بلا أسرار أو جلسات، ومراقب صحة كل 15 دقيقة ينبه عند قدم السعر أو تعذر القاعدة أو تعلق النشر.</p>
+      <p style="color:#94a3b8; font-size:11.5px; margin:0 0 10px;">نسخة يومية 03:15 بتوقيت طرابلس تصل إلى تلغرام بلا أسرار أو جلسات، ومراقب صحة كل 15 دقيقة ينبه عند قدم السعر أو تعذر القاعدة أو تعلق النشر، والخدمتان تراقبان بعضهما فتصلك رسالة إن توقفت إحداهما بالكامل.</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
         <button class="btn btn-primary btn-sm" onclick="runBackupNow()">طلب نسخة فورية الآن</button>
         <button class="btn btn-secondary btn-sm" onclick="sendAlertTest()">إرسال تنبيه تجريبي</button>
@@ -3639,6 +3639,8 @@ export function renderDashboardHtml(initialState?: any): string {
         '<br>آخر نسخة ناجحة: ' + escapeHtml(stamp(data.lastBackupAt)) +
         (data.lastBackupSize ? ' (' + Math.max(1, Math.round(data.lastBackupSize / 1024)) + 'KB)' : '') +
         ' · الحالة: ' + escapeHtml(issues) +
+        '<br>المراقبة المتبادلة مع موقع الزوار: ' + (!data.peerConfigured ? 'غير مضبوطة (WEB_SERVER_URL)' : data.peerOk === null ? 'لم تُفحص بعد' : data.peerOk ? 'يرد ✓' : 'لا يرد ✗ (' + (data.peerFailures || 0) + ' فشل متتالٍ)') +
+        ' · آخر فحص متبادل: ' + escapeHtml(stamp(data.peerLastCheckAt)) +
         (data.lastBackupError ? '<br><span style="color:#fda4af;">آخر خطأ نسخ: ' + escapeHtml(data.lastBackupError) + '</span>' : '');
       if (box.dataset.snapshot !== html) { box.innerHTML = html; box.dataset.snapshot = html; }
     }

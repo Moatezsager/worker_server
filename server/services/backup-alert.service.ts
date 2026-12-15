@@ -147,12 +147,15 @@ export interface BackupAlertState {
   lastBackupDate: string;
   lastBackupSize: number;
   lastBackupError: string;
+  peerFailures: number;
+  peerLastCheckAt: number;
+  peerOk: boolean | null;
   issues: Record<string, IssueState>;
 }
 
 const emptyState = (): BackupAlertState => ({
   lastCheckAt: 0, lastPriceAt: 0, lastBackupAt: 0, lastBackupDate: '',
-  lastBackupSize: 0, lastBackupError: '', issues: {}
+  lastBackupSize: 0, lastBackupError: '', peerFailures: 0, peerLastCheckAt: 0, peerOk: null, issues: {}
 });
 
 export interface MonitorSnapshot {
@@ -261,6 +264,7 @@ export interface BackupAlertDeps {
   lastActivityAt: () => number;
   telegramLastValidAt?: () => number;
   queueStatus: () => any;
+  peerUrl?: () => string;
   log: (level: string, category: string, message: string, details?: any) => void;
 }
 
@@ -401,6 +405,34 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
     }
     const window = deps.marketWindow(new Date(now));
     const queue = deps.queueStatus() || {};
+    // Mutual health watch: Worker checks Web /health in the same 15-minute
+    // pass (96 small requests/day). Issue only after 2 consecutive failures
+    // so one network blip never pages the admin; decideAlerts below handles
+    // dedup, 6-hour reminders and the single recovery message.
+    const peerBase = (deps.peerUrl ? deps.peerUrl() : '').trim().replace(/\/+$/, '');
+    let peerIssue: MonitorIssue | null = null;
+    if (peerBase) {
+      let peerHealthy = false;
+      let peerDetail = 'تعذر الاتصال';
+      try {
+        const res = await deps.fetchImpl(`${peerBase}/health`, {
+          headers: { 'User-Agent': 'Dollar-Price-Worker/1.0' },
+          signal: AbortSignal.timeout(10000), redirect: 'error',
+        });
+        peerHealthy = res.ok;
+        if (!peerHealthy) peerDetail = `HTTP ${res.status}`;
+        try { await res.body?.cancel(); } catch { /* ignore */ }
+      } catch { /* detail stays */ }
+      const failures = peerHealthy ? 0 : (state.peerFailures || 0) + 1;
+      state = { ...state, peerFailures: failures, peerLastCheckAt: now, peerOk: peerHealthy };
+      if (!peerHealthy && failures >= 2) {
+        peerIssue = {
+          code: 'web_down', title: 'موقع الزوار (Web) لا يرد',
+          detail: `فحص الصحة فشل ${failures} مرات متتالية، آخرها: ${peerDetail}.`,
+          firstStep: 'افتح لوحة Render وتحقق من حالة خدمة موقع الزوار وسجلاتها.'
+        };
+      }
+    }
     const lastPriceAt = Math.max(latestPriceAt, deps.lastActivityAt() || 0);
     const issues = evaluateMonitor({
       now, marketActive: window.active, marketOpenedAt: window.openedAt,
@@ -412,6 +444,7 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
       backupError: state.lastBackupError || '',
       backupAgeHours: state.lastBackupAt ? (now - state.lastBackupAt) / 3600000 : 0
     });
+    if (peerIssue) issues.push(peerIssue);
     const decision = decideAlerts(state, issues, now);
     state = { ...decision.state, lastCheckAt: now, lastPriceAt };
     let alerted = 0;
@@ -428,7 +461,7 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
       await sendText(`✅ تعافى مؤشر الدينار\nزالت المشكلة: ${decision.recovered.join('، ')}\nالوقت: ${new Date(now).toISOString()}`);
       deps.log('success', 'مراقب الصحة', `زالت مشكلة: ${decision.recovered.join('، ')}`);
     }
-    if (decision.send.length || decision.recovered.length) await persistState();
+    if (decision.send.length || decision.recovered.length || peerBase) await persistState();
 
     // Daily backup at/after 03:15 Tripoli, once per local date.
     const local = getLibyaTimeInfo(new Date(now));
@@ -451,7 +484,11 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
       lastBackupAt: state.lastBackupAt || null,
       lastBackupSize: state.lastBackupSize || 0,
       lastBackupError: state.lastBackupError || '',
-      activeIssues: Object.keys(state.issues)
+      activeIssues: Object.keys(state.issues),
+      peerConfigured: !!(deps.peerUrl && deps.peerUrl().trim()),
+      peerOk: state.peerOk ?? null,
+      peerFailures: state.peerFailures || 0,
+      peerLastCheckAt: state.peerLastCheckAt || null
     };
   }
 
@@ -473,5 +510,6 @@ export const backupAlertService = createBackupAlertService({
   ),
   telegramLastValidAt: () => sourceHealth.telegram.lastValidAt || 0,
   queueStatus: getBroadcastQueueStatus,
+  peerUrl: () => process.env.WEB_SERVER_URL || '',
   log: addLog
 });
