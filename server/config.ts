@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { AppConfig } from './types';
 import { TelegramManager } from '../telegramClient';
 import { db, supabase, supabaseKey } from './db';
@@ -174,6 +175,13 @@ function normalizeExtractionTerms(terms: any[]): AppConfig['terms'] {
 
 let lastTermsRefresh = 0;
 let termsRefresh: Promise<void> | null = null;
+// Fingerprint of the extraction rules last persisted to SQLite (app_config
+// row + currency_terms). Refresh cycles whose rules are unchanged skip both
+// writes instead of rewriting the whole config every cycle.
+let persistedTermsFingerprint: string | null = null;
+function extractionTermsFingerprint(terms: AppConfig['terms']): string {
+  return crypto.createHash('sha256').update(JSON.stringify(terms)).digest('hex');
+}
 export function refreshExtractionTerms(): Promise<void> {
   if (!supabase || !supabaseKey || supabaseKey.includes('dummy')) return Promise.resolve();
   if (termsRefresh) return termsRefresh;
@@ -184,10 +192,15 @@ export function refreshExtractionTerms(): Promise<void> {
       const { data, error } = await supabase.from('app_config').select('config').eq('id', 1).single();
       if (error) throw error;
       if (!Array.isArray(data?.config?.terms)) return;
-      appConfig.terms = normalizeExtractionTerms(data.config.terms);
-      syncTermsToDatabase(appConfig.terms);
+      const normalized = normalizeExtractionTerms(data.config.terms);
+      const fingerprint = extractionTermsFingerprint(normalized);
+      if (fingerprint === persistedTermsFingerprint &&
+          fingerprint === extractionTermsFingerprint(appConfig.terms)) return;
+      appConfig.terms = normalized;
+      const synced = syncTermsToDatabase(appConfig.terms);
       db.prepare(`INSERT INTO server_config (key, value) VALUES ('app_config', ?)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(JSON.stringify(appConfig));
+      if (synced) persistedTermsFingerprint = fingerprint;
     } catch {
       console.warn('[Config] Could not refresh extraction rules; retaining the last loaded rules.');
     }
@@ -195,7 +208,7 @@ export function refreshExtractionTerms(): Promise<void> {
   return termsRefresh;
 }
 
-export function syncTermsToDatabase(terms: AppConfig['terms']) {
+export function syncTermsToDatabase(terms: AppConfig['terms']): boolean {
   try {
     const cleanTerms = terms.filter(t => t && t.id !== 'OFFICIAL_USD');
     try {
@@ -223,8 +236,10 @@ export function syncTermsToDatabase(terms: AppConfig['terms']) {
       }
     });
     tx(cleanTerms);
+    return true;
   } catch (err) {
     console.error("[Storage] Failed to sync terms to SQLite currency_terms table:", err);
+    return false;
   }
 }
 
@@ -240,7 +255,9 @@ export function loadConfigFromStorage() {
       if (parsedConfig && Array.isArray(parsedConfig.terms) && Array.isArray(parsedConfig.channels)) {
         parsedConfig.terms = parsedConfig.terms.filter(t => t && t.id !== 'OFFICIAL_USD');
         applyLoadedConfig(parsedConfig, "SQLite");
-        syncTermsToDatabase(appConfig.terms);
+        if (syncTermsToDatabase(appConfig.terms)) {
+          persistedTermsFingerprint = extractionTermsFingerprint(appConfig.terms);
+        }
         return;
       }
     }
@@ -296,15 +313,15 @@ export async function loadConfigFromSupabase() {
       }
     } else if (data && data.config) {
       applyLoadedConfig(data.config as AppConfig, "Supabase");
-      syncTermsToDatabase(appConfig.terms);
+      const synced = syncTermsToDatabase(appConfig.terms);
       lastTermsRefresh = Date.now();
 
-      
       try {
         db.prepare(`
           INSERT INTO server_config (key, value) VALUES ('app_config', ?)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value
         `).run(JSON.stringify(appConfig));
+        if (synced) persistedTermsFingerprint = extractionTermsFingerprint(appConfig.terms);
       } catch (e) {
         console.error("[Storage] Failed to sync Supabase config to SQLite:", e);
       }
@@ -357,7 +374,9 @@ export async function saveConfigToSupabase(newConfig: AppConfig) {
       INSERT INTO server_config (key, value) VALUES ('app_config', ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `).run(JSON.stringify(newConfig));
-    syncTermsToDatabase(newConfig.terms);
+    if (syncTermsToDatabase(newConfig.terms)) {
+      persistedTermsFingerprint = extractionTermsFingerprint(newConfig.terms);
+    }
   } catch (e) {
     console.error("[Storage] Failed to save config to SQLite:", e);
     return remoteConfigured;

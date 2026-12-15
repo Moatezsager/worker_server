@@ -82,6 +82,17 @@ let authBackupPaused = false;
 let authFileWrite: Promise<void> = Promise.resolve();
 let checkpointError: string | null = null;
 let checkpointFailures = 0;
+// Cached hasSavedSession() result: reading it otherwise parses the whole
+// session bundle from SQLite on every dashboard poll and monitor tick.
+// Invalidated explicitly after backup, restore, disconnect/logout cleanup
+// and credential updates; the legacy appConfig bundle identity is part of
+// the cache key so a config reload cannot serve a stale answer.
+let savedSessionCache: boolean | null = null;
+let savedSessionCacheAuth: unknown;
+function invalidateSavedSessionCache(): void {
+  savedSessionCache = null;
+  savedSessionCacheAuth = undefined;
+}
 
 function isRegisteredSession(content: unknown): boolean {
   if (typeof content !== 'string') return false;
@@ -104,7 +115,8 @@ export function isAutomaticWhatsAppSource(jid: unknown): boolean {
  */
 export function backupAuthToStorage(): Promise<void> {
   if (authBackupPaused) return Promise.resolve();
-  authBackupWrite = authBackupWrite.catch(() => {}).then(backupAuthJob);
+  authBackupWrite = authBackupWrite.catch(() => {}).then(backupAuthJob)
+    .finally(() => { invalidateSavedSessionCache(); });
   return authBackupWrite;
 }
 
@@ -202,6 +214,11 @@ export function queueAuthBackup(): void {
  * Restores session authentication files from Supabase cloud into local ephemeral container auth folder.
  */
 export async function restoreAuthFromStorage(): Promise<boolean> {
+  try { return await restoreAuthJob(); }
+  finally { invalidateSavedSessionCache(); }
+}
+
+async function restoreAuthJob(): Promise<boolean> {
   if (authBackupPaused) return false;
   try {
     if (!fs.existsSync(AUTH_DIR)) fs.mkdirSync(AUTH_DIR, { recursive: true });
@@ -256,13 +273,31 @@ export async function restoreAuthFromStorage(): Promise<boolean> {
  */
 export function hasSavedSession(): boolean {
   if (authBackupPaused) return false;
+  if (savedSessionCache !== null && savedSessionCacheAuth === appConfig.whatsappAuth) return savedSessionCache;
+  let result = false;
+  let cacheable = true;
   try {
     const row = db.prepare('SELECT value FROM server_config WHERE key = ?').get('whatsapp_session_backup') as {value: string} | undefined;
-    if (row?.value && !JSON.parse(row.value)?.['creds.json']) return false;
-    if (fs.existsSync(path.join(AUTH_DIR, 'creds.json')) && isRegisteredSession(fs.readFileSync(path.join(AUTH_DIR, 'creds.json'), 'utf8'))) return true;
-    if (row?.value && isRegisteredSession(JSON.parse(row.value)?.['creds.json'])) return true;
-  } catch (e) {}
-  return isRegisteredSession(appConfig.whatsappAuth?.['creds.json']);
+    const bundle = row?.value ? JSON.parse(row.value) : undefined;
+    if (row?.value && !bundle?.['creds.json']) {
+      result = false;
+    } else if (fs.existsSync(path.join(AUTH_DIR, 'creds.json')) && isRegisteredSession(fs.readFileSync(path.join(AUTH_DIR, 'creds.json'), 'utf8'))) {
+      result = true;
+    } else if (row?.value && isRegisteredSession(bundle?.['creds.json'])) {
+      result = true;
+    } else {
+      result = isRegisteredSession(appConfig.whatsappAuth?.['creds.json']);
+    }
+  } catch (e) {
+    // A transient read failure must not pin a stale answer in the cache.
+    cacheable = false;
+    result = isRegisteredSession(appConfig.whatsappAuth?.['creds.json']);
+  }
+  if (cacheable) {
+    savedSessionCache = result;
+    savedSessionCacheAuth = appConfig.whatsappAuth;
+  }
+  return result;
 }
 
 let cachedBaileysVersion: [number, number, number] | null = null;
@@ -365,6 +400,7 @@ class WhatsAppManager {
     const isAutoReconnect = Boolean(options?.isAutoReconnect);
 
     authBackupPaused = false;
+    invalidateSavedSessionCache();
     if (!isAutoReconnect && this.autoReconnectBlocked) {
       this.reconnectAttempts = 0;
       this.autoReconnectBlocked = false;
@@ -567,6 +603,7 @@ class WhatsAppManager {
         if (epoch !== this.connectionEpoch || this.sock !== socket || this.closing || authBackupPaused) return;
         try {
           await persist(saveCreds);
+          invalidateSavedSessionCache();
           if (!lastSavedAuthHash) await backupAuthToStorage();
           else queueAuthBackup();
         } catch (err) {
@@ -964,6 +1001,7 @@ class WhatsAppManager {
   }
 
   private async clearAuthFromSupabaseAndDisk(): Promise<void> {
+    invalidateSavedSessionCache();
     if (backupDebounceTimer) {
       clearTimeout(backupDebounceTimer);
       backupDebounceTimer = null;
@@ -998,6 +1036,7 @@ class WhatsAppManager {
         db.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run('whatsapp_session_backup', '{}');
       })();
     } catch (dbErr) { failed = true; }
+    invalidateSavedSessionCache();
     if (failed) throw new Error('Disconnected locally, but session cleanup was not confirmed. Retry disconnect before reconnecting.');
   }
 }

@@ -2910,7 +2910,9 @@ export function renderDashboardHtml(initialState?: any): string {
       window.location.reload();
     }
 
-    let pollInterval = 5000;
+    // Stats poll every 10s; startPolling/stopPolling already pause it while
+    // the page is hidden and fetch immediately when it becomes visible.
+    let pollInterval = 10000;
     let pollTimer = null;
     let currentRates = null;
     let lastWaStatus = 'disconnected';

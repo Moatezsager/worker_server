@@ -67,11 +67,15 @@ function socialFixture(f, options = {}) {
 const update = { id: 'USD', name: 'Dollar', flag: 'us', oldVal: 9.7, newVal: 9.8 };
 const weeklyPng = 'data:image/png;base64,' + Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), Buffer.alloc(248)]).toString('base64');
 test('AI cache distinguishes full messages, reuses results and permits retries after transient failures', async () => {
-  const f = fixture(); let calls = 0, fail = false;
-  class GoogleGenAI { models = { generateContent: async () => {
-    calls++; if (fail) throw Error('503 temporary');
-    return { text: '[{"code":"USD","value":9.8}]' };
-  } }; }
+  const f = fixture(); let calls = 0, fail = false, clients = 0;
+  class GoogleGenAI {
+    constructor(options) { clients++; assert.equal(options.httpOptions.timeout, 20000); }
+    models = { generateContent: async request => {
+      assert.ok(request.config.abortSignal, 'Gemini calls carry an explicit timeout signal');
+      calls++; if (fail) throw Error('503 temporary');
+      return { text: '[{"code":"USD","value":9.8}]' };
+    } };
+  }
   const ai = f.load('server/services/ai.service.ts', {
     '@google/genai': { GoogleGenAI, Type: {} }, '../config': { appConfig: f.config }, '../utils/helpers': f.helper
   }, { process: { env: { GEMINI_API_KEY: 'fixture-only' } } });
@@ -82,8 +86,16 @@ test('AI cache distinguishes full messages, reuses results and permits retries a
   assert.equal((await ai.extractRatesWithAI(prefix + '9.80', 'fixture')).length, 1); assert.equal(calls, 2);
   fail = true; assert.equal((await ai.extractRatesWithAI(prefix + '9.85', 'fixture')).length, 0);
   fail = false; assert.equal((await ai.extractRatesWithAI(prefix + '9.85', 'fixture')).length, 1); assert.equal(calls, 4);
+  assert.equal(clients, 1, 'One Gemini client is reused across calls');
+  f.config.terms[0].regex = 'CHANGED\\\\s+(\\\\d+)';
+  assert.equal((await ai.extractRatesWithAI(prefix + '9.80', 'fixture')).length, 1);
+  assert.equal(calls, 4, 'A regex-only rule change reuses the AI cache (codes/bounds unchanged)');
+  f.config.terms[0].max = 9.0;
+  assert.equal((await ai.extractRatesWithAI(prefix + '9.80', 'fixture')).length, 0);
+  assert.equal(calls, 5, 'A bounds change misses the cache and revalidates acceptance');
   f.config.terms = [];
   assert.equal((await ai.extractRatesWithAI(prefix + '9.80', 'fixture')).length, 0);
+  assert.equal(clients, 1);
 });
 
 test('Telegram falls back from a bad quote without rolling prices back or marking empty fetches successful', async () => {
@@ -1774,6 +1786,240 @@ test('Official Facebook morning bulletin respects Sunday-Thursday; Telegram keep
   f.advance(4 * 86400000 - 2 * 3600000);
   assert.equal(await env.social.broadcastOfficialRates(), true);
   assert.equal(env.counts.telegram, 1); assert.equal(env.counts.facebook, 0);
+});
+
+test('Weekly image is cleared only after both deliveries and unchanged checkpoints are not rewritten', async () => {
+  const f = fixture(); let cloudWrites = 0;
+  const env = socialFixture(f, { supabase: fakeSupabase(q => {
+    if (q.table === 'server_config' && q.op === 'upsert') { cloudWrites++; return { error: null }; }
+    if (q.table === 'server_config') return { data: null, error: { code: 'PGRST116' } };
+    return { data: [], error: null };
+  }) });
+  let localWrites = 0;
+  const originalSet = env.checkpoints.set.bind(env.checkpoints);
+  env.checkpoints.set = (key, value) => { localWrites++; return originalSet(key, value); };
+  const savedWeekly = () => JSON.parse(env.checkpoints.get('worker_broadcast_queue')).weekly;
+
+  // Facebook fails first: the image must stay for the bounded retry/restart.
+  assert.equal(await env.social.queueWeeklyReport('Weekly fixture', '2026-10-09', weeklyPng), false);
+  assert.equal(savedWeekly().imageBase64, weeklyPng);
+  assert.equal(savedWeekly().delivered.telegram, true);
+  const withImageBytes = env.checkpoints.get('worker_broadcast_queue').length;
+  const writesAfterFailure = { localWrites, cloudWrites };
+  await env.social.flushBroadcastQueueState();
+  await env.social.flushBroadcastQueueState();
+  assert.equal(await env.social.processWeeklyBroadcastQueue(), false);
+  assert.deepEqual({ localWrites, cloudWrites }, writesAfterFailure,
+    'Unchanged queue state rewrites neither SQLite nor the cloud checkpoint');
+
+  env.failFB(false); f.advance(600000);
+  assert.equal(await env.social.processWeeklyBroadcastQueue(), true);
+  assert.equal(savedWeekly().imageBase64, undefined, 'Confirmed delivery drops the harvest image');
+  assert.deepEqual(savedWeekly().delivered, { telegram: true, facebook: true });
+  assert.ok(env.checkpoints.get('worker_broadcast_queue').length < withImageBytes);
+  assert.deepEqual({ localWrites, cloudWrites }, { localWrites: 4, cloudWrites: 4 },
+    'One local + one cloud write per actual state change in this scenario');
+
+  await env.social.flushBroadcastQueueState();
+  assert.equal(await env.social.processWeeklyBroadcastQueue(), false);
+  assert.equal(await env.social.queueWeeklyReport('Weekly fixture', '2026-10-09', weeklyPng), false);
+  assert.deepEqual({ localWrites, cloudWrites }, { localWrites: 4, cloudWrites: 4 });
+  assert.deepEqual(env.counts, { telegram: 1, facebook: 2 }, 'Completed edition is never resent');
+});
+
+test('Broadcast state is recorded with one batched Supabase upsert', async () => {
+  const f = fixture(); const upserts = [];
+  const env = socialFixture(f, { supabase: fakeSupabase(q => {
+    if (q.table === 'broadcast_state' && q.op === 'upsert') { upserts.push(q.args.upsert[0]); return { error: null }; }
+    if (q.table === 'server_config') return { data: null, error: { code: 'PGRST116' } };
+    return { data: [], error: null };
+  }) });
+  assert.equal(await env.social.executeBroadcast(
+    [update, { id: 'EUR', name: 'Euro', flag: 'eu', oldVal: 10.5, newVal: 10.6 }],
+    false, 'telegram', true, true), true);
+  assert.equal(upserts.length, 1, 'One upsert for the whole broadcast, not one per currency');
+  assert.deepEqual(Array.from(upserts[0], row => [row.term_id, row.last_price]), [['USD', 9.8], ['EUR', 10.6]]);
+  assert.ok(upserts[0].every(row => row.last_broadcast_time === f.now()));
+});
+
+test('Saved WhatsApp session check is cached and invalidated by backup/restore', async () => {
+  const f = fixture(), path = require('node:path');
+  const files = { 'creds.json': '{"registered":true}' };
+  let rowValue = JSON.stringify({ 'creds.json': '{"registered":true}' }), reads = 0;
+  const wa = f.load('server/services/whatsapp.service.ts', {
+    './accountLease.service': { ensureAccountLease: async () => true, ownsAccountLease: () => true },
+    '@whiskeysockets/baileys': {}, qrcode: {}, pino: () => ({}),
+    fs: { existsSync: name => path.basename(name) === 'whatsapp_auth' || Object.hasOwn(files, path.basename(name)),
+      readdirSync: () => Object.keys(files), statSync: () => ({ isFile: () => true }),
+      readFileSync: name => files[path.basename(name)],
+      writeFileSync: (name, value) => { files[path.basename(name)] = value; }, mkdirSync() {} },
+    '../db': { db: { prepare: () => ({ get: () => { reads++; return { value: rowValue }; }, run() {}, all: () => [] }),
+        transaction: fn => fn },
+      supabaseKey: 'fixture', supabase: fakeSupabase(() => ({ data: { value: '{}' }, error: null })) },
+    '../config': { appConfig: f.config }, './scraper.service': {}, './db.service': { logErrorArabic: async () => {} }
+  });
+  assert.equal(wa.hasSavedSession(), true);
+  assert.equal(wa.hasSavedSession(), true);
+  assert.equal(reads, 1, 'Repeated polls reuse the cached result instead of parsing the bundle');
+  files['creds.json'] = '{"registered":false}'; rowValue = '{}';
+  assert.equal(wa.hasSavedSession(), true, 'Cache holds until an explicit invalidation point');
+  await wa.backupAuthToStorage();
+  assert.equal(wa.hasSavedSession(), false, 'Backup invalidates the cache');
+  assert.equal(reads, 2);
+  assert.equal(await wa.restoreAuthFromStorage(), false);
+  assert.equal(wa.hasSavedSession(), false, 'Restore invalidates the cache');
+  assert.equal(reads, 4, 'Restore itself reads once, then the invalidated check reads again');
+});
+
+test('Extraction-rule refresh skips SQLite writes while the rules fingerprint is unchanged', async () => {
+  const f = fixture(); const writes = [];
+  const db = { prepare: sql => ({ get: () => undefined, all: () => [], run: () => { writes.push(sql); } }),
+    transaction: fn => items => fn(items) };
+  let terms;
+  const config = f.load('server/config.ts', {
+    '../telegramClient': {}, './db': { db, supabaseKey: 'fixture', supabase: fakeSupabase(q => {
+      assert.equal(q.table, 'app_config'); assert.equal(q.op, 'select');
+      return { data: { config: { terms: structuredClone(terms), channels: ['fixture'] } }, error: null };
+    }) }
+  });
+  terms = structuredClone(config.appConfig.terms);
+  const configWrites = () => writes.filter(sql => sql.includes('INSERT INTO server_config')).length;
+  writes.length = 0;
+  await config.refreshExtractionTerms();
+  assert.equal(configWrites(), 1, 'First refresh persists the rules');
+  writes.length = 0; f.advance(5 * 60000);
+  await config.refreshExtractionTerms();
+  assert.equal(writes.length, 0, 'Unchanged rules: no app_config rewrite and no currency_terms sync');
+  terms[0].max += 1; f.advance(5 * 60000);
+  await config.refreshExtractionTerms();
+  assert.equal(configWrites(), 1, 'Changed rules persist again');
+  assert.equal(config.appConfig.terms[0].max, terms[0].max);
+  writes.length = 0; f.advance(5 * 60000);
+  await config.refreshExtractionTerms();
+  assert.equal(writes.length, 0);
+});
+
+test('Last successful fetch time persists to Supabase at most once per five minutes', async () => {
+  const f = fixture(); const writes = [];
+  const source = scraper(f, {}, {}, undefined, { db: noopDb, supabase: fakeSupabase(q => {
+    if (q.op === 'upsert') writes.push(q.args.upsert[0]);
+    return { error: null };
+  }) });
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  source.setLastSuccessfulFetchTime(f.now()); await tick();
+  assert.equal(writes.length, 1);
+  f.advance(60000); source.setLastSuccessfulFetchTime(f.now()); await tick();
+  assert.equal(source.lastSuccessfulFetchTime, f.now(), 'In-memory value stays exact');
+  assert.equal(writes.length, 1, 'Cloud write throttled inside five minutes');
+  f.advance(4 * 60000); source.setLastSuccessfulFetchTime(f.now()); await tick();
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].value, String(f.now()));
+  f.advance(60000); source.setLastSuccessfulFetchTime(f.now()); await tick();
+  assert.equal(writes.length, 2);
+});
+
+test('Login attempts and admin sessions are capped and swept when expired', async () => {
+  const f = fixture();
+  const auth = f.load('server/middleware/auth.ts', {
+    express: require('express'), '../config': { appConfig: f.config }
+  });
+  const now = f.now();
+  auth.loginAttempts.set('expired', { attempts: 2, firstAttemptAt: now - 16 * 60000, lockedUntil: 0 });
+  auth.loginAttempts.set('locked', { attempts: 5, firstAttemptAt: now - 16 * 60000, lockedUntil: now + 60000 });
+  auth.loginAttempts.set('recent', { attempts: 1, firstAttemptAt: now, lockedUntil: 0 });
+  auth.pruneExpiredAuthState(now);
+  assert.equal(auth.loginAttempts.has('expired'), false);
+  assert.equal(auth.loginAttempts.has('locked'), true, 'Active lockouts survive the sweep');
+  assert.equal(auth.loginAttempts.has('recent'), true);
+  auth.loginAttempts.clear();
+  for (let i = 0; i <= auth.MAX_LOGIN_ATTEMPT_ENTRIES; i++) auth.recordFailedLogin('10.0.0.' + i);
+  assert.equal(auth.loginAttempts.size, auth.MAX_LOGIN_ATTEMPT_ENTRIES);
+  assert.equal(auth.loginAttempts.has('10.0.0.0'), false, 'Oldest record evicted at the cap');
+  assert.equal(auth.loginAttempts.has('10.0.0.' + auth.MAX_LOGIN_ATTEMPT_ENTRIES), true);
+  auth.loginAttempts.clear();
+  for (let i = 0; i <= auth.MAX_ACTIVE_SESSIONS; i++) auth.createAdminSession('127.0.0.1', 'fixture');
+  assert.equal(auth.activeSessions.size, auth.MAX_ACTIVE_SESSIONS);
+  const [token, session] = auth.activeSessions.entries().next().value;
+  session.expiresAt = now - 1;
+  auth.pruneExpiredAuthState(now);
+  assert.equal(auth.activeSessions.has(token), false, 'Expired admin sessions are swept');
+});
+
+test('Dashboard HTML revalidates with ETag and polls stats every ten seconds', async () => {
+  const f = fixture();
+  const view = f.load('server/views/dashboard.html.ts');
+  const html = view.renderDashboardHtml({});
+  assert.ok(html.includes('let pollInterval = 10000'));
+  assert.ok(html.includes("document.addEventListener('visibilitychange'"));
+  assert.ok(html.includes('stopPolling();'), 'Polling still stops while the page is hidden');
+
+  const express = require('express');
+  const router = f.load('server/routes/dashboard.routes.ts', {
+    express, '../state': { rates: f.rates },
+    '../config': { appConfig: f.config, saveConfigToSupabase: async () => true, loadConfigFromSupabase: async () => {} },
+    '../db': { db: noopDb },
+    '../utils/version': { serverStartTime: new f.Clock(f.now() - 60000), getAppBuildSignature: () => 'fixture-build' },
+    '../schedulers/tasks.scheduler': { getWorkerJobsStatus: () => [], runJobSafely: async () => {} },
+    '../services/scraper.service': { fetchOfficialRates: async () => false, fetchParallelRatesFromTelegram: async () => false,
+      isCblFetchEnabled: true, setCblFetchEnabled() {}, isTelegramFetchEnabled: true, setTelegramFetchEnabled() {},
+      isWhatsAppFetchEnabled: true, setWhatsAppFetchEnabled() {}, sourceHealth: {} },
+    '../services/db.service': { cleanupOldData: async () => ({}), commitParallelRates: async () => [], pipelineStatus: {},
+      getRejectedRates: () => [], getRecentPersistedErrors: () => [] },
+    '../services/maintenance.service': { cleanupUserLogs() {}, monitorMemory() {},
+      getMemoryHealth: () => ({ heapUsedMb: 10, heapTotalMb: 20, rssMb: 30, pressure: 'normal' }) },
+    '../services/ai.service': { extractRatesWithAI: async () => [] },
+    '../services/social.service': { broadcastToSocialMedia: async () => {}, telegramBroadcastStatus: {}, facebookBroadcastStatus: {},
+      broadcastRateChanges: async () => {}, broadcastOfficialRates: async () => true, getBroadcastDisplayRank: () => 0,
+      getBroadcastQueueStatus: () => ({ queueSize: 0, items: [], cooldownRemainingSeconds: 42 }),
+      getFacebookReelStatus: () => ({ enabled: false }), startFacebookReel: () => false, startFacebookReelPreview: () => false,
+      flushBroadcastQueueImmediately: async () => ({ success: true }), clearBroadcastQueue: () => ({}),
+      resetBroadcastCooldown: () => ({}), removeQueueItem: () => false, getBroadcastQueuePreview: () => ({}),
+      isQuietHoursActive: () => ({ isActive: false }) },
+    '../../telegramClient': { activeClient: null, initializeTelegram: async () => null, disconnectTelegram: async () => {} },
+    '../services/whatsapp.service': { whatsappManager: { getStatus: () => ({ status: 'disconnected', hasSavedSession: false }) },
+      isAutomaticWhatsAppSource: () => false },
+    '../services/facebook-card.service': { requestFacebookMarketCard: async () => ({ empty: true }) },
+    '../services/telegramSession.service': { getTelegramCredentials: () => ({ apiId: '', apiHash: '' }), saveTelegramSession: async () => {} },
+    '../services/telegramAuth.service': { sendTelegramLoginCode: async () => {}, verifyTelegramLoginCode: async () => {},
+      verifyTelegram2FAPassword: async () => {} },
+    '../utils/logger': { addLog() {}, getRecentLogs: () => [], clearLogs() {},
+      getLogSummary: () => ({ bufferedErrors: 0, bufferedWarnings: 0, totalBuffered: 0, totalErrorsSinceBoot: 0,
+        totalWarningsSinceBoot: 0, lastError: null }),
+      sanitizeErrorMessage: error => String(error?.message || error || '') },
+    '../views/dashboard.html': { renderDashboardHtml: state => '<html>dashboard ' + state.rates.parallel.USD + '</html>',
+      renderLoginHtml: () => '<html>login</html>' },
+    '../services/ingestion.service': { getRecentIngestedRecords: () => [] },
+    '../middleware/security': { loginLimiter: (req, res, next) => next() },
+    '../middleware/auth': { requireAdmin: (req, res, next) => next(), validateAdminPassword: () => false,
+      getIpLockoutStatus: () => ({ isLocked: false, remainingSeconds: 0, attemptsLeft: 5 }),
+      recordFailedLogin: () => ({}), clearFailedLogins() {}, createAdminSession: () => ({ expiresAt: 0 }),
+      revokeAdminSession() {}, extractAdminToken: req => req.headers.authorization || '',
+      verifyAdminSessionFromReq: req => req.headers.authorization === 'Bearer fixture' }
+  }).default;
+  const app = express(); app.use(router);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port + '/dashboard';
+  const authHeaders = { Accept: 'text/html', Authorization: 'Bearer fixture' };
+  try {
+    const first = await fetch(base, { headers: authHeaders });
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('cache-control'), 'private, no-cache');
+    const etag = first.headers.get('etag');
+    assert.ok(etag);
+    assert.ok((await first.text()).includes('dashboard 9.7'));
+    f.advance(60000);
+    const revalidated = await fetch(base, { headers: { ...authHeaders, 'If-None-Match': etag } });
+    assert.equal(revalidated.status, 304, 'Unchanged state revalidates without resending the HTML');
+    assert.equal(await revalidated.text(), '');
+    f.rates.parallel.USD = 9.9;
+    const changed = await fetch(base, { headers: { ...authHeaders, 'If-None-Match': etag } });
+    assert.equal(changed.status, 200, 'Changed initial state is never served stale');
+    assert.ok((await changed.text()).includes('dashboard 9.9'));
+    const loggedOut = await fetch(base, { headers: { Accept: 'text/html', 'If-None-Match': changed.headers.get('etag') } });
+    assert.equal(loggedOut.status, 200, 'A logged-out request cannot reuse the cached dashboard');
+    assert.ok((await loggedOut.text()).includes('login'));
+  } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
 (async () => {

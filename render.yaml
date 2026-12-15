@@ -5,7 +5,10 @@ services:
     plan: free
     healthCheckPath: /health
     buildCommand: npm ci
-    startCommand: node --expose-gc dist/worker.cjs
+    # 384MB old-space cap stays below Render's ~512MB container limit,
+    # leaving headroom for native modules (better-sqlite3, Resvg) and the
+    # FFmpeg child process used by the market Reel.
+    startCommand: node --expose-gc --max-old-space-size=384 dist/worker.cjs
     envVars:
       - key: NODE_VERSION
         value: "20.18.0"

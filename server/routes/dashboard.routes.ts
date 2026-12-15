@@ -55,6 +55,31 @@ import {
 
 const dashboardRouter = Router();
 
+// Dashboard/login HTML embeds the current initial state, so it must never be
+// served stale: private + no-cache forces revalidation on every load, and
+// the ETag (over the meaningful state, excluding volatile timestamps,
+// uptime, memory readings and countdowns that the page refreshes via the
+// stats poll immediately on load) lets an unchanged page answer 304 instead
+// of re-sending ~365KB. Authentication is checked before any 304, so a
+// logged-out request can never reuse the cached dashboard.
+const VOLATILE_ETAG_KEYS = new Set([
+  'timestamp', 'uptimeSeconds', 'cooldownRemainingMs', 'cooldownRemainingSeconds',
+  'cooldownRemainingMinutes', 'aggregationRemainingSeconds', 'nextBroadcastWaitSeconds', 'ageSeconds'
+]);
+function sendHtmlWithEtag(req: Request, res: Response, etagSource: unknown, render: () => string) {
+  const fingerprint = JSON.stringify(etagSource, (key, value) => VOLATILE_ETAG_KEYS.has(key) ? undefined : value);
+  const etag = `W/"${crypto.createHash('sha1').update(fingerprint).digest('base64url')}"`;
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Cache-Control", "private, no-cache");
+  res.setHeader("ETag", etag);
+  res.setHeader("Vary", "Cookie, Authorization");
+  const ifNoneMatch = req.headers['if-none-match'];
+  if (ifNoneMatch && ifNoneMatch.split(',').map(value => value.trim()).includes(etag)) {
+    return res.status(304).end();
+  }
+  return res.send(render());
+}
+
 function safeErrorText(err: unknown): string {
   const msg = typeof sanitizeErrorMessage === 'function'
     ? sanitizeErrorMessage(err)
@@ -234,8 +259,9 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
   // If unauthenticated: render Ultra-Secure Login Shield Gateway (Zero state leakage)
   if (!isAuthenticated) {
     const lockout = getIpLockoutStatus(clientIp);
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    return res.send(renderLoginHtml({ ...lockout, clientIp }));
+    return sendHtmlWithEtag(req, res,
+      { login: true, lockout, clientIp, buildSignature: getAppBuildSignature() },
+      () => renderLoginHtml({ ...lockout, clientIp }));
   }
 
   // If authenticated: render full administrative dashboard
@@ -307,8 +333,9 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
     ingestedMessages: getRecentIngestedRecords(30)
   };
 
-  res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.send(renderDashboardHtml(initialState));
+  return sendHtmlWithEtag(req, res,
+    { ...initialState, memory: { pressure: telemetryMeta.memory.pressure } },
+    () => renderDashboardHtml(initialState));
 });
 
 // ─── Enforce requireAdmin on all /api/dashboard/* endpoints ───

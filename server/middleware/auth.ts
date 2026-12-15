@@ -27,6 +27,28 @@ const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 30 * 60 * 1000; // 30 minutes lockout
 const ATTEMPTS_WINDOW_MS = 15 * 60 * 1000; // 15 minutes window
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours valid session
+// Hard caps so distributed failed logins / session creation cannot grow
+// these maps without bound in a long-lived process.
+export const MAX_LOGIN_ATTEMPT_ENTRIES = 10000;
+export const MAX_ACTIVE_SESSIONS = 1000;
+
+/**
+ * Removes expired login-attempt records (window passed and not locked) and
+ * expired admin sessions. Runs periodically and before cap eviction.
+ */
+export function pruneExpiredAuthState(now: number = Date.now()): void {
+  for (const [ip, record] of loginAttempts) {
+    if (record.lockedUntil <= now && now - record.firstAttemptAt > ATTEMPTS_WINDOW_MS) {
+      loginAttempts.delete(ip);
+    }
+  }
+  for (const [token, session] of activeSessions) {
+    if (session.expiresAt <= now) activeSessions.delete(token);
+  }
+}
+
+const authSweepTimer = setInterval(() => pruneExpiredAuthState(), 15 * 60 * 1000);
+if (typeof authSweepTimer.unref === 'function') authSweepTimer.unref();
 
 export let adminToken = crypto.randomBytes(32).toString('hex');
 export let tokenCreatedAt = Date.now();
@@ -144,6 +166,17 @@ export function recordFailedLogin(ip: string): { isLocked: boolean; remainingSec
     console.warn(`[SecurityAlert] 🛑 تم حظر الـ IP ${ip} لمدة 30 دقيقة بسبب تكرار ${record.attempts} محاولات دخول خاطئة.`);
   }
 
+  if (!loginAttempts.has(ip) && loginAttempts.size >= MAX_LOGIN_ATTEMPT_ENTRIES) {
+    pruneExpiredAuthState(now);
+    // Evict the oldest non-locked record first so active lockouts survive
+    // a flood of distinct addresses; only then the oldest overall.
+    let evictIp: string | undefined;
+    for (const [candidate, entry] of loginAttempts) {
+      if (entry.lockedUntil <= now) { evictIp = candidate; break; }
+    }
+    evictIp ??= loginAttempts.keys().next().value;
+    if (evictIp !== undefined) loginAttempts.delete(evictIp);
+  }
   loginAttempts.set(ip, record);
   return getIpLockoutStatus(ip);
 }
@@ -174,18 +207,22 @@ export function createAdminSession(ip: string, userAgent: string): AdminSession 
     expiresAt: now + SESSION_TTL_MS
   };
 
+  // Sweep expired sessions, then enforce the cap by evicting the oldest.
+  pruneExpiredAuthState(now);
+  while (activeSessions.size >= MAX_ACTIVE_SESSIONS) {
+    let oldestToken: string | undefined;
+    let oldestCreatedAt = Infinity;
+    for (const [key, sess] of activeSessions) {
+      if (sess.createdAt < oldestCreatedAt) { oldestCreatedAt = sess.createdAt; oldestToken = key; }
+    }
+    if (oldestToken === undefined) break;
+    activeSessions.delete(oldestToken);
+  }
   activeSessions.set(token, session);
 
   // Set global token for backwards compatibility
   adminToken = token;
   tokenCreatedAt = now;
-
-  // Cleanup expired sessions periodically
-  if (activeSessions.size > 100) {
-    for (const [key, sess] of activeSessions.entries()) {
-      if (sess.expiresAt < now) activeSessions.delete(key);
-    }
-  }
 
   return session;
 }

@@ -148,6 +148,7 @@ export async function loadCblStateFromSupabase(): Promise<void> {
         if (!isNaN(parsedTime) && parsedTime > 0) {
           lastSuccessfulFetchTime = parsedTime;
           lastSuccessfulScrape = new Date(parsedTime);
+          lastFetchTimePersistedAt = parsedTime;
           console.log(`[Scraper] Loaded lastSuccessfulFetchTime from Supabase: ${new Date(parsedTime).toISOString()}`);
         }
       }
@@ -179,16 +180,26 @@ export function setLiveFeed(feed: LiveFeedMessage[]) {
   liveFeed = feed;
 }
 
+// The persisted value is only reloaded for dashboard display after a
+// restart (no watchdog or scheduler reads it), so cloud writes are throttled
+// to one per five minutes while the in-memory value stays exact. After a
+// restart the displayed time may therefore lag the true last success by
+// under five minutes.
+let lastFetchTimePersistedAt = 0;
 export function setLastSuccessfulFetchTime(time: number) {
   lastSuccessfulFetchTime = time;
   lastSuccessfulScrape = new Date(time);
-  if (supabase) {
-    supabase.from('server_config').upsert({
-      key: 'last_successful_fetch_time',
-      value: String(time),
-      updated_at: new Date(time).toISOString()
-    }).then(() => {}, () => {});
-  }
+  if (!supabase || time - lastFetchTimePersistedAt < 5 * 60 * 1000) return;
+  lastFetchTimePersistedAt = time;
+  supabase.from('server_config').upsert({
+    key: 'last_successful_fetch_time',
+    value: String(time),
+    updated_at: new Date(time).toISOString()
+  }).then(({ error }) => {
+    if (error && lastFetchTimePersistedAt === time) lastFetchTimePersistedAt = 0;
+  }, () => {
+    if (lastFetchTimePersistedAt === time) lastFetchTimePersistedAt = 0;
+  });
 }
 
 // Configurable list of official Libyan holidays (format: 'YYYY-MM-DD' or 'MM-DD')

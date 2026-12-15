@@ -5,6 +5,17 @@ import { isNonPriceAnnouncement } from '../utils/helpers';
 
 const aiProcessedTexts = new Map<string, { code: string; value: number }[]>();
 let aiQuotaExceededUntil = 0;
+// One reused client per API key instead of constructing a new SDK client on
+// every message; recreated only if the configured key changes.
+let cachedAiClient: GoogleGenAI | null = null;
+let cachedAiApiKey = '';
+function getAiClient(apiKey: string): GoogleGenAI {
+  if (!cachedAiClient || cachedAiApiKey !== apiKey) {
+    cachedAiClient = new GoogleGenAI({ apiKey, httpOptions: { timeout: 20000 } });
+    cachedAiApiKey = apiKey;
+  }
+  return cachedAiClient;
+}
 
 export function isAiQuotaExceeded(): boolean {
   return Date.now() < aiQuotaExceededUntil;
@@ -25,11 +36,15 @@ export async function extractRatesWithAI(text: string, channel: string): Promise
     return [];
   }
   
-  const cacheKey = createHash('sha256').update(JSON.stringify([channel, text, appConfig.terms])).digest('hex');
+  const currencyTerms = appConfig.terms.filter(t => !t.id.startsWith("GOLD_") && t.id !== "GOLD" && t.id !== "OFFICIAL_USD");
+  // Compact rules fingerprint: AI acceptance depends only on the allowed
+  // codes and their min/max bounds (regexes never reach the prompt), so the
+  // cache key hashes that short list instead of every full rule each call.
+  const termsFingerprint = currencyTerms.map(t => `${t.id}:${t.min}:${t.max}`).join('|');
+  const cacheKey = createHash('sha256').update(channel).update('\0').update(text).update('\0').update(termsFingerprint).digest('hex');
   const cached = aiProcessedTexts.get(cacheKey);
   if (cached) return cached.map(item => ({ ...item }));
 
-  const currencyTerms = appConfig.terms.filter(t => !t.id.startsWith("GOLD_") && t.id !== "GOLD" && t.id !== "OFFICIAL_USD");
   const termIds = currencyTerms.map(t => t.id).join(", ");
   
   const prompt = `أنت خبير مالي في ليبيا. استخرج أسعار العملات الأجنبية فقط من النص التالي، والذي تم نشره في قناة "${channel}".
@@ -66,11 +81,13 @@ ${text}
    - في هذه الحالة يجب عليك إرجاع مصفوفة فارغة [] فوراً دون استخراج أي عملة.`;
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = getAiClient(apiKey);
     const response = await ai.models.generateContent({
       model: "gemini-flash-latest",
       contents: prompt,
       config: {
+        // Hard 20s cap so a hung Gemini call cannot stall message handling.
+        abortSignal: AbortSignal.timeout(20000),
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.ARRAY,

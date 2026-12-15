@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { FACEBOOK_API_VERSION } from './facebook-api-version';
 import { requestFacebookMarketCard } from './facebook-card.service';
 import { prepareScheduledReel, publishScheduledReel } from './facebook-reel.service';
@@ -250,6 +251,7 @@ function recordBroadcast(updates: { id?: string; name: string; newVal?: number; 
   const now = Date.now();
   recentBroadcastTimestamps.push(now);
   lastSocialBroadcastTime = now;
+  const rows = new Map<string, { term_id: string; last_price: number; last_broadcast_time: number }>();
 
   for (const u of updates) {
     const key = u.id || u.name;
@@ -266,26 +268,35 @@ function recordBroadcast(updates: { id?: string; name: string; newVal?: number; 
       lastBroadcastState[u.name] = { price, time: now };
     }
 
-    // حفظ في SQLite
+    // One row per term (last value wins, as with the previous sequential writes);
+    // a single batched upsert cannot repeat a conflict key.
+    rows.set(key, { term_id: key, last_price: price, last_broadcast_time: now });
+  }
+
+  if (rows.size) {
+    const batch = [...rows.values()];
+    // حفظ في SQLite بمعاملة واحدة
     try {
-      db.prepare(`
-        INSERT INTO broadcast_state (term_id, last_price, last_broadcast_time) 
+      const stmt = db.prepare(`
+        INSERT INTO broadcast_state (term_id, last_price, last_broadcast_time)
         VALUES (?, ?, ?)
-        ON CONFLICT(term_id) DO UPDATE SET 
+        ON CONFLICT(term_id) DO UPDATE SET
           last_price = excluded.last_price,
           last_broadcast_time = excluded.last_broadcast_time
-      `).run(key, price, now);
+      `);
+      db.transaction((items: typeof batch) => {
+        for (const row of items) {
+          try { stmt.run(row.term_id, row.last_price, row.last_broadcast_time); }
+          catch (err) { console.error("[BroadcastState] Local DB save error:", err); }
+        }
+      })(batch);
     } catch (err) {
       console.error("[BroadcastState] Local DB save error:", err);
     }
 
-    // مزامنة مع Supabase في الخلفية
+    // مزامنة مجمعة واحدة مع Supabase في الخلفية بدل طلب لكل عملة
     if (supabase && supabaseKey && !supabaseKey.includes('dummy')) {
-      supabase.from('broadcast_state').upsert({
-        term_id: key,
-        last_price: price,
-        last_broadcast_time: now
-      }).then(({ error }) => {
+      supabase.from('broadcast_state').upsert(batch).then(({ error }) => {
         if (error) console.error("[BroadcastState] Supabase sync error:", error);
       }, err => {
         console.error("[BroadcastState] Supabase sync error:", err);
@@ -1269,10 +1280,28 @@ export async function queueWeeklyReport(message: string, date: string, imageBase
   return processWeeklyBroadcastQueue();
 }
 
+// The harvest image (up to 7MB base64) is only needed until both platforms
+// confirm delivery. Clearing it earlier would break restart recovery and the
+// ambiguous-send protection, so it is dropped solely in the confirmed
+// terminal state where both delivered flags are set; a failed or exhausted
+// platform keeps the image for its bounded retry / manual review.
+function clearWeeklyImageIfDelivered(): boolean {
+  if (!weeklyDelivery.imageBase64 || !weeklyDelivery.delivered.telegram || !weeklyDelivery.delivered.facebook) return false;
+  delete weeklyDelivery.imageBase64;
+  return true;
+}
+
 export async function processWeeklyBroadcastQueue(): Promise<boolean> {
   if (weeklySending || !weeklyDelivery.message || publishingStopped) return false;
   // Weekly editions bypass price-post settings, not ownership, validation or durable retry limits.
   const required = ['telegram', 'facebook'] as const;
+  if (clearWeeklyImageIfDelivered()) {
+    // Restored checkpoint from before this cleanup: persist the slim state once.
+    weeklyDelivery.lastError = '';
+    persistBroadcastQueue();
+    await flushBroadcastQueueState();
+    return false;
+  }
   if (required.every(platform => weeklyDelivery.delivered[platform] || (weeklyDelivery.attempts[platform] || 0) > MAX_RETRY_ATTEMPTS || (weeklyDelivery.retryAt[platform] || 0) > Date.now())) return false;
   weeklySending = true;
   try {
@@ -1324,11 +1353,14 @@ export async function processWeeklyBroadcastQueue(): Promise<boolean> {
         addBroadcastLog({ platform, currency_ids: ['WEEKLY'], status: 'failed', attempts: attempt, error_message: weeklyDelivery.lastError });
         addLog('error', 'الحصاد الأسبوعي', `تعذر نشر الحصاد على ${platform}.`, { stage: 'weekly-send', week: weeklyDelivery.date, platform, attempt, error: weeklyDelivery.lastError });
       }
+      // Drop the image in the same snapshot that first records both
+      // deliveries, so no checkpoint rewrite carries it afterwards.
+      if (clearWeeklyImageIfDelivered()) weeklyDelivery.lastError = '';
       persistBroadcastQueue();
       await flushBroadcastQueueState();
     }
     const complete = required.length > 0 && required.every(platform => weeklyDelivery.delivered[platform]);
-    if (complete) {
+    if (complete && clearWeeklyImageIfDelivered()) {
       weeklyDelivery.lastError = '';
       persistBroadcastQueue();
       await flushBroadcastQueueState();
@@ -1362,13 +1394,28 @@ export function stopSocialPublishing() {
 }
 let queueBackupTimer: NodeJS.Timeout | null = null;
 let queueBackupWrite: Promise<unknown> = Promise.resolve();
-function queueSnapshot() {
-  return JSON.stringify({ items: [...smartBroadcastQueue.entries()], official: officialDelivery, weekly: weeklyDelivery, facebookSchedule, facebookReelDelivery,
-    lastSocialBroadcastTime, savedAt: Date.now() });
+// Fingerprints of the last snapshot actually written locally / uploaded to
+// Supabase. An unchanged queue state (ignoring the savedAt stamp) must not
+// rewrite SQLite or re-upload a snapshot that can carry the weekly image.
+// Both reset on every restore: another instance may have overwritten the
+// cloud checkpoint, and the merged state must be written at least once.
+let lastLocalCheckpointFingerprint: string | null = null;
+let lastCloudCheckpointFingerprint: string | null = null;
+function queueSnapshot(): { value: string; fingerprint: string } {
+  const state = { items: [...smartBroadcastQueue.entries()], official: officialDelivery, weekly: weeklyDelivery, facebookSchedule, facebookReelDelivery,
+    lastSocialBroadcastTime };
+  const body = JSON.stringify(state);
+  const fingerprint = crypto.createHash('sha256').update(body).digest('hex');
+  return { value: `{"savedAt":${Date.now()},${body.slice(1)}`, fingerprint };
 }
 function persistBroadcastQueue() {
-  try { db?.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run('worker_broadcast_queue', queueSnapshot()); }
-  catch (err) { console.error('[Queue] Local checkpoint failed:', err); }
+  const { value, fingerprint } = queueSnapshot();
+  if (fingerprint !== lastLocalCheckpointFingerprint) {
+    try {
+      db?.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run('worker_broadcast_queue', value);
+      lastLocalCheckpointFingerprint = fingerprint;
+    } catch (err) { console.error('[Queue] Local checkpoint failed:', err); }
+  }
   if (queueBackupTimer || !supabase || !ownsAccountLease() || publishingStopped) return;
   queueBackupTimer = setTimeout(() => { void flushBroadcastQueueState(); }, 1000);
 }
@@ -1377,14 +1424,27 @@ export async function flushBroadcastQueueState() {
   queueBackupTimer = null;
   if (!supabase || !ownsAccountLease()) return;
   if (publishingGeneration !== getAccountLeaseGeneration() && !await ensurePublishingOwnership()) return;
-  const value = queueSnapshot();
+  const { value, fingerprint } = queueSnapshot();
+  if (fingerprint === lastCloudCheckpointFingerprint) {
+    // The cloud already holds exactly this state, so the checkpoint is
+    // durable and any earlier error no longer describes it. Still wait for
+    // any earlier queued write: it must not land afterwards and replace
+    // this state in the cloud.
+    await queueBackupWrite.catch(() => {});
+    if (fingerprint === lastCloudCheckpointFingerprint) {
+      queueCheckpointStatus.lastError = '';
+      return;
+    }
+  }
   const generation = getAccountLeaseGeneration();
   queueBackupWrite = queueBackupWrite.catch(() => {}).then(async () => {
     if (!ownsAccountLease() || generation !== getAccountLeaseGeneration()) return;
+    if (fingerprint === lastCloudCheckpointFingerprint) { queueCheckpointStatus.lastError = ''; return; }
     const { error } = await supabase.from('server_config').upsert({
       key: 'worker_broadcast_queue', value, updated_at: new Date().toISOString()
     });
     if (error) throw error;
+    lastCloudCheckpointFingerprint = fingerprint;
     queueCheckpointStatus.lastSavedAt = Date.now();
     queueCheckpointStatus.lastError = '';
   }).catch(err => {
@@ -1408,6 +1468,10 @@ function validDeliveryProgress(state: any): boolean {
 export async function loadBroadcastQueueState(mergePending = false): Promise<boolean> {
   let saved: any;
   const pendingAtStart = new Map(smartBroadcastQueue);
+  // Restored/merged state must be written at least once before fingerprint
+  // skipping applies again (see persistBroadcastQueue).
+  lastLocalCheckpointFingerprint = null;
+  lastCloudCheckpointFingerprint = null;
   try {
     const row = db?.prepare('SELECT value FROM server_config WHERE key = ?').get('worker_broadcast_queue') as {value: string} | undefined;
     if (row?.value) {
@@ -1465,6 +1529,9 @@ export async function loadBroadcastQueueState(mergePending = false): Promise<boo
         typeof saved.weekly.message === 'string' && saved.weekly.message.length <= 10000 && validDeliveryProgress(saved.weekly) &&
         saved.weekly.delivered && saved.weekly.attempts && saved.weekly.retryAt &&
         (saved.weekly.imageBase64 === undefined || /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(saved.weekly.imageBase64) && saved.weekly.imageBase64.length <= 7 * 1024 * 1024)) weeklyDelivery = saved.weekly;
+    // A completed edition restored from an older checkpoint no longer needs
+    // its image in memory or in any later snapshot.
+    clearWeeklyImageIfDelivered();
 
     // Old automatic Facebook price items are replaced by authoritative scheduled snapshots.
     for (const [key, item] of smartBroadcastQueue) {
