@@ -40,6 +40,22 @@ async function main() {
   assert.equal(isWebAdminPathAllowed('POST', 'cleanup'), false);
   assert.equal(isWebAdminPathAllowed('GET', 'records/parallel/USD/extra'), false);
   assert.equal(isWebAdminPathAllowed('GET', 'records/../config'), false);
+  assert.equal(isWebAdminPathAllowed('GET', 'weekly-harvest/data'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'weekly-harvest/send-telegram'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'extract'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'fetch-essale'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'rates'), true);
+  assert.equal(isWebAdminPathAllowed('GET', 'telegram/bot-status'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'telegram/test-contact'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'telegram/bot-config'), true);
+  assert.equal(isWebAdminPathAllowed('GET', 'api-stats'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'api-config'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'config'), false);
+  assert.equal(isWebAdminPathAllowed('GET', 'config'), false);
+  assert.equal(isWebAdminPathAllowed('POST', 'telegram/send-code'), false);
+  assert.equal(isWebAdminPathAllowed('POST', 'telegram/official-broadcast'), false);
+  assert.equal(isWebAdminPathAllowed('POST', 'facebook/test-broadcast'), false);
+  assert.equal(isWebAdminPathAllowed('POST', 'refresh'), false);
 
   // Fake Web internal door capturing what the proxy forwards.
   const seen = [];
@@ -78,6 +94,8 @@ async function main() {
     assert.equal((await call('GET', '/api/dashboard/web/messages')).status, 401, 'no admin session must reject');
     assert.equal((await call('GET', '/api/dashboard/web/config', auth)).status, 404, 'path outside allowlist must reject');
     assert.equal((await call('POST', '/api/dashboard/web/push/test', auth, {})).status, 404, 'push/test stays out of the proxy');
+    assert.equal((await call('POST', '/api/dashboard/web/config', auth, {})).status, 404, 'full config stays out of the proxy');
+    assert.equal((await call('POST', '/api/dashboard/web/telegram/send-code', auth, {})).status, 404, 'send-code stays out of the proxy');
     assert.equal(seen.length, 0, 'rejected calls must not reach Web');
 
     const ok = await call('PUT', '/api/dashboard/web/messages/7/status', auth, { status: 'read' });

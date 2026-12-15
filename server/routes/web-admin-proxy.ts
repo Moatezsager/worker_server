@@ -22,6 +22,19 @@ const ALLOWLIST: Array<{ method: string; pattern: RegExp }> = [
   { method: "DELETE", pattern: /^recent-changes$/ },
   { method: "GET", pattern: /^error-logs$/ },
   { method: "DELETE", pattern: /^error-logs$/ },
+  // Weekly harvest, extraction/manual save, bot status/tests/settings, API policy.
+  // Full config, refresh and broadcast paths stay out of the proxy on purpose.
+  { method: "GET", pattern: /^weekly-harvest\/data$/ },
+  { method: "POST", pattern: /^weekly-harvest\/send-telegram$/ },
+  { method: "POST", pattern: /^extract$/ },
+  { method: "POST", pattern: /^fetch-essale$/ },
+  { method: "POST", pattern: /^rates$/ },
+  { method: "GET", pattern: /^telegram\/bot-status$/ },
+  { method: "POST", pattern: /^telegram\/test-contact$/ },
+  { method: "POST", pattern: /^telegram\/test-error-alert$/ },
+  { method: "POST", pattern: /^telegram\/bot-config$/ },
+  { method: "GET", pattern: /^api-stats$/ },
+  { method: "POST", pattern: /^api-config$/ },
 ];
 
 export function isWebAdminPathAllowed(method: string, path: string): boolean {
@@ -65,7 +78,7 @@ export async function webAdminProxyHandler(req: Request, res: Response): Promise
         "User-Agent": "Dollar-Price-Worker/1.0",
       },
       body: req.method === "GET" || req.method === "DELETE" ? undefined : JSON.stringify(req.body || {}),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(/^(weekly-harvest\/send-telegram|telegram\/test-|extract$|fetch-essale$|rates$)/.test(path) ? 50000 : 15000),
     });
     const text = await upstream.text();
     res.status(upstream.status);

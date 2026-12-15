@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { Router, Request, Response } from "express";
+import express, { Router, Request, Response } from "express";
 import { rates } from "../state";
 import { appConfig, saveConfigToSupabase, loadConfigFromSupabase } from "../config";
 import { db } from "../db";
@@ -316,6 +316,7 @@ dashboardRouter.use("/api/dashboard", requireAdmin);
 
 // Visitor-data sections (messages, analytics, Push, broadcast log) live in Web;
 // the dashboard reaches them through the allowlisted internal proxy.
+dashboardRouter.use("/api/dashboard/web/weekly-harvest/send-telegram", express.json({ limit: "8mb" }));
 dashboardRouter.all("/api/dashboard/web/*", webAdminProxyHandler);
 
 // ─── 2. Dedicated Dashboard Live Telemetry API ───

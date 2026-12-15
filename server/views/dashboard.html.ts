@@ -2043,6 +2043,61 @@ export function renderDashboardHtml(initialState?: any): string {
       <div class="section-kicker" style="color:#38bdf8;">سجل الأخطاء</div>
       <button class="btn btn-secondary btn-sm" onclick="clearVisitorErrorLogs()" style="margin-bottom:8px;">تنظيف سجل الأخطاء</button>
       <div id="visitors-error-logs"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
+
+      <div class="section-kicker" style="color:#38bdf8; margin-top:18px;">حصاد الأسبوع</div>
+      <button class="btn btn-secondary btn-sm" onclick="loadWeeklyHarvest()" style="margin-bottom:8px;">تحديث بيانات الحصاد</button>
+      <div id="visitors-harvest" style="margin-bottom:8px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
+      <div class="form-group">
+        <label class="form-label" for="harvest-caption">نص النشرة المرافق للصورة (حتى 1024 حرفاً)</label>
+        <textarea id="harvest-caption" class="form-input" maxlength="1024" rows="4"></textarea>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
+        <select id="harvest-destination" class="form-input" style="max-width:220px;">
+          <option value="me">إرسال للإدارة فقط</option>
+          <option value="channel">نشر في القناة</option>
+        </select>
+        <button class="btn btn-primary btn-sm" onclick="sendWeeklyHarvest()">إرسال نشرة الحصاد تلغرام</button>
+      </div>
+
+      <div class="section-kicker" style="color:#38bdf8;">التحليل والاستخراج</div>
+      <div class="form-group">
+        <label class="form-label" for="extract-text">الصق نص الأسعار هنا</label>
+        <textarea id="extract-text" class="form-input" rows="6" placeholder="مثال: الدولار 11.72 واليورو 12.64"></textarea>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <button class="btn btn-primary btn-sm" onclick="runExtract()">استخراج الأسعار من النص</button>
+        <button class="btn btn-secondary btn-sm" onclick="runFetchEssale()">جلب أسعار الصراف (essale)</button>
+      </div>
+      <div id="visitors-extract" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">لا نتائج بعد. راجع الأسعار المستخرجة وعدّلها قبل الحفظ.</div></div>
+
+      <div class="section-kicker" style="color:#38bdf8;">البوت والتنبيهات</div>
+      <div id="visitors-bot-status" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
+      <div class="form-group">
+        <label class="form-label" for="bot-token">توكن البوت (اتركه فارغاً للإبقاء على الحالي — لا يُعرض أبداً)</label>
+        <input type="password" id="bot-token" class="form-input" dir="ltr" autocomplete="new-password" placeholder="TELEGRAM_BOT_TOKEN">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="bot-chat-id">معرف محادثة الإدارة</label>
+        <input type="text" id="bot-chat-id" class="form-input" dir="ltr" inputmode="numeric" placeholder="TELEGRAM_ADMIN_CHAT_ID">
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
+        <button class="btn btn-primary btn-sm" onclick="saveBotConfig()">حفظ إعدادات البوت</button>
+        <button class="btn btn-secondary btn-sm" onclick="detectBotChat()">اقتراح معرف من المحادثات</button>
+        <button class="btn btn-secondary btn-sm" onclick="testBotDelivery('test-contact')">إرسال رسالة اتصال تجريبية</button>
+        <button class="btn btn-secondary btn-sm" onclick="testBotDelivery('test-error-alert')">إرسال تنبيه تجريبي</button>
+      </div>
+
+      <div class="section-kicker" style="color:#38bdf8;">واجهة API للمطورين</div>
+      <div id="visitors-api-stats" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
+      <div class="form-group">
+        <label class="form-label"><input type="checkbox" id="api-enabled"> تفعيل الرابط المجاني</label>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <input type="number" id="api-window-minutes" class="form-input" style="max-width:170px;" min="1" max="60" step="1" aria-label="مدة الحصة بالدقائق" placeholder="المدة بالدقائق">
+        <input type="number" id="api-max-requests" class="form-input" style="max-width:200px;" min="1" max="5" step="1" aria-label="عدد الطلبات لكل عنوان" placeholder="طلبات لكل IP">
+        <button class="btn btn-primary btn-sm" onclick="saveApiConfig()">حفظ سياسة الوصول</button>
+      </div>
+      <div id="visitors-api-requests" style="margin-bottom:18px;"></div>
     </div>
 
     <!-- TAB 4: JOBS (8) -->
@@ -2676,7 +2731,7 @@ export function renderDashboardHtml(initialState?: any): string {
     async function webAdminFetch(path, options) {
       const res = await fetch('/api/dashboard/web/' + path, Object.assign({ cache: 'no-store' }, options || {}));
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error((data && data.error) || 'تعذر الوصول إلى موقع الزوار حالياً.');
+      if (!res.ok) throw new Error((data && (data.error || data.message)) || 'تعذر الوصول إلى موقع الزوار حالياً.');
       return data;
     }
     function visitorsError(message) {
@@ -2688,7 +2743,7 @@ export function renderDashboardHtml(initialState?: any): string {
       if (visitorsLoaded && !force) return;
       visitorsLoaded = true;
       visitorsError('');
-      const results = await Promise.allSettled([loadVisitorMessages(), loadVisitorAnalytics(), loadVisitorPush(), loadVisitorBroadcast(), loadVisitorRecords(), loadVisitorChanges(), loadVisitorErrorLogs()]);
+      const results = await Promise.allSettled([loadVisitorMessages(), loadVisitorAnalytics(), loadVisitorPush(), loadVisitorBroadcast(), loadVisitorRecords(), loadVisitorChanges(), loadVisitorErrorLogs(), loadWeeklyHarvest(), loadBotStatus(), loadApiStats()]);
       const failed = results.find(r => r.status === 'rejected');
       if (failed) visitorsError(failed.reason && failed.reason.message ? failed.reason.message : 'تعذر جلب بعض بيانات الزوار.');
     }
@@ -2845,6 +2900,208 @@ export function renderDashboardHtml(initialState?: any): string {
       if (!confirm('مسح جميع سجلات الأخطاء؟')) return;
       try { await webAdminFetch('error-logs', { method: 'DELETE' }); showToast('تم تنظيف سجل الأخطاء.'); await loadVisitorErrorLogs(); }
       catch (e) { showToast(e.message, true); }
+    }
+
+    // ─── Weekly harvest / extraction / bot / developer API (Web-owned) ───
+    let harvestData = null;
+    async function loadWeeklyHarvest() {
+      const box = document.getElementById('visitors-harvest');
+      const data = await webAdminFetch('weekly-harvest/data');
+      harvestData = data;
+      const items = (data && data.items) || [];
+      if (!items.length) { box.innerHTML = '<div style="color:#64748b; font-size:12px;">لا قراءات لهذه الفترة بعد.</div>'; return; }
+      box.innerHTML = '<div style="color:#94a3b8; font-size:12px; margin-bottom:6px;">' + escapeHtml(data.dateRange || '') +
+        ' · الرصد في ' + escapeHtml(data.daysObserved ?? '—') + ' من 7 أيام</div>' +
+        items.map(i => '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border-bottom:1px solid #1e293b; padding:6px 0; font-size:12.5px;">' +
+          '<span style="color:#e2e8f0;">' + escapeHtml(i.name || i.id) + '</span>' +
+          '<span style="color:#cbd5e1;" dir="ltr">' + escapeHtml(i.open) + ' ← ' + escapeHtml(i.close) + '</span>' +
+          '<span style="color:' + (i.changePct > 0 ? '#6ee7b7' : i.changePct < 0 ? '#fda4af' : '#94a3b8') + ';" dir="ltr">' +
+          (i.changePct == null ? '—' : (i.changePct > 0 ? '+' : '') + Number(i.changePct).toFixed(2) + '%') + '</span></div>').join('');
+      const caption = document.getElementById('harvest-caption');
+      if (!caption.value) {
+        caption.value = ((data.title || 'حصاد الأسبوع') + '\n' + (data.dateRange || '') + '\n' +
+          items.slice(0, 12).map(i => i.name + ': ' + i.close + ' د.ل').join('\n') +
+          '\nالأرقام من السجلات المتاحة خلال الفترة، وليست أسعار تنفيذ ملزمة.').slice(0, 1024);
+      }
+    }
+    function harvestImageDataUrl() {
+      const items = (harvestData && harvestData.items) || [];
+      const canvas = document.createElement('canvas');
+      canvas.width = 900;
+      canvas.height = 170 + items.length * 42;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#0f172a'; ctx.textAlign = 'right';
+      ctx.font = 'bold 40px sans-serif';
+      ctx.fillText((harvestData && harvestData.title) || 'حصاد الأسبوع', 860, 64);
+      ctx.font = '24px sans-serif'; ctx.fillStyle = '#475569';
+      ctx.fillText((harvestData && harvestData.dateRange) || '', 860, 106);
+      ctx.font = '26px sans-serif';
+      items.forEach((item, index) => {
+        const y = 165 + index * 42;
+        ctx.fillStyle = '#0f172a'; ctx.textAlign = 'right';
+        ctx.fillText(String(item.name || item.id), 860, y);
+        ctx.textAlign = 'left';
+        ctx.fillText(String(item.close) + ' د.ل', 60, y);
+        if (item.changePct != null) {
+          ctx.fillStyle = item.changePct > 0 ? '#059669' : item.changePct < 0 ? '#e11d48' : '#64748b';
+          ctx.fillText((item.changePct > 0 ? '+' : '') + Number(item.changePct).toFixed(2) + '%', 300, y);
+        }
+      });
+      return canvas.toDataURL('image/png');
+    }
+    async function sendWeeklyHarvest() {
+      if (!harvestData || !(harvestData.items || []).length) { showToast('حدّث بيانات الحصاد أولاً.', true); return; }
+      const destination = document.getElementById('harvest-destination').value;
+      const caption = document.getElementById('harvest-caption').value.trim();
+      if (!confirm(destination === 'channel' ? 'نشر نشرة الحصاد في القناة؟' : 'إرسال نشرة الحصاد إلى محادثة الإدارة؟')) return;
+      try {
+        const data = await webAdminFetch('weekly-harvest/send-telegram', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageBase64: harvestImageDataUrl(), caption, destination }),
+        });
+        showToast(data.message || 'أُرسلت نشرة الحصاد.');
+      } catch (e) { showToast(e.message, true); }
+    }
+
+    let extractedRates = {};
+    function renderExtracted(data) {
+      const box = document.getElementById('visitors-extract');
+      extractedRates = (data && data.extractedRates) || {};
+      const codes = Object.keys(extractedRates);
+      if (!codes.length) { box.innerHTML = '<div style="color:#fda4af; font-size:12.5px;">' + escapeHtml((data && data.message) || 'لم يتم العثور على أسعار.') + '</div>'; return; }
+      const names = {};
+      (Array.isArray(currentTerms) ? currentTerms : []).forEach(t => { names[t.id] = t.name; });
+      box.innerHTML = codes.map(code =>
+        '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center; border-bottom:1px solid #1e293b; padding:6px 0; font-size:12.5px;">' +
+        '<label style="color:#e2e8f0;"><input type="checkbox" checked id="extract-include-' + escapeHtml(code) + '"> ' +
+        escapeHtml(names[code] || code) + ' <span style="color:#64748b;" dir="ltr">' + escapeHtml(code) + '</span></label>' +
+        '<input type="number" step="0.001" min="0" class="form-input" style="max-width:140px;" dir="ltr" id="extract-value-' + escapeHtml(code) + '" value="' + escapeHtml(extractedRates[code]) + '" aria-label="السعر المستخرج"></div>'
+      ).join('') +
+      ((data.unmatchedLines || []).length ? '<div style="color:#fbbf24; font-size:11.5px; margin-top:6px;">أسطر لم تُطابق: ' +
+        data.unmatchedLines.slice(0, 10).map(line => escapeHtml(line)).join(' · ') + '</div>' : '') +
+      '<label style="display:block; margin:10px 0; font-size:12.5px; color:#cbd5e1;"><input type="checkbox" id="extract-publish"> نشر الأسعار المحفوظة في تلغرام وفيسبوك</label>' +
+      '<button class="btn btn-primary btn-sm" onclick="saveExtractedRates()">حفظ الأسعار المحددة</button>';
+    }
+    async function runExtract() {
+      const text = document.getElementById('extract-text').value.trim();
+      if (!text) { showToast('الصق نص الأسعار أولاً.', true); return; }
+      try {
+        renderExtracted(await webAdminFetch('extract', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+        }));
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function runFetchEssale() {
+      try {
+        renderExtracted(await webAdminFetch('fetch-essale', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        }));
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function saveExtractedRates() {
+      const updates = {};
+      for (const code of Object.keys(extractedRates)) {
+        if (!document.getElementById('extract-include-' + code).checked) continue;
+        const value = Number(document.getElementById('extract-value-' + code).value);
+        if (!Number.isFinite(value) || value <= 0) { showToast('سعر غير صالح للصنف ' + code, true); return; }
+        updates[code] = value;
+      }
+      if (!Object.keys(updates).length) { showToast('حدد سعراً واحداً على الأقل للحفظ.', true); return; }
+      if (!confirm('حفظ ' + Object.keys(updates).length + ' سعراً في قاعدة البيانات وتحديث شاشات الزوار؟')) return;
+      try {
+        const data = await webAdminFetch('rates', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ updates, isManual: true, publishToSocial: document.getElementById('extract-publish').checked, queueAfterSave: true }),
+        });
+        showToast(data.message || 'تم حفظ الأسعار.');
+        document.getElementById('visitors-extract').innerHTML = '<div style="color:#6ee7b7; font-size:12.5px;">تم الحفظ.</div>';
+        extractedRates = {};
+      } catch (e) { showToast(e.message, true); }
+    }
+
+    async function loadBotStatus() {
+      const box = document.getElementById('visitors-bot-status');
+      const data = await webAdminFetch('telegram/bot-status');
+      box.textContent = data.connected
+        ? 'البوت متصل' + (data.bot && data.bot.username ? ' · @' + data.bot.username : '') +
+          ' · وجهة الرسائل: ' + (data.configuredAdminChatId || 'لم تُحدد بعد')
+        : 'البوت غير متصل: ' + (data.error || data.message || 'تعذر التحقق');
+      if (data.configuredAdminChatId && !document.getElementById('bot-chat-id').value) {
+        document.getElementById('bot-chat-id').value = data.configuredAdminChatId;
+      }
+    }
+    async function detectBotChat() {
+      try {
+        const data = await webAdminFetch('telegram/bot-status?detectChatId=true');
+        if (!data.detectedChatId) { showToast('لا توجد محادثة خاصة حديثة مع البوت.', true); return; }
+        if (confirm('اعتماد محادثة ' + (data.detectedChatUser || 'المستخدم') + ' بالمعرف ' + data.detectedChatId + '؟')) {
+          document.getElementById('bot-chat-id').value = data.detectedChatId;
+          showToast('تم اختيار المحادثة. اضغط حفظ إعدادات البوت للتطبيق.');
+        }
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function saveBotConfig() {
+      const token = document.getElementById('bot-token').value.trim();
+      const chatId = document.getElementById('bot-chat-id').value.trim();
+      const body = {};
+      if (token) body.telegramBotToken = token;
+      if (chatId) body.telegramAdminChatId = chatId;
+      if (!Object.keys(body).length) { showToast('أدخل التوكن أو معرف المحادثة أولاً.', true); return; }
+      if (!confirm('حفظ إعدادات البوت في موقع الزوار؟')) return;
+      try {
+        const data = await webAdminFetch('telegram/bot-config', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+        document.getElementById('bot-token').value = '';
+        showToast(data.message || 'تم حفظ إعدادات البوت.');
+        await loadBotStatus();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function testBotDelivery(kind) {
+      if (!confirm('إرسال رسالة فحص تجريبية إلى محادثة الإدارة؟')) return;
+      try {
+        const data = await webAdminFetch('telegram/' + kind, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        });
+        showToast(data.message || 'وصلت رسالة الفحص.');
+      } catch (e) { showToast(e.message, true); }
+    }
+
+    async function loadApiStats() {
+      const box = document.getElementById('visitors-api-stats');
+      const data = await webAdminFetch('api-stats');
+      const pub = (data && data.public) || {};
+      box.textContent = 'طلبات API منذ التشغيل: ' + (pub.totalRequests ?? '—') +
+        ' · ناجحة: ' + (pub.successfulRequests ?? '—') + ' · مرفوضة: ' + (pub.failedRequests ?? '—') +
+        ' · المسار المدفوع: ' + (data.premiumConfigured ? 'مفعّل' : 'غير مفعّل');
+      const config = (data && data.config) || {};
+      document.getElementById('api-enabled').checked = config.enabled !== false;
+      document.getElementById('api-window-minutes').value = config.rateLimitWindowMs ? Math.round(config.rateLimitWindowMs / 60000) : '';
+      document.getElementById('api-max-requests').value = config.rateLimitMaxRequests ?? '';
+      const rows = (pub.recentRequests || []).slice(0, 20);
+      document.getElementById('visitors-api-requests').innerHTML = rows.length
+        ? rows.map(r => '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border-bottom:1px solid #1e293b; padding:5px 0; font-size:12px;">' +
+            '<span style="color:#94a3b8;">' + escapeHtml(r.timestamp ? new Date(r.timestamp).toLocaleString('ar-LY') : '') + '</span>' +
+            '<span style="color:#cbd5e1;" dir="ltr">' + escapeHtml(r.ip || '') + '</span>' +
+            '<span style="color:' + (r.status >= 400 ? '#fda4af' : '#6ee7b7') + ';">' + escapeHtml(r.status) + '</span>' +
+            '<span style="color:#94a3b8;" dir="ltr">' + escapeHtml(r.responseTime) + ' ms</span></div>').join('')
+        : '<div style="color:#64748b; font-size:12px;">لا طلبات API بعد.</div>';
+    }
+    async function saveApiConfig() {
+      const body = {
+        enabled: document.getElementById('api-enabled').checked,
+        rateLimitWindowMs: Number(document.getElementById('api-window-minutes').value) * 60000,
+        rateLimitMaxRequests: Number(document.getElementById('api-max-requests').value),
+      };
+      if (!confirm('حفظ سياسة وصول API وتطبيقها؟')) return;
+      try {
+        const data = await webAdminFetch('api-config', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+        showToast(data.persisted ? 'تم حفظ الإعدادات وتطبيقها.' : 'طُبقت محلياً وتعذرت المزامنة مع قاعدة البيانات.');
+        await loadApiStats();
+      } catch (e) { showToast(e.message, true); }
     }
 
     function switchTab(tabId) {
