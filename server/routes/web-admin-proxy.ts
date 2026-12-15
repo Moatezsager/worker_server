@@ -1,0 +1,71 @@
+import type { Request, Response } from "express";
+
+/**
+ * Visitor-data sections live in Web (messages, analytics, Push, broadcast log).
+ * The Worker dashboard reaches them only through this explicit allowlist,
+ * forwarded to Web's secret-guarded /api/internal/admin/* door.
+ * Push sending stays in Web; Worker only displays and requests.
+ */
+const ALLOWLIST: Array<{ method: string; pattern: RegExp }> = [
+  { method: "GET", pattern: /^messages$/ },
+  { method: "PUT", pattern: /^messages\/\d+\/status$/ },
+  { method: "DELETE", pattern: /^messages\/\d+$/ },
+  { method: "GET", pattern: /^analytics$/ },
+  { method: "GET", pattern: /^push\/status$/ },
+  { method: "POST", pattern: /^push\/send$/ },
+  { method: "GET", pattern: /^broadcast-log$/ },
+  { method: "GET", pattern: /^broadcast-log\/summary$/ },
+];
+
+export function isWebAdminPathAllowed(method: string, path: string): boolean {
+  return ALLOWLIST.some(entry => entry.method === method && entry.pattern.test(path));
+}
+
+export async function webAdminProxyHandler(req: Request, res: Response): Promise<void> {
+  const path = String(req.params[0] || "").replace(/^\/+|\/+$/g, "");
+  if (!isWebAdminPathAllowed(req.method, path)) {
+    res.status(404).json({ success: false, error: "هذا المسار غير متاح من لوحة Worker." });
+    return;
+  }
+
+  const webUrl = (process.env.WEB_SERVER_URL || "").trim().replace(/\/+$/, "");
+  const secret = (process.env.WORKER_INTERNAL_SECRET || "").trim();
+  if (!webUrl || !secret) {
+    res.status(503).json({
+      success: false,
+      error: "رابط موقع الزوار غير مضبوط في Worker (WEB_SERVER_URL أو السر الداخلي مفقود)، فتعذر جلب بيانات الزوار.",
+    });
+    return;
+  }
+
+  let target: URL;
+  try {
+    target = new URL(`${webUrl}/api/internal/admin/${path}`);
+    if (!["https:", "http:"].includes(target.protocol) || target.username || target.password) throw new Error("invalid");
+  } catch {
+    res.status(503).json({ success: false, error: "عنوان موقع الزوار المضبوط في Worker غير صالح." });
+    return;
+  }
+  const query = new URLSearchParams(req.query as Record<string, string>).toString();
+  if (query) target.search = query;
+
+  try {
+    const upstream = await fetch(target, {
+      method: req.method,
+      headers: {
+        "Content-Type": "application/json",
+        "x-worker-secret": secret,
+        "User-Agent": "Dollar-Price-Worker/1.0",
+      },
+      body: req.method === "GET" || req.method === "DELETE" ? undefined : JSON.stringify(req.body || {}),
+      signal: AbortSignal.timeout(15000),
+    });
+    const text = await upstream.text();
+    res.status(upstream.status);
+    res.setHeader("Content-Type", upstream.headers.get("content-type") || "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(text);
+  } catch {
+    res.status(502).json({ success: false, error: "تعذر الوصول إلى موقع الزوار حالياً. أعد المحاولة بعد قليل." });
+  }
+}

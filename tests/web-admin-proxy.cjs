@@ -1,0 +1,99 @@
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const path = require('node:path');
+const { build } = require('esbuild');
+const express = require('express');
+
+async function main() {
+  const result = await build({
+    stdin: {
+      contents: `
+        export { requireAdmin, createAdminSession } from './server/middleware/auth';
+        export { webAdminProxyHandler, isWebAdminPathAllowed } from './server/routes/web-admin-proxy';
+      `,
+      resolveDir: process.cwd(), loader: 'ts',
+    },
+    bundle: true, platform: 'node', format: 'cjs', packages: 'external', write: false,
+    plugins: [{
+      name: 'isolated-proxy-dependencies',
+      setup(plugin) {
+        plugin.onResolve({ filter: /.*/ }, args => {
+          if (args.path.endsWith('/config') || args.path === '../config') return { path: 'config', namespace: 'fixture' };
+        });
+        plugin.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export const appConfig = {};', loader: 'js' }));
+      },
+    }],
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', result.outputFiles[0].text)(mod, mod.exports, require);
+  const { requireAdmin, createAdminSession, webAdminProxyHandler, isWebAdminPathAllowed } = mod.exports;
+
+  assert.equal(isWebAdminPathAllowed('GET', 'messages'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'push/send'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'push/test'), false);
+  assert.equal(isWebAdminPathAllowed('GET', 'config'), false);
+  assert.equal(isWebAdminPathAllowed('DELETE', 'messages/abc'), false);
+
+  // Fake Web internal door capturing what the proxy forwards.
+  const seen = [];
+  const web = express();
+  web.use(express.json());
+  web.all('/api/internal/admin/*', (req, res) => {
+    seen.push({ method: req.method, url: req.url, secret: req.headers['x-worker-secret'], ua: req.headers['user-agent'], body: req.body });
+    res.json({ success: true, from: 'web' });
+  });
+  const webServer = web.listen(0);
+  const webBase = `http://127.0.0.1:${webServer.address().port}`;
+
+  const app = express();
+  app.use(express.json());
+  app.use('/api/dashboard', requireAdmin);
+  app.all('/api/dashboard/web/*', webAdminProxyHandler);
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = (method, url, headers = {}, body) => new Promise((resolve, reject) => {
+    const req = http.request(base + url, { method, headers: { 'Content-Type': 'application/json', ...headers } }, res => {
+      let text = '';
+      res.on('data', chunk => { text += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text || '{}') }));
+    });
+    req.on('error', reject);
+    req.end(body ? JSON.stringify(body) : undefined);
+  });
+
+  const savedEnv = { ...process.env };
+  try {
+    process.env.WEB_SERVER_URL = webBase;
+    process.env.WORKER_INTERNAL_SECRET = 'proxy-test-secret';
+    const session = createAdminSession('127.0.0.1', 'test');
+    const auth = { Authorization: `Bearer ${session.token}` };
+
+    assert.equal((await call('GET', '/api/dashboard/web/messages')).status, 401, 'no admin session must reject');
+    assert.equal((await call('GET', '/api/dashboard/web/config', auth)).status, 404, 'path outside allowlist must reject');
+    assert.equal((await call('POST', '/api/dashboard/web/push/test', auth, {})).status, 404, 'push/test stays out of the proxy');
+    assert.equal(seen.length, 0, 'rejected calls must not reach Web');
+
+    const ok = await call('PUT', '/api/dashboard/web/messages/7/status', auth, { status: 'read' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.json.from, 'web');
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].url, '/api/internal/admin/messages/7/status');
+    assert.equal(seen[0].secret, 'proxy-test-secret', 'internal secret must be forwarded');
+    assert.match(seen[0].ua, /Dollar-Price-Worker/);
+    assert.deepEqual(seen[0].body, { status: 'read' });
+
+    delete process.env.WEB_SERVER_URL;
+    const missing = await call('GET', '/api/dashboard/web/messages', auth);
+    assert.equal(missing.status, 503, 'missing WEB_SERVER_URL must error clearly');
+    assert.match(missing.json.error, /WEB_SERVER_URL/);
+    assert.equal(seen.length, 1, 'unconfigured proxy must not call Web');
+
+    console.log('PASS web-admin-proxy allowlist, auth, forwarding, missing config');
+  } finally {
+    process.env = savedEnv;
+    server.close();
+    webServer.close();
+  }
+}
+
+main().catch(error => { console.error(error); process.exit(1); });

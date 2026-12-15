@@ -40,6 +40,7 @@ import { addLog, getRecentLogs, clearLogs, getLogSummary, sanitizeErrorMessage }
 import { renderDashboardHtml, renderLoginHtml } from "../views/dashboard.html";
 import { getRecentIngestedRecords } from "../services/ingestion.service";
 import { loginLimiter } from "../middleware/security";
+import { webAdminProxyHandler } from "./web-admin-proxy";
 import {
   requireAdmin,
   validateAdminPassword,
@@ -312,6 +313,10 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
 
 // ─── Enforce requireAdmin on all /api/dashboard/* endpoints ───
 dashboardRouter.use("/api/dashboard", requireAdmin);
+
+// Visitor-data sections (messages, analytics, Push, broadcast log) live in Web;
+// the dashboard reaches them through the allowlisted internal proxy.
+dashboardRouter.all("/api/dashboard/web/*", webAdminProxyHandler);
 
 // ─── 2. Dedicated Dashboard Live Telemetry API ───
 dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {

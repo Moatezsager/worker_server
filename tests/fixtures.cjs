@@ -39,6 +39,7 @@ function fixture() {
         if (name === './rate-history-archive.service') return { archiveOldRateHistory: async () => ({ summarized_days: 0, removed: {} }) };
         if (name === './facebook-api-version') return load('server/services/facebook-api-version.ts');
         if (name === './facebook-reel.service') return {};
+        if (name === './web-admin-proxy') return load('server/routes/web-admin-proxy.ts');
         if (['crypto', 'path'].includes(name)) return require(name);
         throw new Error('Unmocked dependency: ' + name);
       },

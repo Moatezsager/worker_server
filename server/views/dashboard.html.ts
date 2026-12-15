@@ -1429,6 +1429,7 @@ export function renderDashboardHtml(initialState?: any): string {
       <button class="tab-item" onclick="switchTab('jobs')" id="tab-btn-jobs">${svgIcon('layers', 14)} المهام (8)</button>
       <button class="tab-item" onclick="switchTab('broadcast')" id="tab-btn-broadcast">${svgIcon('megaphone', 14)} البث والنشر <span id="tab-badge-broadcast" class="tab-badge tab-badge-info ${(initialState?.broadcastQueue?.queueSize || 0) > 0 ? '' : 'hidden'}">${initialState?.broadcastQueue?.queueSize || 0}</span></button>
       <button class="tab-item" onclick="switchTab('logs')" id="tab-btn-logs">${svgIcon('logs', 14)} السجلات <span id="tab-badge-logs" class="tab-badge tab-badge-warn ${(initialState?.logSummary?.bufferedErrors || 0) > 0 ? '' : 'hidden'}">${initialState?.logSummary?.bufferedErrors || 0}</span></button>
+      <button class="tab-item" onclick="switchTab('visitors')" id="tab-btn-visitors">${svgIcon('chat', 14)} الزوار</button>
     </div>
 
     <!-- TAB 1: RATES & MARKET -->
@@ -1979,6 +1980,50 @@ export function renderDashboardHtml(initialState?: any): string {
       <div id="ingested-feed-container">
         ${preMessagesHtml || '<div style="color: #64748b; font-size: 12px; padding: 12px;">لا توجد رسائل ملتقطة حالياً</div>'}
       </div>
+    </div>
+
+    <!-- TAB: VISITORS (Web data via internal proxy) -->
+    <div id="tab-content-visitors" class="hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+        <div>
+          <div class="section-kicker" style="color:#38bdf8; margin-bottom:2px;">الزوار</div>
+          <div style="font-size:11.5px; color:#94a3b8;">رسائل الزوار وتحليلاتهم وإشعارات Push وسجل النشر — بياناتها في موقع الزوار وتُعرض هنا</div>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="loadVisitorsTab(true)">تحديث</button>
+      </div>
+      <div id="visitors-error" class="hidden" style="color:#fda4af; font-size:12.5px; margin-bottom:10px;"></div>
+
+      <div class="section-kicker" style="color:#38bdf8;">رسائل الزوار</div>
+      <div id="visitors-messages" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
+
+      <div class="section-kicker" style="color:#38bdf8;">تحليلات الزوار (آخر 7 أيام)</div>
+      <div id="visitors-analytics" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
+
+      <div class="section-kicker" style="color:#38bdf8;">إشعارات Push</div>
+      <div id="visitors-push-status" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
+      <div class="form-group">
+        <label class="form-label" for="push-title">العنوان (حتى 60 حرفاً)</label>
+        <input type="text" id="push-title" class="form-input" maxlength="60" placeholder="عنوان مختصر وواضح">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="push-body">نص الإشعار (حتى 240 حرفاً)</label>
+        <textarea id="push-body" class="form-input" maxlength="240" rows="3" placeholder="اكتب المعلومة المهمة للمشتركين"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="push-url">الوجهة عند فتح الإشعار</label>
+        <select id="push-url" class="form-input">
+          <option value="/">الصفحة الرئيسية</option>
+          <option value="/#rates-section">أسعار العملات</option>
+          <option value="/#charts-section">التحليل</option>
+          <option value="/#currency-converter-section">المحول</option>
+          <option value="/#metals-grid">الذهب والمعادن</option>
+        </select>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="sendVisitorPush()" style="margin-bottom:18px;">إرسال الإشعار للمشتركين</button>
+
+      <div class="section-kicker" style="color:#38bdf8;">سجل النشر</div>
+      <div id="visitors-broadcast-summary" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
+      <div id="visitors-broadcast-log"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
     </div>
 
     <!-- TAB 4: JOBS (8) -->
@@ -2607,6 +2652,103 @@ export function renderDashboardHtml(initialState?: any): string {
       silver_scrap: 'فضة كسر (جرام)'
     };
 
+    // ─── Visitors tab: Web data through /api/dashboard/web/* proxy ───
+    let visitorsLoaded = false;
+    async function webAdminFetch(path, options) {
+      const res = await fetch('/api/dashboard/web/' + path, Object.assign({ cache: 'no-store' }, options || {}));
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((data && data.error) || 'تعذر الوصول إلى موقع الزوار حالياً.');
+      return data;
+    }
+    function visitorsError(message) {
+      const box = document.getElementById('visitors-error');
+      box.textContent = message || '';
+      box.classList.toggle('hidden', !message);
+    }
+    async function loadVisitorsTab(force) {
+      if (visitorsLoaded && !force) return;
+      visitorsLoaded = true;
+      visitorsError('');
+      const results = await Promise.allSettled([loadVisitorMessages(), loadVisitorAnalytics(), loadVisitorPush(), loadVisitorBroadcast()]);
+      const failed = results.find(r => r.status === 'rejected');
+      if (failed) visitorsError(failed.reason && failed.reason.message ? failed.reason.message : 'تعذر جلب بعض بيانات الزوار.');
+    }
+    async function loadVisitorMessages() {
+      const box = document.getElementById('visitors-messages');
+      const messages = await webAdminFetch('messages?limit=50');
+      if (!Array.isArray(messages) || !messages.length) { box.innerHTML = '<div style="color:#64748b; font-size:12px;">لا رسائل زوار بعد.</div>'; return; }
+      const statusLabels = { new: 'جديدة', read: 'مقروءة', replied: 'تم الرد' };
+      box.innerHTML = messages.map(m =>
+        '<div style="border:1px solid #1e293b; border-radius:8px; padding:10px; margin-bottom:8px; font-size:12.5px;">' +
+        '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;"><strong style="color:#e2e8f0;">' + escapeHtml(m.name || 'زائر') + '</strong>' +
+        '<span style="color:#94a3b8;">' + escapeHtml(m.created_at || '') + ' · ' + escapeHtml(statusLabels[m.status] || m.status || '') + '</span></div>' +
+        '<div style="color:#94a3b8; margin:4px 0;">' + escapeHtml([m.email, m.phone].filter(Boolean).join(' · ')) + '</div>' +
+        '<div style="color:#cbd5e1; white-space:pre-wrap; word-break:break-word;">' + escapeHtml(m.message || '') + '</div>' +
+        '<div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">' +
+        ['read', 'replied'].map(s => '<button class="btn btn-secondary btn-sm" onclick="setVisitorMessageStatus(' + Number(m.id) + ',' + jsArg(s) + ')">' + statusLabels[s] + '</button>').join('') +
+        '<button class="btn btn-secondary btn-sm" onclick="deleteVisitorMessage(' + Number(m.id) + ')">حذف</button></div></div>'
+      ).join('');
+    }
+    async function setVisitorMessageStatus(id, status) {
+      try {
+        await webAdminFetch('messages/' + id + '/status', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) });
+        await loadVisitorMessages();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function deleteVisitorMessage(id) {
+      if (!confirm('حذف هذه الرسالة نهائياً؟')) return;
+      try {
+        await webAdminFetch('messages/' + id, { method: 'DELETE' });
+        await loadVisitorMessages();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function loadVisitorAnalytics() {
+      const box = document.getElementById('visitors-analytics');
+      const data = await webAdminFetch('analytics?days=7');
+      const s = (data && data.summary) || {};
+      const cell = (label, value) => '<div style="border:1px solid #1e293b; border-radius:8px; padding:10px;"><div style="color:#94a3b8; font-size:11px;">' + label + '</div><strong style="color:#e2e8f0; font-size:16px;">' + escapeHtml(value ?? '—') + '</strong></div>';
+      box.innerHTML = '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px;">' +
+        cell('مشاهدات الصفحات', s.totalPageviews) + cell('الزوار', s.totalVisitors) +
+        cell('الجلسات', s.sessions) + cell('زوار عائدون', s.returningVisitors) +
+        cell('نمو المشاهدات %', s.pageviewGrowth) + cell('نمو الزوار %', s.visitorGrowth) + '</div>' +
+        (data && data.trackingEnabled === false ? '<div style="color:#fbbf24; font-size:12px; margin-top:6px;">تتبع الزوار متوقف حالياً في إعدادات الموقع.</div>' : '');
+    }
+    async function loadVisitorPush() {
+      const box = document.getElementById('visitors-push-status');
+      const data = await webAdminFetch('push/status');
+      box.textContent = 'المشتركون: ' + (data.subscribers ?? '—') + (data.sending ? ' · يوجد إرسال جارٍ الآن' : '');
+    }
+    async function sendVisitorPush() {
+      const title = document.getElementById('push-title').value.trim();
+      const body = document.getElementById('push-body').value.trim();
+      const url = document.getElementById('push-url').value;
+      if (!title || !body) { showToast('أدخل عنوان الإشعار ونصه أولاً.', true); return; }
+      if (!confirm('إرسال هذا الإشعار إلى جميع المشتركين؟\n' + title)) return;
+      try {
+        await webAdminFetch('push/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, body, url }) });
+        showToast('قُبل الإشعار وبدأ الإرسال من موقع الزوار.');
+        await loadVisitorPush();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function loadVisitorBroadcast() {
+      const summaryBox = document.getElementById('visitors-broadcast-summary');
+      const logBox = document.getElementById('visitors-broadcast-log');
+      const [summary, page] = await Promise.all([webAdminFetch('broadcast-log/summary'), webAdminFetch('broadcast-log?limit=25')]);
+      summaryBox.textContent = 'آخر 24 ساعة: ' + (summary.successful24h ?? 0) + ' ناجح من ' + (summary.total24h ?? 0) +
+        (summary.successRate24h != null ? ' (' + summary.successRate24h + '%)' : '') +
+        ' · فاشل: ' + (summary.failed24h ?? 0);
+      const rows = (page && page.rows) || [];
+      if (!rows.length) { logBox.innerHTML = '<div style="color:#64748b; font-size:12px;">لا سجلات نشر بعد.</div>'; return; }
+      const statusLabels = { success: 'نجح', success_after_retry: 'نجح بعد إعادة', failed: 'فشل' };
+      logBox.innerHTML = rows.map(r =>
+        '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border-bottom:1px solid #1e293b; padding:7px 0; font-size:12.5px;">' +
+        '<span style="color:#e2e8f0;">' + escapeHtml(r.platform || '') + ' · ' + escapeHtml(r.currency_ids || '') + '</span>' +
+        '<span style="color:' + (r.status === 'failed' ? '#fda4af' : '#6ee7b7') + ';">' + escapeHtml(statusLabels[r.status] || r.status || '') + '</span>' +
+        '<span style="color:#94a3b8;">' + escapeHtml(r.created_at ? new Date(Number(r.created_at)).toLocaleString('ar-LY') : '') + '</span></div>' +
+        (r.error_message ? '<div style="color:#fda4af; font-size:11.5px;">' + escapeHtml(r.error_message) + '</div>' : '')
+      ).join('');
+    }
+
     function switchTab(tabId) {
       document.querySelectorAll('[id^="tab-content-"]').forEach(el => el.classList.add('hidden'));
       document.querySelectorAll('.tab-item').forEach(el => el.classList.remove('active'));
@@ -2627,6 +2769,9 @@ export function renderDashboardHtml(initialState?: any): string {
       }
       if (tabId === 'sources') {
         loadSourcesData();
+      }
+      if (tabId === 'visitors') {
+        loadVisitorsTab(false);
       }
     }
 
