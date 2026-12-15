@@ -12,7 +12,7 @@
     "build": "esbuild src/worker.ts --bundle --platform=node --format=cjs --external:better-sqlite3 --external:node-cron --external:@resvg/resvg-js --external:@whiskeysockets/baileys --minify --outfile=dist/worker.cjs",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "node tests/regression.cjs && node tests/integration.cjs && node tests/social-previews.cjs && node tests/account-sessions.cjs && node tests/rate-history-archive.cjs && node tests/facebook-card-layout.cjs && node tests/facebook-reel.cjs && node tests/market-reel.cjs && node tests/reel-studio.cjs && node tests/web-admin-proxy.cjs",
+    "test": "node tests/regression.cjs && node tests/integration.cjs && node tests/social-previews.cjs && node tests/account-sessions.cjs && node tests/rate-history-archive.cjs && node tests/facebook-card-layout.cjs && node tests/facebook-reel.cjs && node tests/market-reel.cjs && node tests/reel-studio.cjs && node tests/web-admin-proxy.cjs && node tests/backup-alert.cjs",
     "start": "node --expose-gc --max-old-space-size=384 dist/worker.cjs",
     "postinstall": "npm run build"
   },

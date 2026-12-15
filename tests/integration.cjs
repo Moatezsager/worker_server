@@ -54,29 +54,30 @@ async function main() {
     '../services/maintenance.service': { monitorMemory() {}, cleanupUserLogs() {} },
     '../services/db.service': { cleanupOldData: async () => {}, logErrorArabic: async () => {} },
     '../services/scraper.service': nightSource, '../state': { rates: f.rates },
-    '../services/social.service': { getOrInitTelegramManager: () => ({ sendMessage: async () => { alerts++; return true; } }) },
+    '../services/social.service': {},
+    '../services/backup-alert.service': { backupAlertService: { checkHealth: async () => { alerts++; return { issues: [], alerted: 0, recovered: [] }; } } },
     '../../telegramClient': {}, '../services/whatsapp.service': {}, '../utils/logger': f.logger
   }, { setInterval(fn, ms) { callbacks.set(ms, fn); return {}; }, setTimeout, clearTimeout });
   night.initBackgroundTasks(3000);
   const tick = time => f.advance(Date.parse(time) - f.now());
-  const watchdog = callbacks.get(30 * 60000);
+  const watchdog = callbacks.get(15 * 60000);
   const refresh = callbacks.get(10 * 60000);
   tick('2026-10-12T22:30:00Z');
   await watchdog(); await refresh();
-  assert.equal(alerts, 0); assert.equal(automatic, 0);
+  assert.equal(alerts, 1); assert.equal(automatic, 0);
   tick('2026-10-13T07:00:00Z'); checkOfficial = true;
   await watchdog(); await refresh();
-  assert.equal(alerts, 0); assert.equal(automatic, 1); assert.equal(official, 1);
+  assert.equal(alerts, 2); assert.equal(automatic, 1); assert.equal(official, 1);
   tick('2026-10-13T11:05:00Z'); health.whatsapp.lastValidAt = f.now();
   await watchdog(); await watchdog();
-  assert.equal(alerts, 1, 'Four open hours are required and WhatsApp success does not mask a Telegram outage');
+  assert.equal(alerts, 4, 'Health monitor runs every 15 minutes; alert semantics are covered in backup-alert tests');
   health.telegram.lastValidAt = f.now();
   tick('2026-10-13T15:10:00Z');
   await watchdog();
-  assert.equal(alerts, 2, 'A later independent outage may alert after a real Telegram recovery');
+  assert.equal(alerts, 5);
   night.stopBackgroundTasks();
   f.advance(beforeWatchdogTest - f.now());
-  console.log('PASS Telegram-only monitoring hours, alert deduplication and independent official schedule');
+  console.log('PASS health monitor interval and independent official schedule');
 
   const internal = f.load('server/routes/internal.routes.ts', {
     express, 'express-rate-limit': require('express-rate-limit'),

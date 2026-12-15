@@ -4,13 +4,10 @@ import {
   fetchOfficialRates, 
   fetchAutomaticTelegramRates,
   getCblStatusInfo,
-  getTelegramFetchWindow,
-  isTelegramFetchEnabled,
-  sourceHealth,
   clearLiveFeed 
 } from "../services/scraper.service";
 import { rates } from "../state";
-import { getOrInitTelegramManager } from "../services/social.service";
+import { backupAlertService } from "../services/backup-alert.service";
 import { initializeTelegram, activeClient } from "../../telegramClient";
 import { whatsappManager, hasSavedSession } from "../services/whatsapp.service";
 import { addLog, sanitizeErrorMessage } from "../utils/logger";
@@ -33,7 +30,6 @@ export interface WorkerJob {
 }
 
 export const jobRegistry = new Map<string, WorkerJob>();
-const monitoringStartedAt = Date.now();
 
 function getOrCreateJob(id: string, name: string): WorkerJob {
   let job = jobRegistry.get(id);
@@ -268,33 +264,22 @@ export function initBackgroundTasks(port: number) {
   }, 24 * 60 * 60 * 1000);
   activeIntervals.push(dbCleanupInterval);
 
-  // 4. Admin Watchdog: alerts if no successful scrape for > 4 hours during active market hours
-  let alertedForTelegramBaseline = 0;
-  const adminWatchdogInterval = setInterval(async () => {
-    await runJobSafely('admin_watchdog', 'مراقب الطوارئ للجلب الآلي', async () => {
-      const window = getTelegramFetchWindow();
-      if (window.active && isTelegramFetchEnabled) {
-        const baseline = Math.max(window.openedAt, sourceHealth.telegram.lastValidAt, monitoringStartedAt);
-        const hoursSinceSuccess = (Date.now() - baseline) / (1000 * 60 * 60);
-        if (hoursSinceSuccess > 4 && alertedForTelegramBaseline !== baseline) {
-          console.warn(`[Watchdog] ⚠️ No successful scrape for ${hoursSinceSuccess.toFixed(1)} hours!`);
-          addLog('warn', 'مراقب الطوارئ', `لم يُسجّل جلب تيليجرام ناجح منذ ${hoursSinceSuccess.toFixed(1)} ساعة`, {
-            stage: 'watchdog', hoursSinceSuccess: Number(hoursSinceSuccess.toFixed(1))
-          });
-          const tgMgr = getOrInitTelegramManager();
-          if (tgMgr) {
-            try {
-              const sent = await tgMgr.sendMessage('me', `⚠️ *تنبيه للمدير (Watchdog)* ⚠️\n\nيبدو أن هناك مشكلة في الجلب الآلي من تيليجرام.\nمرت أكثر من 4 ساعات دون أي عملية جلب ناجحة.\n\nرجاءً تحقق من حالة السيرفر أو حساب التليجرام.`);
-              if (sent) alertedForTelegramBaseline = baseline;
-            } catch (e) {
-              console.error("[Watchdog] Failed to send alert message:", e);
-            }
-          }
-        }
-      }
-    }, { timeoutMs: 25000 });
-  }, 30 * 60 * 1000); // Check every 30 minutes
-  activeIntervals.push(adminWatchdogInterval);
+  // 4. Health monitor + daily backup: one cheap check every 15 minutes
+  // (96 Supabase reads/day). Alerts are deduplicated in the service.
+  const healthMonitorInterval = setInterval(async () => {
+    await runJobSafely('health_monitor', 'مراقب الصحة والنسخ الاحتياطي', async () => {
+      await backupAlertService.checkHealth();
+    }, { timeoutMs: 120000 });
+  }, 15 * 60 * 1000);
+  activeIntervals.push(healthMonitorInterval);
+  // First check shortly after boot so a missed 03:15 backup catches up and
+  // the dashboard shows a real last-check time, without delaying startup.
+  const firstHealthCheck = setTimeout(() => {
+    runJobSafely('health_monitor', 'مراقب الصحة والنسخ الاحتياطي', async () => {
+      await backupAlertService.checkHealth();
+    }, { timeoutMs: 120000 });
+  }, 2 * 60 * 1000);
+  if (typeof (firstHealthCheck as any).unref === 'function') (firstHealthCheck as any).unref();
 
   // 5. Memory Heap GC Trigger (Every 1 min if heap > 500MB)
   const MEMORY_THRESHOLD = 420 * 1024 * 1024; // 420MB for Render 512MB tier

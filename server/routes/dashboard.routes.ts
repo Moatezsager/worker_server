@@ -41,6 +41,7 @@ import { renderDashboardHtml, renderLoginHtml } from "../views/dashboard.html";
 import { getRecentIngestedRecords } from "../services/ingestion.service";
 import { loginLimiter } from "../middleware/security";
 import { webAdminProxyHandler } from "./web-admin-proxy";
+import { backupAlertService } from "../services/backup-alert.service";
 import {
   requireAdmin,
   validateAdminPassword,
@@ -327,6 +328,7 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
       facebookAutoPost: !!appConfig.facebookAutoPost
     },
     broadcastQueue: queueStatus,
+    backupAlert: backupAlertService.status(),
     pipeline: { sources: sourceHealth, ...pipelineStatus, telegram: telegramBroadcastStatus, facebook: facebookBroadcastStatus },
     rejectedRates: getRejectedRates(),
     terms: appConfig.terms.filter(t => t && t.id !== 'OFFICIAL_USD'),
@@ -417,6 +419,7 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
       facebookAutoPost: !!appConfig.facebookAutoPost
     },
     broadcastQueue: queueStatus,
+    backupAlert: backupAlertService.status(),
     pipeline: { sources: sourceHealth, ...pipelineStatus, telegram: telegramBroadcastStatus, facebook: facebookBroadcastStatus },
     rejectedRates: rejected,
     terms,
@@ -438,6 +441,7 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
     toggles: staticPayload.toggles,
     reel: reelStatus,
     queue: queueStatus,
+    backupAlert: staticPayload.backupAlert,
     pipeline: staticPayload.pipeline,
     rejectedCount: rejected.length,
     termsLen: terms.length,
@@ -455,6 +459,20 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
     timestamp: new Date().toISOString(),
     uptimeSeconds
   });
+});
+
+
+// ─── Backup & health alerts ───
+dashboardRouter.post("/api/dashboard/backup-now", async (_req: Request, res: Response) => {
+  const result = await backupAlertService.runBackup('manual');
+  if (!result.ok) return res.status(502).json({ success: false, error: result.error || 'فشلت النسخة الاحتياطية' });
+  return res.json({ success: true, size: result.size, counts: result.counts, message: 'أُرسلت النسخة الاحتياطية إلى تلغرام.' });
+});
+
+dashboardRouter.post("/api/dashboard/alert-test", async (_req: Request, res: Response) => {
+  const sent = await backupAlertService.sendTestAlert();
+  if (!sent) return res.status(502).json({ success: false, error: 'تعذر إرسال التنبيه التجريبي. تحقق من إعدادات البوت ومعرف محادثة الإدارة.' });
+  return res.json({ success: true, message: 'أُرسل تنبيه تجريبي إلى تلغرام.' });
 });
 
 // ─── 3. Trigger Allowed Job on Demand ───

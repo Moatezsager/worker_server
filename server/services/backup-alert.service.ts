@@ -1,0 +1,477 @@
+import crypto from 'node:crypto';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { appConfig } from '../config';
+import { supabase } from '../db';
+import { rates } from '../state';
+import { getBroadcastQueueStatus } from './social.service';
+import { getTelegramFetchWindow, isTelegramFetchEnabled, sourceHealth } from './scraper.service';
+import { pipelineStatus } from './db.service';
+import { addLog, sanitizeErrorMessage } from '../utils/logger';
+import { getLibyaTimeInfo } from '../utils/helpers';
+
+/**
+ * Daily off-site backup + health alerts for the free tiers.
+ *
+ * Backup: one small gzipped JSON document per day sent to the admin through
+ * the existing Telegram bot. It contains only what is needed to rebuild the
+ * service (recent rates, daily archive, extraction terms and non-secret
+ * publishing settings). Sessions, tokens, passwords and visitor data are
+ * never included: config is allowlisted and every value is scrubbed again.
+ *
+ * Monitor: one cheap Supabase read every 15 minutes (96/day) plus in-memory
+ * signals. Alerts are deduplicated with a slow reminder and a recovery note.
+ */
+
+export const BACKUP_STATE_KEY = 'worker_backup_alert_state';
+const SAFE_SERVER_CONFIG_KEYS = [
+  'cbl_fetch_enabled', 'whatsapp_fetch_enabled', 'last_official_fetch_date',
+  'last_official_broadcast_date', 'last_successful_fetch_time'
+];
+const SAFE_CONFIG_KEYS = [
+  'channels', 'terms', 'telegramPostChannel', 'telegramAutoPost', 'telegramTemplateStyle',
+  'enableHttpScraper', 'enableUserTracking', 'facebookPageId', 'facebookAutoPost',
+  'facebookReelsEnabled', 'facebookPostTimes', 'minBroadcastIntervalMinutes',
+  'minPriceChangeThreshold', 'aggregationWindowSeconds', 'smartConsolidatedPost',
+  'hourlyPostLimit', 'quietHoursEnabled', 'quietHoursStart', 'quietHoursEnd', 'apiConfig'
+];
+const SECRET_KEY = /(token|secret|password|passwd|session|auth|credential|api[_-]?hash|api[_-]?id|chat[_-]?id|private|cookie|bearer)/i;
+const BOT_TOKEN_VALUE = /\b\d{6,}:[A-Za-z0-9_-]{25,}\b/;
+
+export function scrubSecrets(value: any): any {
+  if (Array.isArray(value)) return value.map(scrubSecrets);
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (SECRET_KEY.test(key)) continue;
+      out[key] = scrubSecrets(item);
+    }
+    return out;
+  }
+  if (typeof value === 'string' && BOT_TOKEN_VALUE.test(value)) return '[محذوف]';
+  return value;
+}
+
+export function sanitizeBackupConfig(config: any): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const key of SAFE_CONFIG_KEYS) {
+    if (config && config[key] !== undefined) out[key] = scrubSecrets(config[key]);
+  }
+  return out;
+}
+
+export interface BackupTableSpec {
+  table: string;
+  select: string;
+  sinceDays?: number;
+  dateColumn?: string;
+  limit: number;
+  optional?: boolean;
+}
+
+export const BACKUP_TABLES: BackupTableSpec[] = [
+  { table: 'parallel_rates', select: 'usd,rates,last_changed,recorded_at', sinceDays: 35, dateColumn: 'recorded_at', limit: 3000 },
+  { table: 'official_rates', select: 'usd,rates,recorded_at', sinceDays: 180, dateColumn: 'recorded_at', limit: 500 },
+  { table: 'metal_rates', select: 'rates,last_changed,recorded_at', sinceDays: 35, dateColumn: 'recorded_at', limit: 3000, optional: true },
+  { table: 'rate_history_daily', select: 'source_table,local_date,mean_rates,low_rates,high_rates,last_rates,weekly_close_rates,observations,first_at,last_at', limit: 1000, optional: true },
+  { table: 'price_changes_log', select: 'id,currency_code,currency_name,old_price,new_price,source,created_at', sinceDays: 35, dateColumn: 'created_at', limit: 2000, optional: true },
+  { table: 'currency_terms', select: 'id,name,regex,min,max,is_inverse,flag,is_active', limit: 200, optional: true },
+  { table: 'broadcast_state', select: 'term_id,last_price,last_broadcast_time', limit: 200, optional: true }
+];
+
+export interface BackupPayload {
+  format: 'lyd-index-backup';
+  version: 1;
+  createdAt: string;
+  tables: Record<string, any[]>;
+  appConfig: Record<string, any>;
+  serverConfig: Array<{ key: string; value: string; updated_at?: string }>;
+  counts: Record<string, number>;
+  warnings: string[];
+  checksum: string;
+}
+
+function checksumOf(payload: Omit<BackupPayload, 'checksum'>): string {
+  return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+}
+
+export function buildBackupPayload(input: {
+  createdAt: string;
+  tables: Record<string, any[]>;
+  appConfig: any;
+  serverConfig?: Array<{ key: string; value: string; updated_at?: string }>;
+  warnings?: string[];
+}): BackupPayload {
+  const tables: Record<string, any[]> = {};
+  const counts: Record<string, number> = {};
+  for (const spec of BACKUP_TABLES) {
+    tables[spec.table] = scrubSecrets(Array.isArray(input.tables[spec.table]) ? input.tables[spec.table] : []);
+    counts[spec.table] = tables[spec.table].length;
+  }
+  const serverConfig = (input.serverConfig || [])
+    .filter(row => SAFE_SERVER_CONFIG_KEYS.includes(row.key))
+    .map(row => ({ key: row.key, value: String(row.value), updated_at: row.updated_at }));
+  counts.server_config = serverConfig.length;
+  const base = {
+    format: 'lyd-index-backup' as const,
+    version: 1 as const,
+    createdAt: input.createdAt,
+    tables,
+    appConfig: sanitizeBackupConfig(input.appConfig),
+    serverConfig,
+    counts,
+    warnings: input.warnings || []
+  };
+  return { ...base, checksum: checksumOf(base) };
+}
+
+export function encodeBackup(payload: BackupPayload): Buffer {
+  return gzipSync(Buffer.from(JSON.stringify(payload), 'utf8'), { level: 9 });
+}
+
+export function decodeBackup(buffer: Buffer): BackupPayload {
+  const payload = JSON.parse(gunzipSync(buffer).toString('utf8')) as BackupPayload;
+  if (payload.format !== 'lyd-index-backup' || payload.version !== 1) throw new Error('صيغة النسخة غير معروفة');
+  const { checksum, ...base } = payload;
+  if (checksumOf(base as Omit<BackupPayload, 'checksum'>) !== checksum) throw new Error('بصمة النسخة لا تطابق محتواها');
+  return payload;
+}
+
+// ─── Alert state machine ────────────────────────────────────────────────────
+
+export interface MonitorIssue { code: string; title: string; detail: string; firstStep: string }
+interface IssueState { since: number; lastAlertAt: number; alerts: number }
+export interface BackupAlertState {
+  lastCheckAt: number;
+  lastPriceAt: number;
+  lastBackupAt: number;
+  lastBackupDate: string;
+  lastBackupSize: number;
+  lastBackupError: string;
+  issues: Record<string, IssueState>;
+}
+
+const emptyState = (): BackupAlertState => ({
+  lastCheckAt: 0, lastPriceAt: 0, lastBackupAt: 0, lastBackupDate: '',
+  lastBackupSize: 0, lastBackupError: '', issues: {}
+});
+
+export interface MonitorSnapshot {
+  now: number;
+  marketActive: boolean;
+  marketOpenedAt: number;
+  fetchEnabled: boolean;
+  lastPriceAt: number;
+  telegramLastValidAt?: number;
+  supabaseOk: boolean;
+  supabaseError?: string;
+  queueItems: Array<{ ageSeconds?: number; attempts?: Record<string, number>; lastError?: string; retryAt?: Record<string, number> }>;
+  facebookScheduleError?: string;
+  backupError?: string;
+  backupAgeHours?: number;
+}
+
+export const STALE_PRICE_MS = 4 * 60 * 60 * 1000;
+export const REMINDER_MS = 6 * 60 * 60 * 1000;
+
+export function evaluateMonitor(snapshot: MonitorSnapshot): MonitorIssue[] {
+  const issues: MonitorIssue[] = [];
+  if (!snapshot.supabaseOk) {
+    issues.push({
+      code: 'supabase_down', title: 'تعذر الوصول إلى قاعدة البيانات',
+      detail: snapshot.supabaseError || 'فشل فحص Supabase الدوري.',
+      firstStep: 'تحقق من حالة Supabase وRender، ثم أعد تشغيل Worker إن استمر الفشل.'
+    });
+  }
+  if (snapshot.marketActive && snapshot.fetchEnabled) {
+    const baseline = Math.max(snapshot.marketOpenedAt, snapshot.lastPriceAt || 0);
+    const silentMs = snapshot.now - baseline;
+    if (silentMs > STALE_PRICE_MS) {
+      issues.push({
+        code: 'stale_price', title: 'لا سعر جديد منذ أكثر من 4 ساعات داخل نافذة السوق',
+        detail: `آخر نشاط سعري معروف: ${snapshot.lastPriceAt ? new Date(snapshot.lastPriceAt).toISOString() : 'غير معروف'}.`,
+        firstStep: 'افتح لوحة Worker وتحقق من اتصال تلغرام وواتساب وحالة المصادر.'
+      });
+    } else if (snapshot.telegramLastValidAt !== undefined &&
+        snapshot.now - Math.max(snapshot.marketOpenedAt, snapshot.telegramLastValidAt || 0) > STALE_PRICE_MS) {
+      // Preserve the old watchdog semantics: WhatsApp success must not mask
+      // a Telegram-source outage.
+      issues.push({
+        code: 'telegram_stale', title: 'لا سعر مقبول من تلغرام منذ أكثر من 4 ساعات داخل نافذة السوق',
+        detail: `آخر سعر مقبول من تلغرام: ${snapshot.telegramLastValidAt ? new Date(snapshot.telegramLastValidAt).toISOString() : 'غير معروف'}.`,
+        firstStep: 'تحقق من جلسة تلغرام وقنوات المصادر في لوحة Worker.'
+      });
+    }
+  }
+  const stuck = (snapshot.queueItems || []).filter(item =>
+    (item.ageSeconds || 0) > 2 * 60 * 60 &&
+    (item.lastError || Object.values(item.attempts || {}).some(n => Number(n) >= 3)));
+  if (stuck.length || snapshot.facebookScheduleError) {
+    issues.push({
+      code: 'publish_stuck', title: 'نشر عالق أو فشل متكرر',
+      detail: snapshot.facebookScheduleError || `${stuck.length} عنصر في طابور النشر منذ أكثر من ساعتين مع أخطاء أو محاولات كثيرة.`,
+      firstStep: 'راجع تبويب البث والنشر في لوحة Worker قبل أي إعادة إرسال يدوية حتى لا يتكرر منشور.'
+    });
+  }
+  if (snapshot.backupError) {
+    issues.push({
+      code: 'backup_failed', title: 'فشلت النسخة الاحتياطية اليومية',
+      detail: snapshot.backupError,
+      firstStep: 'تحقق من إعدادات البوت ومعرف محادثة الإدارة في قسم النظام والأدوات، ثم اطلب نسخة فورية من اللوحة.'
+    });
+  } else if ((snapshot.backupAgeHours || 0) > 48) {
+    issues.push({
+      code: 'backup_stale', title: 'لا نسخة احتياطية ناجحة منذ أكثر من يومين',
+      detail: `عمر آخر نسخة ناجحة نحو ${Math.round(snapshot.backupAgeHours || 0)} ساعة.`,
+      firstStep: 'اطلب نسخة فورية من لوحة Worker وتحقق من وصولها إلى تلغرام.'
+    });
+  }
+  return issues;
+}
+
+export interface AlertDecision { send: MonitorIssue[]; recovered: string[]; state: BackupAlertState }
+
+export function decideAlerts(state: BackupAlertState, issues: MonitorIssue[], now: number): AlertDecision {
+  const next: BackupAlertState = { ...state, issues: { ...state.issues } };
+  const send: MonitorIssue[] = [];
+  const current = new Set(issues.map(issue => issue.code));
+  for (const issue of issues) {
+    const previous = next.issues[issue.code];
+    if (!previous) {
+      next.issues[issue.code] = { since: now, lastAlertAt: now, alerts: 1 };
+      send.push(issue);
+    } else if (now - previous.lastAlertAt >= REMINDER_MS) {
+      next.issues[issue.code] = { ...previous, lastAlertAt: now, alerts: previous.alerts + 1 };
+      send.push(issue);
+    }
+  }
+  const recovered = Object.keys(next.issues).filter(code => !current.has(code));
+  for (const code of recovered) delete next.issues[code];
+  return { send, recovered, state: next };
+}
+
+// ─── Service ────────────────────────────────────────────────────────────────
+
+export interface BackupAlertDeps {
+  client: any;
+  config: any;
+  fetchImpl: typeof fetch;
+  now: () => number;
+  marketWindow: (now: Date) => { active: boolean; openedAt: number; dateStr: string; hour: number; minute: number };
+  fetchEnabled: () => boolean;
+  lastActivityAt: () => number;
+  telegramLastValidAt?: () => number;
+  queueStatus: () => any;
+  log: (level: string, category: string, message: string, details?: any) => void;
+}
+
+export function createBackupAlertService(deps: BackupAlertDeps) {
+  let state: BackupAlertState = emptyState();
+  let stateLoaded = false;
+  let running: Promise<any> | null = null;
+
+  const botTarget = () => ({
+    token: String(deps.config.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || '').trim(),
+    chatId: String(deps.config.telegramAdminChatId || process.env.TELEGRAM_ADMIN_CHAT_ID || process.env.TELEGRAM_CHAT_ID || '').trim()
+  });
+
+  async function persistState(): Promise<void> {
+    if (!deps.client) return;
+    try {
+      await deps.client.from('server_config').upsert({
+        key: BACKUP_STATE_KEY, value: JSON.stringify(state), updated_at: new Date(deps.now()).toISOString()
+      }).abortSignal(AbortSignal.timeout(8000));
+    } catch { /* state is a convenience, never break the service for it */ }
+  }
+
+  async function loadState(): Promise<void> {
+    if (stateLoaded) return;
+    stateLoaded = true;
+    if (!deps.client) return;
+    try {
+      const { data, error } = await deps.client.from('server_config').select('value').eq('key', BACKUP_STATE_KEY).maybeSingle()
+        .abortSignal(AbortSignal.timeout(8000));
+      if (!error && data?.value) state = { ...emptyState(), ...JSON.parse(data.value) };
+    } catch { /* start fresh */ }
+  }
+
+  async function botSend(method: string, body: any, isForm = false): Promise<boolean> {
+    const { token, chatId } = botTarget();
+    if (!token || !chatId) return false;
+    try {
+      const res = await deps.fetchImpl(`https://api.telegram.org/bot${token}/${method}`, {
+        method: 'POST',
+        headers: isForm ? undefined : { 'Content-Type': 'application/json' },
+        body: isForm ? body : JSON.stringify({ chat_id: chatId, ...body }),
+        signal: AbortSignal.timeout(30000)
+      });
+      const data: any = await res.json().catch(() => null);
+      return !!data?.ok;
+    } catch { return false; }
+  }
+
+  const sendText = (text: string) => botSend('sendMessage', { text, link_preview_options: { is_disabled: true } });
+
+  async function readTable(spec: BackupTableSpec, now: number, warnings: string[]): Promise<any[]> {
+    let query = deps.client.from(spec.table).select(spec.select);
+    if (spec.sinceDays && spec.dateColumn) {
+      query = query.gte(spec.dateColumn, new Date(now - spec.sinceDays * 86400000).toISOString())
+        .order(spec.dateColumn, { ascending: false });
+    }
+    const { data, error } = await query.limit(spec.limit).abortSignal(AbortSignal.timeout(20000));
+    if (error) {
+      if (spec.optional) { warnings.push(`تعذرت قراءة ${spec.table} (جدول اختياري)`); return []; }
+      throw new Error(`تعذرت قراءة جدول ${spec.table}`);
+    }
+    return Array.isArray(data) ? data : [];
+  }
+
+  async function runBackup(reason: 'daily' | 'manual'): Promise<{ ok: boolean; size?: number; counts?: Record<string, number>; error?: string }> {
+    if (running) return running;
+    running = (async () => {
+      await loadState();
+      const now = deps.now();
+      try {
+        if (!deps.client) throw new Error('قاعدة البيانات غير مضبوطة في Worker');
+        const { token, chatId } = botTarget();
+        if (!token || !chatId) throw new Error('بوت تلغرام أو معرف محادثة الإدارة غير مضبوط');
+        const warnings: string[] = [];
+        const tables: Record<string, any[]> = {};
+        for (const spec of BACKUP_TABLES) tables[spec.table] = await readTable(spec, now, warnings);
+        const { data: configRow, error: configError } = await deps.client.from('app_config')
+          .select('config').eq('id', 1).maybeSingle().abortSignal(AbortSignal.timeout(10000));
+        if (configError) throw new Error('تعذرت قراءة إعدادات app_config');
+        const { data: serverRows } = await deps.client.from('server_config')
+          .select('key,value,updated_at').in('key', SAFE_SERVER_CONFIG_KEYS).abortSignal(AbortSignal.timeout(10000));
+        const payload = buildBackupPayload({
+          createdAt: new Date(now).toISOString(), tables,
+          appConfig: configRow?.config || deps.config, serverConfig: serverRows || [], warnings
+        });
+        const buffer = encodeBackup(payload);
+        decodeBackup(buffer); // verify before claiming success
+        const date = getLibyaTimeInfo(new Date(now)).dateStr;
+        const filename = `lyd-index-backup-${date}.json.gz`;
+        const totalRows = Object.values(payload.counts).reduce((sum, n) => sum + n, 0);
+        const caption = [
+          '🗄️ نسخة احتياطية — مؤشر الدينار',
+          `التاريخ: ${date} (طرابلس) · ${reason === 'manual' ? 'طلب يدوي' : 'يومية تلقائية'}`,
+          `الصفوف: ${totalRows} · الحجم: ${Math.max(1, Math.round(buffer.length / 1024))}KB`,
+          'بلا أسرار أو جلسات أو بيانات زوار. احفظها خارج الهاتف أيضاً.'
+        ].join('\n');
+        const form = new FormData();
+        form.append('chat_id', chatId);
+        form.append('caption', caption);
+        form.append('document', new Blob([new Uint8Array(buffer)], { type: 'application/gzip' }), filename);
+        if (!await botSend('sendDocument', form, true)) throw new Error('تعذر إرسال النسخة إلى تلغرام');
+        state = { ...state, lastBackupAt: now, lastBackupDate: date, lastBackupSize: buffer.length, lastBackupError: '' };
+        delete state.issues.backup_failed;
+        delete state.issues.backup_stale;
+        await persistState();
+        deps.log('success', 'النسخ الاحتياطي', `أُرسلت نسخة احتياطية (${Math.round(buffer.length / 1024)}KB، ${totalRows} صف) إلى تلغرام.`);
+        return { ok: true, size: buffer.length, counts: payload.counts };
+      } catch (error: any) {
+        const message = sanitizeErrorMessage(error) || 'فشل غير معروف';
+        state = { ...state, lastBackupError: message };
+        await persistState();
+        deps.log('error', 'النسخ الاحتياطي', `فشلت النسخة الاحتياطية: ${message}`);
+        // Alert through the same bot when possible; if the bot itself is the
+        // problem this silently fails and the dashboard/log carry the error.
+        await sendText(`⚠️ تنبيه مؤشر الدينار\nفشلت النسخة الاحتياطية اليومية.\nالسبب: ${message}\nأول خطوة: تحقق من إعدادات البوت في لوحة Worker ثم اطلب نسخة فورية.`).catch(() => false);
+        return { ok: false, error: message };
+      } finally { running = null; }
+    })();
+    return running;
+  }
+
+  async function checkHealth(): Promise<{ issues: MonitorIssue[]; alerted: number; recovered: string[] }> {
+    await loadState();
+    const now = deps.now();
+    let supabaseOk = !!deps.client;
+    let supabaseError = deps.client ? '' : 'قاعدة البيانات غير مضبوطة في Worker';
+    let latestPriceAt = 0;
+    if (deps.client) {
+      try {
+        const { data, error } = await deps.client.from('parallel_rates').select('recorded_at')
+          .order('recorded_at', { ascending: false }).limit(1).abortSignal(AbortSignal.timeout(8000));
+        if (error) throw error;
+        latestPriceAt = Date.parse(data?.[0]?.recorded_at || '') || 0;
+      } catch (error: any) {
+        supabaseOk = false;
+        supabaseError = 'تعذر فحص Supabase الدوري.';
+      }
+    }
+    const window = deps.marketWindow(new Date(now));
+    const queue = deps.queueStatus() || {};
+    const lastPriceAt = Math.max(latestPriceAt, deps.lastActivityAt() || 0);
+    const issues = evaluateMonitor({
+      now, marketActive: window.active, marketOpenedAt: window.openedAt,
+      fetchEnabled: deps.fetchEnabled(), lastPriceAt,
+      telegramLastValidAt: deps.telegramLastValidAt ? deps.telegramLastValidAt() : undefined,
+      supabaseOk, supabaseError,
+      queueItems: Array.isArray(queue.items) ? queue.items : [],
+      facebookScheduleError: queue.facebookSchedule?.lastError || '',
+      backupError: state.lastBackupError || '',
+      backupAgeHours: state.lastBackupAt ? (now - state.lastBackupAt) / 3600000 : 0
+    });
+    const decision = decideAlerts(state, issues, now);
+    state = { ...decision.state, lastCheckAt: now, lastPriceAt };
+    let alerted = 0;
+    for (const issue of decision.send) {
+      const sent = await sendText([
+        '⚠️ تنبيه مؤشر الدينار', issue.title, issue.detail,
+        `الوقت: ${new Date(now).toISOString()}`, `أول خطوة: ${issue.firstStep}`
+      ].join('\n'));
+      if (sent) alerted++;
+      else if (state.issues[issue.code]) state.issues[issue.code].lastAlertAt = 0; // retry next check
+      deps.log('warn', 'مراقب الصحة', `${issue.title} — ${issue.detail}`);
+    }
+    if (decision.recovered.length) {
+      await sendText(`✅ تعافى مؤشر الدينار\nزالت المشكلة: ${decision.recovered.join('، ')}\nالوقت: ${new Date(now).toISOString()}`);
+      deps.log('success', 'مراقب الصحة', `زالت مشكلة: ${decision.recovered.join('، ')}`);
+    }
+    if (decision.send.length || decision.recovered.length) await persistState();
+
+    // Daily backup at/after 03:15 Tripoli, once per local date.
+    const local = getLibyaTimeInfo(new Date(now));
+    if ((local.hour > 3 || (local.hour === 3 && local.minute >= 15)) && state.lastBackupDate !== local.dateStr) {
+      await runBackup('daily');
+    }
+    return { issues, alerted, recovered: decision.recovered };
+  }
+
+  async function sendTestAlert(): Promise<boolean> {
+    return sendText('🧪 رسالة اختبار — مؤشر الدينار\nهذا تنبيه تجريبي من لوحة Worker للتأكد أن قناة التنبيه تعمل. لا توجد مشكلة.');
+  }
+
+  function status() {
+    const { token, chatId } = botTarget();
+    return {
+      botConfigured: !!(token && chatId),
+      lastCheckAt: state.lastCheckAt || null,
+      lastPriceAt: state.lastPriceAt || null,
+      lastBackupAt: state.lastBackupAt || null,
+      lastBackupSize: state.lastBackupSize || 0,
+      lastBackupError: state.lastBackupError || '',
+      activeIssues: Object.keys(state.issues)
+    };
+  }
+
+  return { runBackup, checkHealth, sendTestAlert, status, _state: () => state };
+}
+
+export const backupAlertService = createBackupAlertService({
+  client: supabase,
+  config: appConfig,
+  fetchImpl: fetch,
+  now: () => Date.now(),
+  marketWindow: getTelegramFetchWindow,
+  fetchEnabled: () => isTelegramFetchEnabled,
+  lastActivityAt: () => Math.max(
+    sourceHealth.telegram.lastValidAt || 0,
+    sourceHealth.whatsapp.lastValidAt || 0,
+    pipelineStatus.lastSavedAt || 0,
+    Date.parse(rates.lastUpdated || '') || 0
+  ),
+  telegramLastValidAt: () => sourceHealth.telegram.lastValidAt || 0,
+  queueStatus: getBroadcastQueueStatus,
+  log: addLog
+});

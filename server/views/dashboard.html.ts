@@ -2261,6 +2261,15 @@ export function renderDashboardHtml(initialState?: any): string {
       </div>
       <div id="vis-group-system" class="vis-group hidden">
       <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">النسخ الاحتياطي والتنبيه</div>
+      <div id="backup-alert-status" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
+      <p style="color:#94a3b8; font-size:11.5px; margin:0 0 10px;">نسخة يومية 03:15 بتوقيت طرابلس تصل إلى تلغرام بلا أسرار أو جلسات، ومراقب صحة كل 15 دقيقة ينبه عند قدم السعر أو تعذر القاعدة أو تعلق النشر.</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
+        <button class="btn btn-primary btn-sm" onclick="runBackupNow()">طلب نسخة فورية الآن</button>
+        <button class="btn btn-secondary btn-sm" onclick="sendAlertTest()">إرسال تنبيه تجريبي</button>
+      </div>
+      </section>
+      <section class="vis-card">
 <div class="section-kicker" style="color:#38bdf8;">البوت والتنبيهات</div>
       <div id="visitors-bot-status" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
       <div class="form-group">
@@ -3618,6 +3627,40 @@ export function renderDashboardHtml(initialState?: any): string {
     }
 
 
+
+    function renderBackupAlert(data) {
+      const box = document.getElementById('backup-alert-status');
+      if (!box || !data) return;
+      const stamp = value => value ? new Date(value).toLocaleString('ar-LY', { timeZone:'Africa/Tripoli' }) : 'لم يُسجّل بعد';
+      const issues = Array.isArray(data.activeIssues) && data.activeIssues.length ? data.activeIssues.join('، ') : 'لا مشاكل نشطة';
+      const html = 'قناة التنبيه: <strong>' + (data.botConfigured ? 'مضبوطة' : 'غير مضبوطة') + '</strong>' +
+        ' · آخر فحص: ' + escapeHtml(stamp(data.lastCheckAt)) +
+        ' · آخر سعر: ' + escapeHtml(stamp(data.lastPriceAt)) +
+        '<br>آخر نسخة ناجحة: ' + escapeHtml(stamp(data.lastBackupAt)) +
+        (data.lastBackupSize ? ' (' + Math.max(1, Math.round(data.lastBackupSize / 1024)) + 'KB)' : '') +
+        ' · الحالة: ' + escapeHtml(issues) +
+        (data.lastBackupError ? '<br><span style="color:#fda4af;">آخر خطأ نسخ: ' + escapeHtml(data.lastBackupError) + '</span>' : '');
+      if (box.dataset.snapshot !== html) { box.innerHTML = html; box.dataset.snapshot = html; }
+    }
+    async function runBackupNow() {
+      if (!confirm('إرسال نسخة احتياطية فورية إلى تلغرام الآن؟')) return;
+      try {
+        const res = await fetch('/api/dashboard/backup-now', { method:'POST', cache:'no-store' });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) throw new Error(data?.error || 'فشلت النسخة الاحتياطية');
+        showToast(data.message || 'أُرسلت النسخة الاحتياطية.');
+        fetchDashboardData(true);
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function sendAlertTest() {
+      if (!confirm('إرسال تنبيه تجريبي موسوم بوضوح إلى تلغرام؟')) return;
+      try {
+        const res = await fetch('/api/dashboard/alert-test', { method:'POST', cache:'no-store' });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) throw new Error(data?.error || 'تعذر إرسال التنبيه التجريبي');
+        showToast(data.message || 'أُرسل التنبيه التجريبي.');
+      } catch (e) { showToast(e.message, true); }
+    }
     function showVisitorsGroup(group) {
       document.querySelectorAll('.vis-group').forEach(el => el.classList.add('hidden'));
       document.querySelectorAll('.vis-subnav button').forEach(el => el.classList.remove('active'));
@@ -4162,6 +4205,7 @@ export function renderDashboardHtml(initialState?: any): string {
         document.getElementById('kpi-date').textContent = (rss > 0 ? 'الذاكرة: ' + rss + 'MB (Heap ' + heap + 'MB)' : 'نشط') + pLabel;
       }
 
+      renderBackupAlert(data.backupAlert);
       const alertBanner = document.getElementById('system-alerts-banner');
       if (alertBanner) {
         const alerts = Array.isArray(data.alerts) ? data.alerts : [];

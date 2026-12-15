@@ -1,0 +1,211 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const { build } = require('esbuild');
+const { loadBackup } = require('../scripts/restore-backup.cjs');
+
+const SECRET = '123456789:AAFakeSecretTokenValueForTestsOnly123';
+const SESSION = 'FAKE_TELEGRAM_SESSION_STRING_VALUE';
+
+async function loadService() {
+  const stubs = {
+    config: 'export const appConfig = {};',
+    db: 'export const supabase = null;',
+    state: 'export const rates = {};',
+    social: 'export const getBroadcastQueueStatus = () => ({ items: [] });',
+    scraper: 'export const getTelegramFetchWindow = () => ({ active: true, openedAt: 0 }); export const isTelegramFetchEnabled = true; export const sourceHealth = { telegram: {}, whatsapp: {} };',
+    dbservice: 'export const pipelineStatus = {};',
+    logger: 'export const addLog = () => {}; export const sanitizeErrorMessage = e => String(e && e.message || e);',
+    helpers: `export const getLibyaTimeInfo = (d = new Date()) => {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tripoli', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d);
+      const get = t => parts.find(p => p.type === t).value;
+      return { dateStr: get('year') + '-' + get('month') + '-' + get('day'), hour: Number(get('hour')), minute: Number(get('minute')) };
+    };`
+  };
+  const result = await build({
+    entryPoints: [path.join(process.cwd(), 'server/services/backup-alert.service.ts')],
+    bundle: true, platform: 'node', format: 'cjs', packages: 'external', write: false,
+    plugins: [{
+      name: 'backup-alert-stubs',
+      setup(plugin) {
+        plugin.onResolve({ filter: /.*/ }, args => {
+          const map = {
+            '../config': 'config', '../db': 'db', '../state': 'state',
+            './social.service': 'social', './scraper.service': 'scraper',
+            './db.service': 'dbservice', '../utils/logger': 'logger', '../utils/helpers': 'helpers'
+          };
+          if (map[args.path]) return { path: map[args.path], namespace: 'stub' };
+          return null;
+        });
+        plugin.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs[args.path], loader: 'js' }));
+      }
+    }]
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', result.outputFiles[0].text)(mod, mod.exports, require);
+  return mod.exports;
+}
+
+function fakeClient(rowsByTable, latestRecordedAt) {
+  const writes = [];
+  return {
+    writes,
+    from(table) {
+      const query = { table, op: 'select', filters: {} };
+      const chain = {};
+      for (const method of ['select', 'insert', 'upsert', 'eq', 'gte', 'in', 'order', 'limit', 'maybeSingle', 'abortSignal']) {
+        chain[method] = (...args) => {
+          if (method === 'eq') query.filters[args[0]] = args[1];
+          if (['insert', 'upsert'].includes(method)) { query.op = method; query.payload = args[0]; }
+          return chain;
+        };
+      }
+      chain.then = (ok, bad) => Promise.resolve().then(() => {
+        if (query.op === 'upsert') { writes.push({ table, payload: query.payload }); return { data: null, error: null }; }
+        if (table === 'server_config' && query.filters.key) return { data: null, error: null };
+        if (table === 'app_config') return { data: { config: rowsByTable.__config }, error: null };
+        if (table === 'server_config') return { data: rowsByTable.__serverConfig, error: null };
+        if (table === 'parallel_rates' && latestRecordedAt && !rowsByTable.__fullParallel) {
+          return { data: [{ recorded_at: latestRecordedAt }], error: null };
+        }
+        return { data: rowsByTable[table] || [], error: null };
+      }).then(ok, bad);
+      return chain;
+    }
+  };
+}
+
+async function main() {
+  const svc = await loadService();
+  const now = Date.parse('2026-12-16T10:00:00Z'); // 12:00 Tripoli, inside market window
+
+  // 1) Payload: allowlist + scrubbing removes planted secrets everywhere.
+  const tables = {};
+  for (const spec of svc.BACKUP_TABLES) {
+    tables[spec.table] = [{ usd: 11.7, rates: { USD: 11.7 }, recorded_at: '2026-12-16T09:00:00Z', telegramSessionString: SESSION, note: SECRET }];
+  }
+  const payload = svc.buildBackupPayload({
+    createdAt: new Date(now).toISOString(), tables,
+    appConfig: {
+      channels: ['@chan'], telegramBotToken: SECRET, telegramAdminChatId: '999',
+      facebookAccessToken: 'FB_SECRET', adminPassword: 'hunter2', telegramAutoPost: true,
+      terms: [{ code: 'USD', apiHash: 'HASH_SECRET' }]
+    },
+    serverConfig: [
+      { key: 'cbl_fetch_enabled', value: 'true' },
+      { key: 'worker_telegram_auth', value: SESSION },
+      { key: 'worker_whatsapp_auth', value: SESSION }
+    ]
+  });
+  const encoded = svc.encodeBackup(payload);
+  const text = zlib.gunzipSync(encoded).toString('utf8');
+  for (const planted of [SECRET, SESSION, 'FB_SECRET', 'hunter2', 'HASH_SECRET', '999']) {
+    assert.ok(!text.includes(planted), 'secret leaked into backup: ' + planted);
+  }
+  assert.deepEqual(Object.keys(payload.tables).sort(), svc.BACKUP_TABLES.map(s => s.table).sort());
+  assert.equal(payload.serverConfig.length, 1);
+  assert.equal(payload.appConfig.telegramAutoPost, true);
+  const decoded = svc.decodeBackup(encoded);
+  assert.equal(decoded.counts.parallel_rates, 1);
+
+  // Restore script dry-run verification on the same bytes.
+  const tmp = path.join(os.tmpdir(), 'lyd-backup-test.json.gz');
+  fs.writeFileSync(tmp, encoded);
+  assert.equal(loadBackup(tmp).checksum, payload.checksum);
+  fs.unlinkSync(tmp);
+
+  // 2) Monitor evaluation: stale inside window alerts, outside does not.
+  const base = {
+    now, marketActive: true, marketOpenedAt: now - 5 * 3600000, fetchEnabled: true,
+    lastPriceAt: now - 5 * 3600000, supabaseOk: true, queueItems: []
+  };
+  assert.ok(svc.evaluateMonitor(base).some(i => i.code === 'stale_price'));
+  assert.ok(!svc.evaluateMonitor({ ...base, marketActive: false }).some(i => i.code === 'stale_price'));
+  assert.ok(!svc.evaluateMonitor({ ...base, lastPriceAt: now - 600000 }).some(i => i.code === 'stale_price'));
+  assert.ok(svc.evaluateMonitor({ ...base, lastPriceAt: now, supabaseOk: false }).some(i => i.code === 'supabase_down'));
+  // WhatsApp activity must not mask a Telegram outage (old watchdog rule).
+  const masked = svc.evaluateMonitor({ ...base, lastPriceAt: now, telegramLastValidAt: now - 5 * 3600000 });
+  assert.ok(masked.some(i => i.code === 'telegram_stale') && !masked.some(i => i.code === 'stale_price'));
+  assert.ok(svc.evaluateMonitor({
+    ...base, lastPriceAt: now,
+    queueItems: [{ ageSeconds: 3 * 3600, attempts: { telegram: 4 }, lastError: 'boom' }]
+  }).some(i => i.code === 'publish_stuck'));
+
+  // 3) Dedupe + reminder + recovery state machine.
+  const issue = [{ code: 'stale_price', title: 't', detail: 'd', firstStep: 's' }];
+  let state = { lastCheckAt: 0, lastPriceAt: 0, lastBackupAt: 0, lastBackupDate: '', lastBackupSize: 0, lastBackupError: '', issues: {} };
+  let decision = svc.decideAlerts(state, issue, now);
+  assert.equal(decision.send.length, 1);
+  state = decision.state;
+  decision = svc.decideAlerts(state, issue, now + 15 * 60000);
+  assert.equal(decision.send.length, 0, 'repeat within reminder window must be suppressed');
+  decision = svc.decideAlerts(state, issue, now + svc.REMINDER_MS + 1);
+  assert.equal(decision.send.length, 1, 'reminder after 6h');
+  state = decision.state;
+  decision = svc.decideAlerts(state, [], now + svc.REMINDER_MS + 2);
+  assert.deepEqual(decision.recovered, ['stale_price']);
+  decision = svc.decideAlerts(decision.state, [], now + svc.REMINDER_MS + 3);
+  assert.deepEqual(decision.recovered, [], 'recovery sent once only');
+
+  // 4) Full backup run against fakes: document sent, no real network.
+  const sent = [];
+  const rows = { __config: { channels: ['@chan'], telegramBotToken: SECRET }, __serverConfig: [{ key: 'cbl_fetch_enabled', value: 'true' }], __fullParallel: true };
+  for (const spec of svc.BACKUP_TABLES) rows[spec.table] = tables[spec.table];
+  const client = fakeClient(rows);
+  const service = svc.createBackupAlertService({
+    client,
+    config: { telegramBotToken: SECRET, telegramAdminChatId: '424242' },
+    fetchImpl: async (url, options) => {
+      sent.push({ url, body: options.body });
+      return { json: async () => ({ ok: true }) };
+    },
+    now: () => now,
+    marketWindow: () => ({ active: true, openedAt: now - 3 * 3600000, dateStr: '2026-12-16', hour: 12, minute: 0 }),
+    fetchEnabled: () => true,
+    lastActivityAt: () => now,
+    queueStatus: () => ({ items: [] }),
+    log: () => {}
+  });
+  const result = await service.runBackup('manual');
+  assert.equal(result.ok, true);
+  assert.ok(result.size > 0 && result.size < 200 * 1024, 'typical fake backup stays small: ' + result.size);
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].url.includes('/sendDocument'));
+  const document = sent[0].body.get('document');
+  const bytes = Buffer.from(await document.arrayBuffer());
+  assert.ok(!zlib.gunzipSync(bytes).toString('utf8').includes(SECRET));
+  assert.equal(service.status().botConfigured, true);
+  assert.ok(service.status().lastBackupAt);
+
+  // 5) Health check alert + suppression + recovery through fake fetch.
+  const alerts = [];
+  let activity = now - 5 * 3600000;
+  const monitor = svc.createBackupAlertService({
+    client: fakeClient({}, new Date(now - 5 * 3600000).toISOString()),
+    config: { telegramBotToken: SECRET, telegramAdminChatId: '424242' },
+    fetchImpl: async (url, options) => { alerts.push(JSON.parse(options.body).text); return { json: async () => ({ ok: true }) }; },
+    now: () => now,
+    marketWindow: () => ({ active: true, openedAt: now - 5 * 3600000, dateStr: '2026-12-16', hour: 12, minute: 0 }),
+    fetchEnabled: () => true,
+    lastActivityAt: () => activity,
+    queueStatus: () => ({ items: [] }),
+    log: () => {}
+  });
+  // Prevent the daily-backup branch from firing in this scenario.
+  monitor._state().lastBackupDate = '2026-12-16';
+  let check = await monitor.checkHealth();
+  assert.equal(check.alerted, 1);
+  check = await monitor.checkHealth();
+  assert.equal(check.alerted, 0, 'second check suppressed');
+  activity = now;
+  check = await monitor.checkHealth();
+  assert.deepEqual(check.recovered, ['stale_price']);
+  assert.equal(alerts.length, 2, 'one alert + one recovery');
+  assert.ok(alerts[0].includes('تنبيه') && alerts[1].includes('تعافى'));
+
+  console.log(`backup-alert: PASS (fake backup ${result.size} bytes, monitor 96 checks/day)`);
+}
+
+main().catch(error => { console.error(error); process.exit(1); });
