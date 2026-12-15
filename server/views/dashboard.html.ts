@@ -2024,6 +2024,25 @@ export function renderDashboardHtml(initialState?: any): string {
       <div class="section-kicker" style="color:#38bdf8;">سجل النشر</div>
       <div id="visitors-broadcast-summary" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
       <div id="visitors-broadcast-log"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
+
+      <div class="section-kicker" style="color:#38bdf8; margin-top:18px;">سجل الأسعار</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <select id="records-market" class="form-input" style="max-width:170px;" onchange="loadVisitorRecords()">
+          <option value="parallel">السوق الموازي</option>
+          <option value="official">السوق الرسمي</option>
+        </select>
+        <select id="records-currency" class="form-input" style="max-width:220px;" onchange="loadVisitorRecords()"></select>
+        <button class="btn btn-secondary btn-sm" onclick="loadVisitorRecords()">تحديث السجلات</button>
+      </div>
+      <div id="visitors-records" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
+
+      <div class="section-kicker" style="color:#38bdf8;">حركة الأسعار</div>
+      <button class="btn btn-secondary btn-sm" onclick="clearVisitorChanges()" style="margin-bottom:8px;">مسح سجل الحركة</button>
+      <div id="visitors-changes" style="margin-bottom:18px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
+
+      <div class="section-kicker" style="color:#38bdf8;">سجل الأخطاء</div>
+      <button class="btn btn-secondary btn-sm" onclick="clearVisitorErrorLogs()" style="margin-bottom:8px;">تنظيف سجل الأخطاء</button>
+      <div id="visitors-error-logs"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
     </div>
 
     <!-- TAB 4: JOBS (8) -->
@@ -2669,7 +2688,7 @@ export function renderDashboardHtml(initialState?: any): string {
       if (visitorsLoaded && !force) return;
       visitorsLoaded = true;
       visitorsError('');
-      const results = await Promise.allSettled([loadVisitorMessages(), loadVisitorAnalytics(), loadVisitorPush(), loadVisitorBroadcast()]);
+      const results = await Promise.allSettled([loadVisitorMessages(), loadVisitorAnalytics(), loadVisitorPush(), loadVisitorBroadcast(), loadVisitorRecords(), loadVisitorChanges(), loadVisitorErrorLogs()]);
       const failed = results.find(r => r.status === 'rejected');
       if (failed) visitorsError(failed.reason && failed.reason.message ? failed.reason.message : 'تعذر جلب بعض بيانات الزوار.');
     }
@@ -2747,6 +2766,85 @@ export function renderDashboardHtml(initialState?: any): string {
         '<span style="color:#94a3b8;">' + escapeHtml(r.created_at ? new Date(Number(r.created_at)).toLocaleString('ar-LY') : '') + '</span></div>' +
         (r.error_message ? '<div style="color:#fda4af; font-size:11.5px;">' + escapeHtml(r.error_message) + '</div>' : '')
       ).join('');
+    }
+
+    function fillRecordsCurrencies() {
+      const select = document.getElementById('records-currency');
+      if (select.options.length) return;
+      const terms = Array.isArray(currentTerms) && currentTerms.length ? currentTerms : [{ id: 'USD', name: 'الدولار' }];
+      select.innerHTML = terms.map(t => '<option value="' + escapeHtml(t.id) + '">' + escapeHtml((t.name || t.id) + ' (' + t.id + ')') + '</option>').join('');
+    }
+    async function loadVisitorRecords() {
+      fillRecordsCurrencies();
+      const market = document.getElementById('records-market').value;
+      const currency = document.getElementById('records-currency').value || 'USD';
+      const box = document.getElementById('visitors-records');
+      const data = await webAdminFetch('records/' + market + '/' + encodeURIComponent(currency));
+      const records = (data && data.records) || [];
+      if (!records.length) { box.innerHTML = '<div style="color:#64748b; font-size:12px;">لا سجلات لهذه العملة بعد.</div>'; return; }
+      box.innerHTML = records.slice(0, 100).map(r =>
+        '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center; border-bottom:1px solid #1e293b; padding:7px 0; font-size:12.5px;">' +
+        '<span style="color:#94a3b8;">' + escapeHtml(r.recorded_at ? new Date(r.recorded_at).toLocaleString('ar-LY') : '') + '</span>' +
+        '<span style="display:flex; gap:6px; align-items:center;">' +
+        '<input type="number" step="' + (market === 'official' ? '0.0001' : '0.001') + '" class="form-input" style="max-width:120px;" id="record-value-' + escapeHtml(r.id) + '" value="' + escapeHtml(r.value) + '" aria-label="السعر المصحح">' +
+        '<button class="btn btn-secondary btn-sm" onclick="saveVisitorRecord(' + jsArg(String(r.id)) + ')">تصحيح</button>' +
+        '<button class="btn btn-secondary btn-sm" onclick="deleteVisitorRecord(' + jsArg(String(r.id)) + ')">حذف</button></span></div>'
+      ).join('');
+    }
+    async function saveVisitorRecord(id) {
+      const market = document.getElementById('records-market').value;
+      const currency = document.getElementById('records-currency').value || 'USD';
+      const value = document.getElementById('record-value-' + id).value;
+      if (!value) { showToast('أدخل القيمة المصححة أولاً.', true); return; }
+      try {
+        const data = await webAdminFetch('records/' + market + '/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ currency, value }) });
+        showToast(data.message || 'تم تصحيح السجل.');
+        await loadVisitorRecords();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function deleteVisitorRecord(id) {
+      if (!confirm('حذف هذا السجل نهائياً؟')) return;
+      const market = document.getElementById('records-market').value;
+      try {
+        const data = await webAdminFetch('records/' + market + '/' + encodeURIComponent(id), { method: 'DELETE' });
+        showToast(data.message || 'تم حذف السجل.');
+        await loadVisitorRecords();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function loadVisitorChanges() {
+      const box = document.getElementById('visitors-changes');
+      const changes = await webAdminFetch('recent-changes');
+      if (!Array.isArray(changes) || !changes.length) { box.innerHTML = '<div style="color:#64748b; font-size:12px;">لا تغيرات مسجلة حالياً.</div>'; return; }
+      box.innerHTML = changes.slice(0, 50).map(c =>
+        '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border-bottom:1px solid #1e293b; padding:7px 0; font-size:12.5px;">' +
+        '<span style="color:#e2e8f0;">' + escapeHtml(c.currencyName || c.currencyCode || '') + '</span>' +
+        '<span style="color:#cbd5e1;">' + escapeHtml(c.oldPrice ?? '') + ' ← ' + escapeHtml(c.newPrice ?? '') + '</span>' +
+        '<span style="color:#94a3b8;">' + escapeHtml(c.source || '') + '</span>' +
+        '<span style="color:#94a3b8;">' + escapeHtml(c.timestamp ? new Date(c.timestamp).toLocaleString('ar-LY') : '') + '</span></div>'
+      ).join('');
+    }
+    async function clearVisitorChanges() {
+      if (!confirm('مسح سجل تغيرات الأسعار؟ لا يمكن التراجع.')) return;
+      try { await webAdminFetch('recent-changes', { method: 'DELETE' }); showToast('تم مسح سجل الحركة.'); await loadVisitorChanges(); }
+      catch (e) { showToast(e.message, true); }
+    }
+    async function loadVisitorErrorLogs() {
+      const box = document.getElementById('visitors-error-logs');
+      const data = await webAdminFetch('error-logs?limit=50');
+      const logs = (data && data.logs) || [];
+      if (!logs.length) { box.innerHTML = '<div style="color:#64748b; font-size:12px;">لا سجلات أخطاء حالياً.</div>'; return; }
+      box.innerHTML = logs.map(l =>
+        '<div style="border-bottom:1px solid #1e293b; padding:7px 0; font-size:12.5px;">' +
+        '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">' +
+        '<span style="color:#fda4af;">' + escapeHtml(l.message || 'خطأ غير معروف') + '</span>' +
+        '<span style="color:#94a3b8;">' + escapeHtml(l.created_at ? new Date(l.created_at).toLocaleString('ar-LY') : '') + '</span></div>' +
+        '<div style="color:#94a3b8; font-size:11.5px;">' + escapeHtml([l.context, l.url].filter(Boolean).join(' · ')) + '</div></div>'
+      ).join('');
+    }
+    async function clearVisitorErrorLogs() {
+      if (!confirm('مسح جميع سجلات الأخطاء؟')) return;
+      try { await webAdminFetch('error-logs', { method: 'DELETE' }); showToast('تم تنظيف سجل الأخطاء.'); await loadVisitorErrorLogs(); }
+      catch (e) { showToast(e.message, true); }
     }
 
     function switchTab(tabId) {

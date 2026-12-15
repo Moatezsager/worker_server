@@ -15,6 +15,13 @@ const ALLOWLIST: Array<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^push\/send$/ },
   { method: "GET", pattern: /^broadcast-log$/ },
   { method: "GET", pattern: /^broadcast-log\/summary$/ },
+  { method: "GET", pattern: /^records\/(parallel|official)\/[A-Za-z][A-Za-z0-9_]{0,39}$/ },
+  { method: "PUT", pattern: /^records\/(parallel|official)\/[A-Za-z0-9-]{1,64}$/ },
+  { method: "DELETE", pattern: /^records\/(parallel|official)\/[A-Za-z0-9-]{1,64}$/ },
+  { method: "GET", pattern: /^recent-changes$/ },
+  { method: "DELETE", pattern: /^recent-changes$/ },
+  { method: "GET", pattern: /^error-logs$/ },
+  { method: "DELETE", pattern: /^error-logs$/ },
 ];
 
 export function isWebAdminPathAllowed(method: string, path: string): boolean {
