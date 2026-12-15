@@ -47,6 +47,7 @@ import cronRouter from "./routes/cron.routes";
 import systemRouter from "./routes/system.routes";
 import internalRouter from "./routes/internal.routes";
 import dashboardRouter from "./routes/dashboard.routes";
+import reelStudioRouter from "./routes/reel-studio.routes";
 import manualRouter from "./routes/manual.routes";
 import { requireAdmin } from './middleware/auth';
 
@@ -226,6 +227,7 @@ export function createWorkerApp() {
   app.use("/api/", apiLimiter);
 
   // Mount Interactive Dashboard UI and Telemetry API
+  app.use(reelStudioRouter);
   app.use(dashboardRouter);
 
   // Dedicated Worker Job Status endpoint

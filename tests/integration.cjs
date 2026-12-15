@@ -134,6 +134,7 @@ async function main() {
     './routes/system.routes': { default: systemRoutes, __esModule: true },
     './routes/internal.routes': { default: express.Router(), __esModule: true },
     './routes/dashboard.routes': { default: express.Router(), __esModule: true },
+    './routes/reel-studio.routes': { default: express.Router(), __esModule: true },
     './routes/manual.routes': { default: express.Router(), __esModule: true }
   };
   const workerApp = f.load('server/worker.ts', workerDependencies,

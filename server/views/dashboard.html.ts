@@ -2136,6 +2136,39 @@ export function renderDashboardHtml(initialState?: any): string {
         </div>
       </div>
 
+      <section class="section-card" aria-labelledby="reel-studio-heading">
+        <h3 id="reel-studio-heading" style="color:#71f4c0;margin:0 0 12px">استوديو الريلز</h3>
+        <div style="display:flex;flex-wrap:wrap;align-items:end;gap:12px">
+          <label class="form-label">اللغة <select id="studio-language"><option value="ly">اللهجة الليبية</option><option value="ar">العربية الفصحى</option></select></label>
+          <label class="form-label">الفترة <select id="studio-period"><option value="24h">آخر 24 ساعة</option><option value="today">اليوم بتوقيت طرابلس</option><option value="48h">آخر 48 ساعة</option></select></label>
+          <button type="button" id="studio-suggest" class="btn btn-primary" onclick="studioSuggest()">اقترح أفكارًا</button>
+        </div>
+        <p id="studio-status" role="status" aria-live="polite" style="font-size:13px;margin:12px 0"></p>
+        <div id="studio-controls" hidden>
+          <div style="display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-bottom:12px">
+            <label class="form-label">الفكرة <select id="studio-idea" onchange="studioSelectIdea()"></select></label>
+            <label class="form-label">العنوان <select id="studio-title" onchange="studioShowCaption()"></select></label>
+            <label class="form-label">التصميم <select id="studio-style"><option value="chart">المنحنى المتحرك</option><option value="cards">بطاقات الأسعار</option><option value="rank">خريطة السوق</option></select></label>
+            <label class="form-label">الموسيقى <select id="studio-music"><option value="news">نشرة خفيفة</option><option value="calm">إيقاع هادئ</option><option value="silent">بدون موسيقى</option></select></label>
+          </div>
+          <p id="studio-evidence" style="font-size:13px;color:#bdd9d0;line-height:1.8"></p>
+          <label class="form-label" for="studio-caption">وصف المنشور والوسوم</label>
+          <textarea id="studio-caption" rows="7" readonly style="width:100%;max-width:680px"></textarea>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0">
+            <button type="button" id="studio-render" class="btn btn-primary" onclick="studioRender()">توليد معاينة وملف Full HD</button>
+            <button type="button" class="btn btn-secondary" onclick="studioCopy()">نسخ الوصف</button>
+          </div>
+        </div>
+        <div id="studio-output" hidden>
+          <video id="studio-video" controls playsinline preload="metadata" style="display:block;width:min(100%,288px);aspect-ratio:9/16;background:#051f1b;border-radius:12px"></video>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
+            <a id="studio-download" class="btn btn-primary">تحميل 1080×1920</a>
+            <a id="studio-cover" class="btn btn-secondary">تحميل الغلاف</a>
+            <a id="studio-text" class="btn btn-secondary">تحميل الوصف</a>
+          </div>
+        </div>
+      </section>
+
       <section class="section-card" aria-labelledby="facebook-reel-heading">
         <h3 id="facebook-reel-heading" style="font-size:14px;margin:0 0 8px;color:#38bdf8;display:flex;align-items:center;gap:6px;">${svgIcon('video', 15)} ريلز فيسبوك</h3>
         <label class="form-label" style="display:flex;align-items:center;gap:8px;">
@@ -4767,6 +4800,86 @@ export function renderDashboardHtml(initialState?: any): string {
       } catch (err) {
         showToast('خطأ بالاتصال: ' + err.message, true);
       }
+    }
+
+    const studioApi = '/api/dashboard/reel-studio';
+    let studioDraft = null;
+    const studioElement = id => document.getElementById('studio-' + id);
+    function studioStatus(message) { studioElement('status').textContent = message; }
+    async function studioRequest(path, body) {
+      const response = await fetch(studioApi + path, body ? {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      } : { cache: 'no-store' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'تعذر الاتصال بالاستوديو.');
+      return payload;
+    }
+    function studioCurrentIdea() {
+      return studioDraft?.ideas.find(idea => idea.id === studioElement('idea').value);
+    }
+    function studioShowCaption() {
+      const idea = studioCurrentIdea();
+      studioElement('caption').value = idea?.captions[Number(studioElement('title').value)] || '';
+    }
+    function studioSelectIdea() {
+      const idea = studioCurrentIdea();
+      if (!idea) return;
+      studioElement('title').replaceChildren(...idea.titles.map((title, index) => new Option(title, String(index))));
+      studioElement('style').value = idea.style;
+      studioElement('evidence').textContent = idea.evidence + ' ' + idea.period;
+      studioShowCaption();
+    }
+    async function studioSuggest() {
+      const button = studioElement('suggest');
+      button.disabled = true;
+      studioStatus('جارٍ تجهيز الأفكار من أحدث لقطة محفوظة…');
+      try {
+        studioDraft = await studioRequest('/ideas', { language: studioElement('language').value, period: studioElement('period').value });
+        studioElement('controls').hidden = !studioDraft.ideas.length;
+        studioElement('idea').replaceChildren(...studioDraft.ideas.map(idea => new Option(idea.titles[0], idea.id)));
+        studioSelectIdea();
+        const stamp = new Intl.DateTimeFormat('ar-LY-u-nu-latn', { timeZone: 'Africa/Tripoli', dateStyle: 'medium', timeStyle: 'short' })
+          .format(new Date(studioDraft.quoteAt));
+        studioStatus(studioDraft.ideas.length ? 'آخر سجل محفوظ ' + stamp + ' بتوقيت طرابلس. الأرقام مثبّتة لهذه المسودة.' :
+          'لا توجد أفكار جديدة مدعومة لهذه اللقطة. جرّب فترة مختلفة أو انتظر بيانات جديدة.');
+      } catch (error) { studioStatus(error.message); }
+      finally { button.disabled = false; }
+    }
+    async function studioCopy() {
+      try { await navigator.clipboard.writeText(studioElement('caption').value); showToast('تم نسخ الوصف.'); }
+      catch { studioElement('caption').select(); }
+    }
+    async function studioRender() {
+      const idea = studioCurrentIdea();
+      if (!idea) return;
+      const button = studioElement('render'), suggest = studioElement('suggest');
+      button.disabled = true;
+      suggest.disabled = true;
+      const output = studioElement('output'), video = studioElement('video');
+      output.hidden = true;
+      video.removeAttribute('src');
+      video.load();
+      studioStatus('بدأ تجهيز الفيديو. تظهر المعاينة هنا بعد اكتمال المعالجة.');
+      try {
+        let job = await studioRequest('/render', { draftId: studioDraft.draftId, ideaId: idea.id,
+          title: Number(studioElement('title').value), style: studioElement('style').value, music: studioElement('music').value });
+        const jobUrl = '/jobs/' + job.id;
+        for (let i = 0; i < 65 && job.state === 'rendering'; i++) {
+          await new Promise(resolve => setTimeout(resolve, 4000));
+          job = await studioRequest(jobUrl);
+          if (job.state === 'rendering') studioStatus('جارٍ التصيير · ' + job.progress + '%');
+        }
+        if (job.state !== 'ready') throw new Error(job.error || 'لم تكتمل المعاينة خلال المهلة.');
+        const url = studioApi + jobUrl + '/';
+        video.src = url + 'preview.mp4';
+        video.poster = url + 'cover.jpg';
+        studioElement('download').href = url + 'reel.mp4?download=1';
+        studioElement('cover').href = url + 'cover.jpg?download=1';
+        studioElement('text').href = url + 'caption.txt?download=1';
+        output.hidden = false;
+        studioStatus('المعاينة جاهزة. تبقى الملفات 30 دقيقة أو حتى تبدأ تصديرًا جديدًا.');
+      } catch (error) { studioStatus(error.message); }
+      finally { button.disabled = false; suggest.disabled = false; }
     }
 
     function renderFacebookReelStatus(state) {

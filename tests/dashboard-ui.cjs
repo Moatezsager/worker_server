@@ -35,6 +35,16 @@ async function main() {
         if (url.pathname === '/dashboard') return route.fulfill({ contentType: 'text/html', body: view.renderDashboardHtml(state) });
         if (url.pathname.endsWith('/ingested-messages')) return route.fulfill({ json: { success: true, messages: [{
           source: attack, timestamp: new f.Clock().toISOString(), rawText: attack, status: 'ignored' }] } });
+        if (url.pathname.endsWith('/reel-studio/ideas')) return route.fulfill({ json: { draftId: 'demo-draft', quoteAt: new f.Clock().toISOString(),
+          ideas: [{ id: 'cash', titles: ['الدولار الكاش', 'وين وصل الكاش؟'], style: 'chart', evidence: 'أول وآخر رصد',
+            period: 'بتوقيت طرابلس', captions: ['الدولار الكاش\n11.80 د.ل', 'وين وصل الكاش؟\n11.80 د.ل'] }] } });
+        if (url.pathname.endsWith('/reel-studio/render')) {
+          const body = route.request().postDataJSON();
+          assert.equal(body.draftId, 'demo-draft');
+          assert.equal(body.title, 1);
+          assert.equal(body.music, 'silent');
+          return route.fulfill({ json: { id: 'demo-job', state: 'ready', progress: 100 } });
+        }
         if (url.pathname.endsWith('/stats')) return route.fulfill({ json: state });
         if (url.pathname.endsWith('/broadcast/settings/save')) {
           savedTimes = route.request().postDataJSON().facebookPostTimes;
@@ -50,6 +60,18 @@ async function main() {
       });
       await page.goto('http://worker.fixture/dashboard');
       await page.waitForFunction(() => typeof renderQueueUI === 'function');
+      if (width === 390) {
+        await page.evaluate(() => studioSuggest());
+        assert.match(await page.locator('#studio-caption').inputValue(), /11\.80/);
+        await page.evaluate(async () => {
+          studioElement('title').value = '1';
+          studioShowCaption();
+          studioElement('music').value = 'silent';
+          await studioRender();
+        });
+        assert.match(await page.locator('#studio-download').getAttribute('href'), /demo-job\/reel\.mp4\?download=1/);
+        assert.equal(await page.locator('#studio-output').getAttribute('hidden'), null);
+      }
       await page.evaluate(state => renderUI(state), state);
       assert.equal(await page.locator('#pipeline-status > div').count(), 9);
       assert.equal(await page.locator('#rejected-rates img').count(), 0);

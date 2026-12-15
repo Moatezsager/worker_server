@@ -13,6 +13,8 @@ const maxRows = 500;
 const maxBytes = 8 * 1024 * 1024;
 const renderTimeoutMs = 240_000;
 const templates = ['pulse', 'briefing', 'board', 'session'] as const;
+let reelRendering = false;
+export const isReelRendering = () => reelRendering;
 
 export function reelRenderFailure(error: unknown): string {
   const failure = error as { killed?: boolean; signal?: string; stderr?: string; stdout?: string } | null;
@@ -78,7 +80,8 @@ export function reelHistory(rows: ReelRateRow[], now: number, ambiguousChecks = 
   return [...points.values()];
 }
 
-export async function prepareScheduledReel(date: string, admit: (revision: string) => void) {
+export async function readReelSnapshot() {
+  if (!supabase) throw new Error('تعذر الاتصال بقاعدة الأسعار.');
   const generatedAt = new Date();
   const { data, error } = await supabase!.from('parallel_rates')
     .select('usd,rates,recorded_at,last_changed')
@@ -96,27 +99,46 @@ export async function prepareScheduledReel(date: string, admit: (revision: strin
     return quote ? [{ id, label, price: quote.value.toFixed(2) }] : [];
   });
   if (!eligible.some(item => ids.includes(item.id))) throw new Error('لا توجد أسعار عملات مؤكدة للنشرة.');
-  const revision = createHash('sha256').update(JSON.stringify(eligible)).digest('hex');
-  admit(revision);
+
   const caption = ['ملخص السوق الموازي', ...eligible.map(item =>
     `${item.label}: ${item.price} د.ل${item.id === 'GOLD_SCRAP_18' ? ' للجرام' : ''}`), 'أسعار استرشادية.'].join('\n');
   const parallel = Object.fromEntries([...quotes].map(([id, quote]) => [id, quote.value]));
   const changed = Object.fromEntries([...quotes].map(([id, quote]) => [id, new Date(quote.at).toISOString()]));
   const rates = { parallel, lastChanged: { parallel: changed } };
   const history = reelHistory(data, +generatedAt, ambiguousChecks);
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'market-reel-'));
+  return { generatedAt, latestRecordedAt: latest.recorded_at, rates, history, eligible, caption };
+}
+
+export async function renderReelFile(dir: string, snapshot: unknown, onProgress?: (percent: number) => void) {
+  if (reelRendering) throw new Error('ميزة التصيير مشغولة بمهمة أخرى.');
+  reelRendering = true;
   try {
     const input = path.join(dir, 'snapshot.json'), output = path.join(dir, 'reel.mp4');
+    await writeFile(input, JSON.stringify(snapshot));
+    const execution = promisify(execFile)(process.execPath, [path.resolve('scripts/market-reel.cjs'), '--input', input, '--output', output], {
+      timeout: renderTimeoutMs, windowsHide: true, maxBuffer: 96 * 1024
+    });
+    execution.child.stdout?.on('data', chunk => {
+      const progress = String(chunk).match(/Rendering (\d{1,3})%/);
+      if (progress) onProgress?.(Number(progress[1]));
+    });
+    try { await execution; } catch (error) { throw new Error(reelRenderFailure(error)); }
+    return output;
+  } finally {
+    reelRendering = false;
+  }
+}
+
+export async function prepareScheduledReel(date: string, admit: (revision: string) => void) {
+  const snapshot = await readReelSnapshot();
+  const { eligible, caption } = snapshot;
+  const revision = createHash('sha256').update(JSON.stringify(eligible)).digest('hex');
+  admit(revision);
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'market-reel-'));
+  try {
     const day = Date.parse(date + 'T00:00:00Z') / 86400000;
     const template = templates[day % templates.length];
-    await writeFile(input, JSON.stringify({ generatedAt, rates, history, template }));
-    try {
-      await promisify(execFile)(process.execPath, [path.resolve('scripts/market-reel.cjs'), '--input', input, '--output', output], {
-        timeout: renderTimeoutMs, windowsHide: true, maxBuffer: 96 * 1024
-      });
-    } catch (error) {
-      throw new Error(reelRenderFailure(error));
-    }
+    const output = await renderReelFile(dir, { ...snapshot, template });
     const size = (await stat(output)).size;
     if (!size || size > maxBytes) throw new Error('حجم فيديو الريلز غير صالح.');
     return { video: await readFile(output), revision, caption, credit: template === 'briefing'
