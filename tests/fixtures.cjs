@@ -72,7 +72,10 @@ function fixture() {
   return { config, rates, load, helper, logger, Clock, now: () => clock, advance: ms => { clock += ms; } };
 }
 function fakeSupabase(perform) {
-  return { from(table) {
+  return { rpc(name, args) {
+    const query = { table: 'rpc:' + name, op: 'rpc', args: { rpc: [name, args] }, filters: {} };
+    return Promise.resolve().then(() => perform(query));
+  }, from(table) {
     const query = { table, op: 'select', args: {}, filters: {} };
     const chain = {};
     for (const method of ['select', 'insert', 'upsert', 'update', 'delete', 'eq', 'lt', 'gte', 'lte', 'range', 'in', 'order', 'limit', 'single', 'maybeSingle', 'abortSignal']) {

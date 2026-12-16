@@ -928,11 +928,12 @@ test('Worker settings save only the authoritative app_config, never a missing cu
   const f = fixture(), writes = [];
   const config = f.load('server/config.ts', {
     '../telegramClient': {}, './db': { db: noopDb, supabaseKey: 'fixture', supabase: fakeSupabase(q => {
-      assert.equal(q.op, 'upsert'); writes.push(q.table); return { error: null };
+      assert.equal(q.op, 'rpc'); assert.equal(q.args.rpc[0], 'patch_app_config');
+      writes.push(q.table); return { error: null };
     }) }
   });
   assert.equal(await config.saveConfigToSupabase(f.config), true);
-  assert.deepEqual(writes, ['app_config']);
+  assert.deepEqual(writes, ['rpc:patch_app_config']);
 });
 
 test('Local extraction cache preserves configured removals across a Worker restart', async () => {
@@ -958,7 +959,7 @@ test('Web loads and saves app_config without widening bounds, replacing regex or
     { id: 'GOLD_SCRAP_18', name: 'Custom gold', regex: 'METAL (\\d+)', min: 500, max: 600, isInverse: false, flag: 'gold' }];
   const config = f.load(require('node:path').join(process.env.WEB_PROJECT_PATH, 'server/config.ts'), {
     '../telegramClient': {}, './db': { db: noopDb, supabaseAnonKey: 'fixture', supabase: fakeSupabase(q => {
-      if (q.op === 'upsert') saved = q.args.upsert[0].config;
+      if (q.op === 'rpc') saved = q.args.rpc[1].patch;
       return { data: { config: { terms: structuredClone(terms), channels: ['fixture'] } }, error: null };
     }) }
   });
@@ -971,7 +972,13 @@ test('Web loads and saves app_config without widening bounds, replacing regex or
     assert.equal(config.appConfig.terms[i].name, terms[i].name);
   }
   assert.equal(await config.saveConfigToSupabase(config.appConfig), true);
+  assert.equal(saved, undefined, 'Unchanged config must not write remotely');
+  config.appConfig.terms = structuredClone(terms);
+  config.appConfig.terms[0].min = 9.8;
+  assert.equal(await config.saveConfigToSupabase(config.appConfig), true);
+  assert.deepEqual(Object.keys(saved), ['terms'], 'Only the changed top-level key is patched');
   assert.equal(saved.terms[0].regex, terms[0].regex); assert.equal(saved.terms.length, 2);
+  assert.equal(saved.terms[0].min, 9.8); assert.equal(saved.terms[0].max, terms[0].max);
   config.applyLoadedConfig({ ...config.appConfig, terms: [] }, 'fixture'); assert.equal(config.appConfig.terms.length, 0);
 });
 test('Cold Worker starts without invented prices or history and accepts the first real source observation', async () => {
