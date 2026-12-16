@@ -47,7 +47,7 @@ async function main() {
   assert(svg.includes('fill="#F4F5F1"'), 'Chosen light paper background');
   assert(svg.includes('أسعار اليوم') && svg.includes('العملات') && svg.includes('الحوالات') && svg.includes('الذهب والمعادن'));
   assert(!svg.includes('data:image/png;base64,'), 'No logo image in the chosen quiet format');
-  assert(svg.includes('t.me/lydollar') && svg.includes('مؤشر الدينار'), 'Footer carries drawn social icons with addresses');
+  assert(svg.includes('@libya_index_dollar') && svg.includes('facebook.com/libyaindex') && !svg.includes('t.me/lydollar'), 'Footer carries drawn social icons with the owner addresses');
   for (const label of ['دينار تونسي', 'درهم إماراتي', 'ريال سعودي', 'مسبوك فضة', 'ذهب مسبوك 18',
     'حوالات تركيا', 'حوالات دبي', 'حوالات الصين']) {
     assert(svg.includes(label), `${label} must not be silently clipped from the image`);

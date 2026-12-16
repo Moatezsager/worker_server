@@ -113,13 +113,13 @@ function socialFooter(y: number, right: number) {
   const fbX = right - 26;
   const fb = '<circle cx="' + fbX + '" cy="' + y + '" r="26" fill="' + green + '"/>' +
     cardText(fbX, y + 14, 36, 'f', paper, 'middle', 700) +
-    cardText(fbX - 44, y + 11, 32, 'مؤشر الدينار', green, 'end', 700);
+    cardText(fbX - 44, y + 11, 28, 'facebook.com/libyaindex', green, 'end', 700);
   const tgX = margin + 26;
   const tg = '<circle cx="' + tgX + '" cy="' + y + '" r="26" fill="' + green + '"/>' +
     '<path d="M' + (tgX - 13) + ' ' + (y + 1) + 'L' + (tgX + 15) + ' ' + (y - 12) +
     'L' + (tgX + 7) + ' ' + (y + 14) + 'L' + (tgX + 1) + ' ' + (y + 5) +
     'L' + (tgX - 6) + ' ' + (y + 11) + 'L' + (tgX - 4) + ' ' + (y + 2) + 'Z" fill="' + paper + '"/>' +
-    cardText(margin + 66, y + 11, 30, 't.me/lydollar', green, 'start', 700);
+    cardText(margin + 66, y + 11, 28, '@libya_index_dollar', green, 'start', 700);
   const centre = cardText(cardWidth / 2, y + 10, 27, 'أسعار السوق الموازي — طرابلس', muted, 'middle');
   return fb + tg + centre;
 }
