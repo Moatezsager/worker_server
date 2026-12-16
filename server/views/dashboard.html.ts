@@ -827,8 +827,8 @@ ${DASHBOARD_CSS}
           </div>
         </div>
         <div class="vis-kpi-grid">
-          <div class="vis-kpi"><div class="vis-kpi-label"><span class="vis-live-dot" aria-hidden="true"></span>متصلون الآن</div>
-            <div class="vis-kpi-value" id="kpi-online">—</div><div class="vis-kpi-sub" id="kpi-online-sub">يتحدث كل 30 ثانية</div></div>
+          <div class="vis-kpi"><div class="vis-kpi-label"><span class="vis-live-dot" aria-hidden="true"></span>اتصالات مباشرة الآن</div>
+            <div class="vis-kpi-value" id="kpi-online">—</div><div class="vis-kpi-sub" id="kpi-online-sub">اتصالات Socket؛ قد تتعدد للجهاز الواحد</div></div>
           <div class="vis-kpi"><div class="vis-kpi-label">تثبيت التطبيق اليوم</div>
             <div class="vis-kpi-value" id="kpi-installs">—</div><div class="vis-kpi-sub" id="kpi-installs-sub">إجمالي التثبيتات: —</div></div>
           <div class="vis-kpi"><div class="vis-kpi-label">مشاهدات الصفحات</div>
@@ -837,8 +837,8 @@ ${DASHBOARD_CSS}
             <div class="vis-kpi-value" id="kpi-visitors">—</div><div class="vis-kpi-sub" id="kpi-visitors-sub">جارٍ التحميل…</div></div>
           <div class="vis-kpi"><div class="vis-kpi-label">الجلسات</div>
             <div class="vis-kpi-value" id="kpi-sessions">—</div><div class="vis-kpi-sub">تتجدد بعد 30 دقيقة خمول</div></div>
-          <div class="vis-kpi"><div class="vis-kpi-label">زوار عائدون</div>
-            <div class="vis-kpi-value" id="kpi-returning">—</div><div class="vis-kpi-sub">ظهروا في أكثر من جلسة</div></div>
+          <div class="vis-kpi"><div class="vis-kpi-label">زوار بأكثر من جلسة</div>
+            <div class="vis-kpi-value" id="kpi-returning">—</div><div class="vis-kpi-sub">داخل الفترة المعروضة فقط</div></div>
         </div>
         <div id="visitors-analytics-warn" aria-live="polite"></div>
         <h4 style="color:#e2e8f0; font-size:13px; margin:12px 0 2px;">الحركة اليومية</h4>
@@ -862,10 +862,10 @@ ${DASHBOARD_CSS}
         <div class="vis-controls">
           <input type="search" id="vis-search" class="form-input" placeholder="ابحث بالمدينة أو الجهاز أو المتصفح…" aria-label="بحث في الزوار" oninput="renderVisitorTracking()">
           <select id="vis-status-filter" class="form-input" aria-label="حالة الاتصال" onchange="renderVisitorTracking()">
-            <option value="all">كل الاتصالات</option><option value="online">متصلون الآن</option><option value="offline">غير متصلين</option>
+            <option value="all">كل الأجهزة</option><option value="online">أجهزة متصلة الآن</option><option value="offline">أجهزة غير متصلة</option>
           </select>
           <select id="vis-sort" class="form-input" aria-label="ترتيب الزوار" onchange="renderVisitorTracking()">
-            <option value="smart">المتصلون أولاً</option><option value="recent">الأحدث نشاطاً</option><option value="visits">الأكثر اتصالاً</option>
+            <option value="smart">الأجهزة المتصلة أولاً</option><option value="recent">الأحدث نشاطاً</option><option value="visits">الأكثر اتصالاً</option>
           </select>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">

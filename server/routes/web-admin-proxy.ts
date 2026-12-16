@@ -66,7 +66,10 @@ export function isWebAdminPathAllowed(method: string, path: string): boolean {
  * then retried into a confusing 409/429.
  */
 export function webAdminProxyTimeoutMs(path: string): number {
-  return /^(weekly-harvest\/(send-telegram|image)$|telegram\/test-|telegram\/official-broadcast$|extract$|fetch-essale$|rates$|manual-extract$|refresh-official$|cleanup$|diagnostics$|system-report$|push\/(send|status)$)/.test(path) ? 50000 : 15000;
+  // stats joins the slow list: Web's snapshot read has no upstream
+  // deadline of its own, so the flat 15s could cut a working request
+  // and leave the panel showing a stale online count as if live.
+  return /^(weekly-harvest\/(send-telegram|image)$|telegram\/test-|telegram\/official-broadcast$|extract$|fetch-essale$|rates$|manual-extract$|refresh-official$|cleanup$|diagnostics$|system-report$|stats$|push\/(send|status)$)/.test(path) ? 50000 : 15000;
 }
 
 export async function webAdminProxyHandler(req: Request, res: Response): Promise<void> {

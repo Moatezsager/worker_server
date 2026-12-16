@@ -172,21 +172,22 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
     async function loadApiStats() {
       const box = document.getElementById('visitors-api-stats');
       const data = await webAdminFetch('api-stats');
-      const pub = (data && data.public) || {};
-      box.textContent = 'طلبات API منذ التشغيل: ' + (pub.totalRequests ?? '—') +
-        ' · ناجحة: ' + (pub.successfulRequests ?? '—') + ' · مرفوضة: ' + (pub.failedRequests ?? '—') +
+      visRequire(visIsObject(data) && visIsObject(data.public) && Array.isArray(data.public.recentRequests));
+      const pub = data.public;
+      box.textContent = 'طلبات API منذ التشغيل: ' + visNum(pub.totalRequests) +
+        ' · ناجحة: ' + visNum(pub.successfulRequests) + ' · مرفوضة: ' + visNum(pub.failedRequests) +
         ' · المسار المدفوع: ' + (data.premiumConfigured ? 'مفعّل' : 'غير مفعّل');
-      const config = (data && data.config) || {};
+      const config = visIsObject(data.config) ? data.config : {};
       document.getElementById('api-enabled').checked = config.enabled !== false;
-      document.getElementById('api-window-minutes').value = config.rateLimitWindowMs ? Math.round(config.rateLimitWindowMs / 60000) : '';
-      document.getElementById('api-max-requests').value = config.rateLimitMaxRequests ?? '';
-      const rows = (pub.recentRequests || []).slice(0, 20);
+      document.getElementById('api-window-minutes').value = visIsNum(config.rateLimitWindowMs) && Number(config.rateLimitWindowMs) > 0 ? Math.round(Number(config.rateLimitWindowMs) / 60000) : '';
+      document.getElementById('api-max-requests').value = visIsNum(config.rateLimitMaxRequests) ? config.rateLimitMaxRequests : '';
+      const rows = pub.recentRequests.slice(0, 20);
       document.getElementById('visitors-api-requests').innerHTML = rows.length
         ? rows.map(r => '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border-bottom:1px solid #1e293b; padding:5px 0; font-size:12px;">' +
-            '<span style="color:#94a3b8;">' + escapeHtml(r.timestamp ? new Date(r.timestamp).toLocaleString('ar-LY') : '') + '</span>' +
-            '<span style="color:#cbd5e1;" dir="ltr">' + escapeHtml(r.ip || '') + '</span>' +
-            '<span style="color:' + (r.status >= 400 ? '#fda4af' : '#6ee7b7') + ';">' + escapeHtml(r.status) + '</span>' +
-            '<span style="color:#94a3b8;" dir="ltr">' + escapeHtml(r.responseTime) + ' ms</span></div>').join('')
+            '<span style="color:#94a3b8;">' + escapeHtml(visDate(r.timestamp)) + '</span>' +
+            '<span style="color:#cbd5e1;" dir="ltr">' + escapeHtml(r.ip || 'غير متاح') + '</span>' +
+            '<span style="color:' + (r.status >= 400 ? '#fda4af' : '#6ee7b7') + ';">' + escapeHtml(visNum(r.status)) + '</span>' +
+            '<span style="color:#94a3b8;" dir="ltr">' + escapeHtml(visNum(r.responseTime)) + ' ms</span></div>').join('')
         : '<div style="color:#64748b; font-size:12px;">لا طلبات API بعد.</div>';
     }
     async function saveApiConfig() {
@@ -205,21 +206,35 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
       } catch (e) { showToast(e.message, true); }
     }
 
+    let webOverviewSeq = 0;
     async function loadWebOverview() {
-      const s = await webAdminFetch('stats');
-      document.getElementById('kpi-online').textContent = visNum(s.onlineUsers);
-      document.getElementById('kpi-installs').textContent = visNum(s.installs && s.installs.today);
-      document.getElementById('kpi-installs-sub').textContent = 'إجمالي التثبيتات: ' + visNum(s.installs && s.installs.total);
-      const chip = (label, value) => '<span>' + label + ': <strong>' + escapeHtml(value ?? '—') + '</strong></span>';
-      document.getElementById('visitors-overview').innerHTML =
-        chip('قاعدة البيانات', s.dbConnected === true ? 'متصلة' : s.dbConnected === false ? 'تعذر التحقق' : 'غير متحقق') +
-        chip('ذاكرة Web', s.memoryUsage ? Math.round(s.memoryUsage.heapUsed / 1048576) + ' MB' : null) +
-        chip('العملات والأصناف', s.termsCount) +
-        chip('آخر تحديث أسعار', s.lastRateUpdate || s.lastSuccessfulScrape ? visDate(s.lastRateUpdate || s.lastSuccessfulScrape) : null) +
-        chip('سجلات الموازي', s.dbStats && s.dbStats.parallelRatesCount) +
-        chip('السجلات الرسمية', s.dbStats && s.dbStats.officialRatesCount) +
-        chip('تغيرات الأسعار', s.dbStats && s.dbStats.priceChangesCount) +
-        chip('سجل الأخطاء', s.dbStats && s.dbStats.errorLogsCount);
+      // onlineUsers counts live Socket connections, not devices: one
+      // device may hold several. The device count lives in the log below.
+      const seq = ++webOverviewSeq;
+      try {
+        const s = await webAdminFetch('stats');
+        if (seq !== webOverviewSeq) return;
+        visRequire(visIsObject(s));
+        document.getElementById('kpi-online').textContent = visNum(s.onlineUsers);
+        document.getElementById('kpi-online-sub').textContent = 'اتصالات Socket مباشرة؛ قد تتعدد للجهاز الواحد';
+        document.getElementById('kpi-installs').textContent = visNum(s.installs && s.installs.today);
+        document.getElementById('kpi-installs-sub').textContent = 'إجمالي التثبيتات: ' + visNum(s.installs && s.installs.total);
+        const chip = (label, value) => '<span>' + label + ': <strong>' + escapeHtml(value ?? '—') + '</strong></span>';
+        const heap = s.memoryUsage && s.memoryUsage.heapUsed;
+        document.getElementById('visitors-overview').innerHTML =
+          chip('قاعدة البيانات', s.dbConnected === true ? 'متصلة' : s.dbConnected === false ? 'تعذر التحقق' : 'غير متحقق') +
+          chip('ذاكرة Web', visIsNum(heap) ? Math.round(Number(heap) / 1048576) + ' MB' : null) +
+          chip('العملات والأصناف', visNum(s.termsCount)) +
+          chip('آخر تحديث أسعار', s.lastRateUpdate || s.lastSuccessfulScrape ? visDate(s.lastRateUpdate || s.lastSuccessfulScrape) : null) +
+          chip('سجلات الموازي', visNum(s.dbStats && s.dbStats.parallelRatesCount)) +
+          chip('السجلات الرسمية', visNum(s.dbStats && s.dbStats.officialRatesCount)) +
+          chip('تغيرات الأسعار', visNum(s.dbStats && s.dbStats.priceChangesCount)) +
+          chip('سجل الأخطاء', visNum(s.dbStats && s.dbStats.errorLogsCount));
+      } catch (e) {
+        if (seq !== webOverviewSeq) return;
+        document.getElementById('kpi-online-sub').textContent = 'تعذر التحديث؛ القيمة الظاهرة قديمة';
+        throw e;
+      }
     }
     async function requestWebRefresh() {
       try {
@@ -281,20 +296,23 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
     async function loadWebReport() {
       const box = document.getElementById('visitors-report');
       const r = await webAdminFetch('system-report');
-      const h = r.system_health || {}; const db = r.database_status || {}; const net = r.network_stats || {};
+      visRequire(visIsObject(r));
+      const h = visIsObject(r.system_health) ? r.system_health : {};
+      const db = visIsObject(r.database_status) ? r.database_status : {};
+      const net = visIsObject(r.network_stats) ? r.network_stats : {};
       const row = (label, value) => '<div style="display:flex; justify-content:space-between; gap:8px; border-bottom:1px solid #1e293b; padding:5px 0;"><span style="color:#94a3b8;">' + label + '</span><strong style="color:#e2e8f0;">' + escapeHtml(value ?? 'غير متاح') + '</strong></div>';
       box.innerHTML =
-        row('وقت التقرير', r.generated_at ? new Date(r.generated_at).toLocaleString('ar-LY') : null) +
+        row('وقت التقرير', r.generated_at ? visDate(r.generated_at) : null) +
         row('مدة تشغيل Web', h.uptime_formatted) +
-        row('الذاكرة Heap (MB)', h.memory_mb && h.memory_mb.heap_used) +
-        row('إجمالي RSS (MB)', h.memory_mb && h.memory_mb.rss) +
+        row('الذاكرة Heap (MB)', h.memory_mb ? visNum(h.memory_mb.heap_used) : null) +
+        row('إجمالي RSS (MB)', h.memory_mb ? visNum(h.memory_mb.rss) : null) +
         row('إصدار Node', h.node_version) +
         row('قراءة Supabase', db.supabase && db.supabase.connected === true ? 'ناجحة' : db.supabase && db.supabase.connected === false ? 'تعذر التحقق' : null) +
         row('سجلات الموازي / الرسمي', db.supabase && db.supabase.stats ? (db.supabase.stats.parallel_rates ?? '—') + ' / ' + (db.supabase.stats.official_rates ?? '—') : null) +
         row('رسائل الزوار / مشتركو Push', db.sqlite ? (db.sqlite.visitor_messages_count ?? '—') + ' / ' + (db.sqlite.push_subscriptions_count ?? '—') : null) +
-        row('اتصالات Socket.IO', net.active_websocket_connections) +
+        row('اتصالات Socket.IO', visNum(net.active_websocket_connections)) +
         row('طلبات API العامة / المميزة', (net.public_api_requests ?? '—') + ' / ' + (net.premium_api_requests ?? '—')) +
-        row('العناوين المحظورة مؤقتاً', net.banned_ips_count) +
+        row('العناوين المحظورة مؤقتاً', visNum(net.banned_ips_count)) +
         row('الدولار / اليورو الرسمي', r.central_bank_status ? (r.central_bank_status.usd_official ?? '—') + ' / ' + (r.central_bank_status.eur_official ?? '—') : null) +
         '<details style="margin-top:8px;"><summary style="cursor:pointer; color:#94a3b8;">البيانات التشخيصية الكاملة JSON</summary><pre dir="ltr" style="white-space:pre-wrap; word-break:break-word; font-size:11px; color:#cbd5e1;">' + escapeHtml(JSON.stringify(r, null, 2)) + '</pre></details>';
     }
@@ -324,7 +342,8 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
     let liveFeedItems = [];
     async function loadLiveFeed() {
       const data = await webAdminFetch('live-feed');
-      liveFeedItems = Array.isArray(data.feed) ? data.feed : [];
+      visRequire(visIsObject(data) && Array.isArray(data.feed));
+      liveFeedItems = data.feed;
       renderLiveFeed();
     }
     function renderLiveFeed() {
@@ -337,8 +356,8 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         const extracted = Array.isArray(m.extractedRates) && m.extractedRates.length
           ? '<div style="color:#6ee7b7; margin-top:4px;" dir="ltr">' + escapeHtml(m.extractedRates.map(r => (r.code || '') + ': ' + (r.value ?? r.rate ?? '')).join(' · ')) + '</div>' : '';
         return '<div style="border:1px solid #1e293b; border-radius:8px; padding:10px; margin-bottom:8px; font-size:12.5px;">' +
-          '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;"><strong style="color:#e2e8f0;">' + escapeHtml(m.channel || '') + '</strong>' +
-          '<span style="color:#94a3b8;">' + escapeHtml(m.time ? new Date(m.time).toLocaleString('ar-LY') : '') + ' · ' + escapeHtml(m.status || '') + '</span></div>' +
+          '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;"><strong style="color:#e2e8f0;">' + escapeHtml(m.channel || 'غير متاح') + '</strong>' +
+          '<span style="color:#94a3b8;">' + escapeHtml(visDate(m.time)) + ' · ' + escapeHtml(m.status || 'غير متاح') + '</span></div>' +
           '<div style="color:#cbd5e1; white-space:pre-wrap; word-break:break-word; margin-top:4px;">' + escapeHtml(m.text || '') + '</div>' + extracted +
           '<button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="manualExtractFeed(' + index + ')">استخراج وحفظ يدوي من هذه الرسالة</button></div>';
       }).join('');

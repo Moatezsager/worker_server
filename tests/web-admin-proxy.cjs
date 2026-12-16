@@ -78,6 +78,7 @@ async function main() {
   assert.equal(isWebAdminPathAllowed('GET', 'tracking/toggle'), false);
   // Push status/send read all subscriptions first (up to ~12s in Web);
   // they need the long proxy budget or a started campaign 502s here.
+  assert.equal(webAdminProxyTimeoutMs('stats'), 50000, 'stats snapshot read must not be cut at 15s');
   assert.equal(webAdminProxyTimeoutMs('push/send'), 50000);
   assert.equal(webAdminProxyTimeoutMs('push/status'), 50000);
   assert.equal(webAdminProxyTimeoutMs('messages'), 15000);
