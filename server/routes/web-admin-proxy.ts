@@ -59,6 +59,16 @@ export function isWebAdminPathAllowed(method: string, path: string): boolean {
   return ALLOWLIST.some(entry => entry.method === method && entry.pattern.test(path));
 }
 
+/**
+ * Slow Web sections get a longer proxy budget. Push status/send first
+ * read every subscription from Supabase (up to ~12s there), so the old
+ * flat 15s could 502 a campaign that had actually started — the owner
+ * then retried into a confusing 409/429.
+ */
+export function webAdminProxyTimeoutMs(path: string): number {
+  return /^(weekly-harvest\/(send-telegram|image)$|telegram\/test-|telegram\/official-broadcast$|extract$|fetch-essale$|rates$|manual-extract$|refresh-official$|cleanup$|diagnostics$|system-report$|push\/(send|status)$)/.test(path) ? 50000 : 15000;
+}
+
 export async function webAdminProxyHandler(req: Request, res: Response): Promise<void> {
   const path = String(req.params[0] || "").replace(/^\/+|\/+$/g, "");
   if (!isWebAdminPathAllowed(req.method, path)) {
@@ -96,7 +106,7 @@ export async function webAdminProxyHandler(req: Request, res: Response): Promise
         "User-Agent": "Dollar-Price-Worker/1.0",
       },
       body: req.method === "GET" || req.method === "DELETE" ? undefined : JSON.stringify(req.body || {}),
-      signal: AbortSignal.timeout(/^(weekly-harvest\/(send-telegram|image)$|telegram\/test-|telegram\/official-broadcast$|extract$|fetch-essale$|rates$|manual-extract$|refresh-official$|cleanup$|diagnostics$|system-report$)/.test(path) ? 50000 : 15000),
+      signal: AbortSignal.timeout(webAdminProxyTimeoutMs(path)),
     });
     const text = await upstream.text();
     res.status(upstream.status);

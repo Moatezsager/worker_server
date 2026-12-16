@@ -9,7 +9,7 @@ async function main() {
     stdin: {
       contents: `
         export { requireAdmin, createAdminSession } from './server/middleware/auth';
-        export { webAdminProxyHandler, isWebAdminPathAllowed } from './server/routes/web-admin-proxy';
+        export { webAdminProxyHandler, isWebAdminPathAllowed, webAdminProxyTimeoutMs } from './server/routes/web-admin-proxy';
       `,
       resolveDir: process.cwd(), loader: 'ts',
     },
@@ -26,7 +26,7 @@ async function main() {
   });
   const mod = { exports: {} };
   new Function('module', 'exports', 'require', result.outputFiles[0].text)(mod, mod.exports, require);
-  const { requireAdmin, createAdminSession, webAdminProxyHandler, isWebAdminPathAllowed } = mod.exports;
+  const { requireAdmin, createAdminSession, webAdminProxyHandler, isWebAdminPathAllowed, webAdminProxyTimeoutMs } = mod.exports;
 
   assert.equal(isWebAdminPathAllowed('GET', 'messages'), true);
   assert.equal(isWebAdminPathAllowed('POST', 'push/send'), true);
@@ -76,6 +76,12 @@ async function main() {
   assert.equal(isWebAdminPathAllowed('POST', 'tracking/clear'), true);
   assert.equal(isWebAdminPathAllowed('DELETE', 'tracking/logs'), false);
   assert.equal(isWebAdminPathAllowed('GET', 'tracking/toggle'), false);
+  // Push status/send read all subscriptions first (up to ~12s in Web);
+  // they need the long proxy budget or a started campaign 502s here.
+  assert.equal(webAdminProxyTimeoutMs('push/send'), 50000);
+  assert.equal(webAdminProxyTimeoutMs('push/status'), 50000);
+  assert.equal(webAdminProxyTimeoutMs('messages'), 15000);
+  assert.equal(webAdminProxyTimeoutMs('push/test'), 15000);
 
   // Fake Web internal door capturing what the proxy forwards.
   const seen = [];
