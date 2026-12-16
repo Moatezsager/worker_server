@@ -957,14 +957,34 @@ ${DASHBOARD_CSS}
       <div id="vis-group-content" class="vis-group hidden">
       <section class="vis-card">
 <div class="section-kicker" style="color:#38bdf8;">حصاد الأسبوع</div>
-      <button class="btn btn-secondary btn-sm" onclick="loadWeeklyHarvest()" style="margin-bottom:8px;">تحديث بيانات الحصاد</button>
-      <div id="visitors-harvest" style="margin-bottom:8px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
+      <p style="color:#94a3b8; font-size:12px; margin:0 0 10px;">نشرة الأسبوع بتصميمها الكامل كما تُنشر، تُرسم في خادم موقع الزوار من أحدث سجل. راجع الصورة، عدّل الأرقام أو أخفِ أصنافاً إن لزم، ثم حمّل أو شارك أو أرسل.</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+        <button class="btn btn-secondary btn-sm" onclick="loadWeeklyHarvest()">تحديث بيانات الحصاد</button>
+        <button class="btn btn-primary btn-sm" id="harvest-refresh-image" onclick="refreshHarvestImage()" disabled>تحديث الصورة بالتعديلات</button>
+        <span id="harvest-status" role="status" style="color:#94a3b8; font-size:12px; align-self:center;"></span>
+      </div>
+      <div id="visitors-harvest" style="margin-bottom:10px;"><div style="color:#64748b; font-size:12px;">جاري التحميل…</div></div>
+      <div id="harvest-editor" style="margin-bottom:10px;"></div>
+      <div class="form-group">
+        <label class="form-label" for="harvest-title">عنوان النشرة</label>
+        <input id="harvest-title" class="form-input" maxlength="70" oninput="harvestEdited()">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="harvest-notes">ملاحظات قراءة الأسبوع (سطر لكل ملاحظة، حتى 3)</label>
+        <textarea id="harvest-notes" class="form-input" rows="3" oninput="harvestEdited()"></textarea>
+      </div>
       <div class="form-group">
         <label class="form-label" for="harvest-caption">نص النشرة المرافق للصورة (حتى 1024 حرفاً)</label>
         <textarea id="harvest-caption" class="form-input" maxlength="1024" rows="4"></textarea>
       </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+        <button class="btn btn-secondary btn-sm" onclick="downloadHarvestImage()">تحميل الصورة</button>
+        <button class="btn btn-secondary btn-sm" onclick="copyHarvestImage()">نسخ الصورة</button>
+        <button class="btn btn-secondary btn-sm" onclick="shareHarvestImage()">مشاركة الصورة</button>
+        <button class="btn btn-secondary btn-sm" onclick="copyHarvestText()">نسخ النص</button>
+      </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
-        <select id="harvest-destination" class="form-input" style="max-width:220px;">
+        <select id="harvest-destination" class="form-input" style="max-width:220px;" aria-label="وجهة إرسال الحصاد">
           <option value="me">إرسال للإدارة فقط</option>
           <option value="channel">نشر في القناة</option>
         </select>

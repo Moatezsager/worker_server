@@ -346,6 +346,14 @@ export const DASHBOARD_CSS = `    /* ─── DESIGN TOKENS & STANDALONE TERMIN
     .vis-card table { display: block; overflow-x: auto; max-width: 100%; }
     .vis-card pre { overflow-x: auto; max-width: 100%; }
     .vis-card img, .vis-card canvas { max-width: 100%; height: auto; }
+    .harvest-preview { background:#fff; border-radius:14px; overflow:hidden; border:1px solid #1e293b; }
+    .harvest-preview img { display:block; width:100%; height:auto; }
+    .harvest-edit-row { display:grid; grid-template-columns: minmax(110px,1.4fr) repeat(4, minmax(64px,1fr)); gap:6px; align-items:end; padding:7px 0; border-bottom:1px solid #1e293b; }
+    .harvest-edit-row label { color:#94a3b8; font-size:11px; display:block; }
+    .harvest-edit-row input[type=number] { width:100%; min-height:44px; }
+    .harvest-edit-name { color:#e2e8f0; font-size:12.5px; display:flex; gap:6px; align-items:center; min-height:44px; }
+    .harvest-edit-name input { width:20px; height:20px; flex:none; }
+    @media (max-width: 560px) { .harvest-edit-row { grid-template-columns: 1fr 1fr; } .harvest-edit-name { grid-column: 1 / -1; } }
 
 
     /* ─── VISITOR ANALYTICS (live KPIs, trend, breakdowns, visitor cards) ─── */

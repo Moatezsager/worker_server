@@ -28,6 +28,7 @@ const ALLOWLIST: Array<{ method: string; pattern: RegExp }> = [
   // Weekly harvest, extraction/manual save, bot status/tests/settings, API policy.
   // Full config, refresh and broadcast paths stay out of the proxy on purpose.
   { method: "GET", pattern: /^weekly-harvest\/data$/ },
+  { method: "POST", pattern: /^weekly-harvest\/image$/ },
   { method: "POST", pattern: /^weekly-harvest\/send-telegram$/ },
   { method: "POST", pattern: /^extract$/ },
   { method: "POST", pattern: /^fetch-essale$/ },
@@ -95,7 +96,7 @@ export async function webAdminProxyHandler(req: Request, res: Response): Promise
         "User-Agent": "Dollar-Price-Worker/1.0",
       },
       body: req.method === "GET" || req.method === "DELETE" ? undefined : JSON.stringify(req.body || {}),
-      signal: AbortSignal.timeout(/^(weekly-harvest\/send-telegram|telegram\/test-|telegram\/official-broadcast$|extract$|fetch-essale$|rates$|manual-extract$|refresh-official$|cleanup$|diagnostics$|system-report$)/.test(path) ? 50000 : 15000),
+      signal: AbortSignal.timeout(/^(weekly-harvest\/(send-telegram|image)$|telegram\/test-|telegram\/official-broadcast$|extract$|fetch-essale$|rates$|manual-extract$|refresh-official$|cleanup$|diagnostics$|system-report$)/.test(path) ? 50000 : 15000),
     });
     const text = await upstream.text();
     res.status(upstream.status);

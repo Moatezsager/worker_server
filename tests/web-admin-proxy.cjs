@@ -42,6 +42,8 @@ async function main() {
   assert.equal(isWebAdminPathAllowed('GET', 'records/../config'), false);
   assert.equal(isWebAdminPathAllowed('GET', 'weekly-harvest/data'), true);
   assert.equal(isWebAdminPathAllowed('POST', 'weekly-harvest/send-telegram'), true);
+  assert.equal(isWebAdminPathAllowed('POST', 'weekly-harvest/image'), true);
+  assert.equal(isWebAdminPathAllowed('GET', 'weekly-harvest/image'), false);
   assert.equal(isWebAdminPathAllowed('POST', 'extract'), true);
   assert.equal(isWebAdminPathAllowed('POST', 'fetch-essale'), true);
   assert.equal(isWebAdminPathAllowed('POST', 'rates'), true);
