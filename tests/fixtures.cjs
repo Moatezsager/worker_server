@@ -47,6 +47,12 @@ function fixture() {
           checkHealth: async () => ({ issues: [], alerted: 0, recovered: [] })
         } };
         if (['crypto', 'path'].includes(name)) return require(name);
+        if (name.startsWith('./') || name.startsWith('../')) {
+          const resolved = path.resolve(path.dirname(filename), name);
+          for (const candidate of [resolved + '.ts', resolved + '/index.ts']) {
+            if (fs.existsSync(candidate)) return load(candidate, mocks, extra);
+          }
+        }
         throw new Error('Unmocked dependency: ' + name);
       },
       fetch: async () => { throw new Error('Unexpected external network'); }, ...extra
