@@ -67,12 +67,14 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
       const warnings = (data && data.warnings) || [];
       if (warnings.length) {
         html += '<div class="paste-note warn"><strong>تنبيهات لم تُحفظ:</strong><br>' +
-          warnings.slice(0, 10).map(w => escapeHtml(w.line) + ' — ' + escapeHtml(w.message)).join('<br>') + '</div>';
+          warnings.slice(0, 10).map(w => escapeHtml(w.line) + ' — ' + escapeHtml(w.message)).join('<br>') +
+          (warnings.length > 10 ? '<br>و' + (warnings.length - 10) + ' تنبيهاً آخر…' : '') + '</div>';
       }
       const unmatched = (data && data.unmatchedLines) || [];
       if (unmatched.length) {
         html += '<div class="paste-note warn"><strong>أسطر لم تُفهم، صحّحها أو تجاهلها:</strong><br>' +
-          unmatched.slice(0, 10).map(line => escapeHtml(line)).join('<br>') + '</div>';
+          unmatched.slice(0, 10).map(line => escapeHtml(line)).join('<br>') +
+          (unmatched.length > 10 ? '<br>و' + (unmatched.length - 10) + ' سطراً آخر…' : '') + '</div>';
       }
       box.innerHTML = html;
       codes.forEach(updatePasteDiff);
@@ -257,12 +259,13 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
     let cblEnabled = null;
     async function loadCblStatus() {
       const box = document.getElementById('visitors-cbl');
-      const data = await webAdminFetch('cbl-status');
+      const data = await (await fetch('/api/dashboard/cbl-status', { cache: 'no-store' })).json();
+      visRequire(visIsObject(data) && data.success === true);
       const st = data.status || data;
       cblEnabled = st.enabled === true;
       const rates = st.rates ? Object.entries(st.rates).slice(0, 20).map(([code, value]) =>
         '<span style="border:1px solid #1e293b; border-radius:6px; padding:2px 8px;" dir="ltr">' + escapeHtml(code) + ': ' + escapeHtml(value) + '</span>').join(' ') : '';
-      box.innerHTML = 'الحالة في موقع الزوار: <strong>' + (cblEnabled ? 'مفعّلة' : 'متوقفة') + '</strong>' +
+      box.innerHTML = 'الحالة الحية في Worker: <strong>' + (cblEnabled ? 'مفعّلة' : 'متوقفة') + '</strong>' +
         ' · جُلبت اليوم: ' + (st.isTodayFetched ? 'نعم' : 'لا') +
         ' · داخل نافذة العمل: ' + (st.isInActiveWindow ? 'نعم' : 'لا') +
         ' · عطلة نهاية أسبوع: ' + (st.isWeekend ? 'نعم' : 'لا') +
@@ -270,29 +273,33 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         ' · آخر جلب رسمي: ' + escapeHtml(st.lastOfficialFetchDate || '—') +
         ' · آخر نشر رسمي: ' + escapeHtml(st.lastOfficialBroadcastDate || '—') +
         (rates ? '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">' + rates + '</div>' : '');
-      document.getElementById('cbl-toggle-btn').textContent = cblEnabled ? 'إيقاف في موقع الزوار' : 'تفعيل في موقع الزوار';
+      document.getElementById('cbl-toggle-btn').textContent = cblEnabled ? 'إيقاف الجلب في Worker' : 'تفعيل الجلب في Worker';
     }
     async function toggleCbl() {
       if (cblEnabled === null) { showToast('حدّث الحالة أولاً.', true); return; }
       try {
-        const data = await webAdminFetch('cbl-toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: !cblEnabled }) });
-        showToast(data.message || 'تم تغيير الحالة في موقع الزوار.');
+        const res = await fetch('/api/dashboard/cbl-toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: !cblEnabled }) });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) throw new Error(data?.error || 'تعذر تغيير حالة CBL.');
+        showToast(data.message || 'تم تغيير حالة CBL في Worker.');
         await loadCblStatus();
       } catch (e) { showToast(e.message, true); }
     }
     async function refreshOfficial() {
       if (!confirm('طلب تحديث الأسعار الرسمية من المصرف المركزي الآن؟ مهمة Worker ترفض خارج 09:00–11:00 أو بعد حفظ اليوم.')) return;
       try {
-        const data = await webAdminFetch('refresh-official', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-        showToast(data.message || 'تم طلب تحديث الأسعار الرسمية.');
+        const res = await fetch('/api/dashboard/trigger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cbl' }) });
+        const data = await res.json().catch(() => null);
+        showToast(data?.message || 'تعذر طلب تحديث الأسعار الرسمية.', !data?.success);
         await loadCblStatus();
       } catch (e) { showToast(e.message, true); }
     }
     async function broadcastOfficial() {
       if (!confirm('نشر نشرة الأسعار الرسمية على قنوات تلغرام الآن؟')) return;
       try {
-        const data = await webAdminFetch('telegram/official-broadcast', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-        showToast(data.message || 'تم إرسال النشرة الرسمية.');
+        const res = await fetch('/api/dashboard/trigger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'broadcast_official' }) });
+        const data = await res.json().catch(() => null);
+        showToast(data?.message || 'تعذر نشر النشرة الرسمية.', !data?.success);
         await loadCblStatus();
       } catch (e) { showToast(e.message, true); }
     }
@@ -393,6 +400,33 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         ' · آخر فحص متبادل: ' + escapeHtml(stamp(data.peerLastCheckAt)) +
         (data.lastBackupError ? '<br><span style="color:#fda4af;">آخر خطأ نسخ: ' + escapeHtml(data.lastBackupError) + '</span>' : '');
       if (box.dataset.snapshot !== html) { box.innerHTML = html; box.dataset.snapshot = html; }
+    }
+    async function loadAdminDevices() {
+      const box = document.getElementById('admin-devices');
+      const res = await fetch('/api/dashboard/devices', { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success || !Array.isArray(data.devices)) throw new Error(data?.error || 'تعذر جلب أجهزة الإدارة.');
+      if (!data.devices.length) { box.innerHTML = '<div style="color:#64748b; font-size:12px;">لا أجهزة إدارة مسجلة بعد.</div>'; return; }
+      const stamp = value => value ? new Date(value).toLocaleDateString('ar-LY', { timeZone: 'Africa/Tripoli' }) : '—';
+      box.innerHTML = data.devices.map(d => {
+        const expired = Number(d.expiresAt) <= Date.now();
+        const state = d.revoked ? 'ملغي' : expired ? 'منتهي' : 'فعّال';
+        return '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center; border-bottom:1px solid #1e293b; padding:7px 0;">' +
+          '<span><strong style="color:#e2e8f0;">' + escapeHtml(d.name || 'جهاز') + '</strong> · ' + state +
+          ' · سُجّل ' + escapeHtml(stamp(d.createdAt)) + ' · ينتهي ' + escapeHtml(stamp(d.expiresAt)) + '</span>' +
+          (d.revoked || expired ? '' : '<button class="btn btn-secondary btn-sm" onclick="revokeAdminDevice(' + jsArg(String(d.id)) + ')">إلغاء الجهاز</button>') +
+          '</div>';
+      }).join('');
+    }
+    async function revokeAdminDevice(id) {
+      if (!confirm('إلغاء توكن هذا الجهاز نهائياً؟ سيحتاج تسجيل دخول جديداً من التطبيق.')) return;
+      try {
+        const res = await fetch('/api/dashboard/devices/revoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: id }) });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) throw new Error(data?.error || 'تعذر إلغاء الجهاز.');
+        showToast(data.message || 'أُلغي الجهاز.');
+        await loadAdminDevices();
+      } catch (e) { showToast(e.message, true); }
     }
     async function runBackupNow() {
       if (!confirm('إرسال نسخة احتياطية فورية إلى تلغرام الآن؟')) return;
@@ -640,9 +674,11 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
           showToast(enabled ? 'تم تفعيل مصدر الواتساب' : 'تم تعطيل مصدر الواتساب');
         } else {
           showToast(data.error || 'فشل تفعيل/تعطيل المصدر', true);
+          loadSourcesData();
         }
       } catch (e) {
         showToast('خطأ بالاتصال أثناء التعديل', true);
+        loadSourcesData();
       }
     }
 
@@ -654,7 +690,11 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         return;
       }
       const name = nameInput.value.trim();
-      const jid = (jidInput && jidInput.value && jidInput.value.trim()) ? jidInput.value.trim() : ('manual_' + Date.now() + '@g.us');
+      const jid = jidInput && jidInput.value ? jidInput.value.trim() : '';
+      if (!jid) {
+        showToast('أدخل معرف المحادثة الخاصة الحقيقي (الرقم@s.whatsapp.net). المجموعات والقنوات تظهر تلقائياً بعد المزامنة.', true);
+        return;
+      }
 
       try {
         const res = await fetch('/api/dashboard/sources/whatsapp/add', {
@@ -667,7 +707,7 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
           showToast(data.message);
           nameInput.value = '';
           if (jidInput) jidInput.value = '';
-          renderWaSources(data.whatsappSources, []);
+          loadSourcesData();
         } else {
           showToast(data.error || 'فشل إضافة المصدر', true);
         }
@@ -687,7 +727,7 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         const data = await res.json();
         if (data.success) {
           showToast(data.message);
-          renderWaSources(data.whatsappSources, []);
+          loadSourcesData();
         } else {
           showToast(data.error || 'فشل حذف المصدر', true);
         }
@@ -1032,7 +1072,7 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
       }
       if (waStatsText && waData) {
         const lastMsgPart = waData.lastMessageTime ? ' | آخر رسالة: ' + new Date(waData.lastMessageTime).toLocaleTimeString('ar-LY') : '';
-        waStatsText.textContent = 'الرسائل المستلمة: ' + (waData.messagesReceivedCount || 0) + ' | الأسعار المستخرجة: ' + (waData.ratesExtractedCount || 0) + ' | المحادثات النشطة: ' + (waData.activeChatsCount || 0) + lastMsgPart;
+        waStatsText.textContent = 'رسائل عولجت منذ الإقلاع: ' + (waData.messagesReceivedCount || 0) + ' | قيم مستخرجة (قبل فحص القبول): ' + (waData.ratesExtractedCount || 0) + ' | محادثات أرسلت منذ الإقلاع: ' + (waData.activeChatsCount || 0) + lastMsgPart;
       }
       if (waErrorBox && waErrorText) {
         if (waData?.lastError) {
@@ -1064,16 +1104,29 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         stopFastWaPoll();
       }
 
+      if (data.toggles) {
+        const toggleMap = { 'toggle-cbl': data.toggles.cblFetchEnabled, 'toggle-telegram': data.toggles.telegramFetchEnabled,
+          'toggle-whatsapp': data.toggles.whatsappFetchEnabled, 'toggle-tg-auto': data.toggles.telegramAutoPost,
+          'toggle-fb-auto': data.toggles.facebookAutoPost };
+        for (const id in toggleMap) {
+          const el = document.getElementById(id);
+          if (el && document.activeElement !== el) el.checked = toggleMap[id] === true;
+        }
+      }
+
       // 2. Jobs List
-      if (data.activeJobs && Array.isArray(data.activeJobs)) {
+      if (Array.isArray(data.activeJobs)) {
         const jContainer = document.getElementById('jobs-list-container');
         let jHtml = '';
         for (const job of data.activeJobs) {
-          const badgeColor = job.isRunning ? '#38bdf8' : job.status === 'success' ? '#34d399' : job.status === 'failed' ? '#fb7185' : '#94a3b8';
+          const badgeColor = job.isRunning ? '#38bdf8' : job.status === 'success' ? '#34d399' :
+            (job.status === 'failed' || job.status === 'timed_out') ? '#fb7185' : '#94a3b8';
           const badge = job.isRunning ? 'قيد التشغيل' :
             job.status === 'success' ? 'ناجحة' :
-            job.status === 'failed' ? 'فشلت' : 'خامل';
-          
+            job.status === 'failed' ? 'فشلت' :
+            job.status === 'timed_out' ? 'انتهت مهلتها' : 'بانتظار أول تشغيل';
+          const lastSuccess = job.lastSuccessTime ? new Date(job.lastSuccessTime).toLocaleString('ar-LY') : '—';
+          const runnable = typeof RUNNABLE_JOBS !== 'undefined' && RUNNABLE_JOBS[job.id];
           jHtml += '<div style="background:#162033; border:1px solid #334155; border-radius:10px; padding:10px 12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
             '<div>' +
               '<div style="font-size:12px; font-weight:700; color:#f1f5f9; margin-bottom:2px;">' + escapeHtml(job.name) + '</div>' +
@@ -1081,12 +1134,17 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
                 '<span>الحالة: <strong style="color:' + badgeColor + ';">' + badge + '</strong></span>' +
                 '<span>المدة: <span class="font-num">' + (job.lastRunDurationMs ? job.lastRunDurationMs + 'ms' : '--') + '</span></span>' +
                 '<span>مرات التشغيل: <span class="font-num">#' + (job.runCount || 0) + '</span></span>' +
+                '<span>آخر نجاح: ' + escapeHtml(lastSuccess) + '</span>' +
+                (job.consecutiveFailures ? '<span style="color:#fb7185;">فشل متتالٍ: ' + job.consecutiveFailures + '</span>' : '') +
               '</div>' +
+              (job.lastError ? '<div style="font-size:11px; color:#fda4af; margin-top:3px;">آخر خطأ: ' + escapeHtml(job.lastError) + '</div>' : '') +
             '</div>' +
-            '<button class="btn btn-secondary btn-sm" onclick="triggerJobById(' + jsArg(job.id) + ', ' + jsArg(job.name) + ')">تشغيل</button>' +
+            (runnable ? '<button class="btn btn-secondary btn-sm" onclick="triggerJobById(' + jsArg(job.id) + ', ' + jsArg(job.name) + ')">تشغيل</button>'
+              : '<span style="font-size:11px; color:#64748b;">مجدولة فقط</span>') +
           '</div>';
         }
-        if (jContainer && jHtml && jContainer.dataset.snapshot !== jHtml) {
+        if (!jHtml) jHtml = '<div style="color:#64748b; font-size:12px; padding:12px;">لا توجد مهام مسجلة بعد.</div>';
+        if (jContainer && jContainer.dataset.snapshot !== jHtml) {
           jContainer.innerHTML = jHtml;
           jContainer.dataset.snapshot = jHtml;
         }
@@ -1113,14 +1171,20 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         const quietStartEl = document.getElementById('setting-quiet-hours-start');
         const quietEndEl = document.getElementById('setting-quiet-hours-end');
 
-        if (intervalEl) intervalEl.value = data.broadcastConfig.minBroadcastIntervalMinutes || 20;
-        if (threshEl) threshEl.value = data.broadcastConfig.minPriceChangeThreshold || 0.015;
-        if (aggEl) aggEl.value = data.broadcastConfig.aggregationWindowSeconds || 45;
-        if (capEl) capEl.value = data.broadcastConfig.hourlyPostLimit || 4;
-        if (checkEl) checkEl.checked = Boolean(data.broadcastConfig.smartConsolidatedPost !== false);
-        if (quietEnabledEl) quietEnabledEl.checked = Boolean(data.broadcastConfig.quietHoursEnabled);
-        if (quietStartEl && data.broadcastConfig.quietHoursStart) quietStartEl.value = data.broadcastConfig.quietHoursStart;
-        if (quietEndEl && data.broadcastConfig.quietHoursEnd) quietEndEl.value = data.broadcastConfig.quietHoursEnd;
+        const setIfClean = (el, value) => {
+          if (el && document.activeElement !== el && !el.dataset.dirty) el.value = value;
+        };
+        const checkIfClean = (el, value) => {
+          if (el && document.activeElement !== el && !el.dataset.dirty) el.checked = value;
+        };
+        setIfClean(intervalEl, data.broadcastConfig.minBroadcastIntervalMinutes || 20);
+        setIfClean(threshEl, data.broadcastConfig.minPriceChangeThreshold || 0.015);
+        setIfClean(aggEl, data.broadcastConfig.aggregationWindowSeconds || 45);
+        setIfClean(capEl, data.broadcastConfig.hourlyPostLimit || 4);
+        checkIfClean(checkEl, Boolean(data.broadcastConfig.smartConsolidatedPost !== false));
+        checkIfClean(quietEnabledEl, Boolean(data.broadcastConfig.quietHoursEnabled));
+        if (data.broadcastConfig.quietHoursStart) setIfClean(quietStartEl, data.broadcastConfig.quietHoursStart);
+        if (data.broadcastConfig.quietHoursEnd) setIfClean(quietEndEl, data.broadcastConfig.quietHoursEnd);
       }
 
       if (data.broadcastQueue) {

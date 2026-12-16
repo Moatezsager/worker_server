@@ -4,12 +4,12 @@ import { rates } from "../state";
 import { appConfig, saveConfigToSupabase, loadConfigFromSupabase } from "../config";
 import { db } from "../db";
 import { serverStartTime, getAppBuildSignature } from "../utils/version";
-import { getWorkerJobsStatus, runJobSafely } from "../schedulers/tasks.scheduler";
+import { getWorkerJobsStatus, runJobSafely, runConnectionMonitorJob, runRatesAutoRefreshJob } from "../schedulers/tasks.scheduler";
 import { 
-  fetchOfficialRates, fetchParallelRatesFromTelegram, 
-  isCblFetchEnabled, setCblFetchEnabled, 
+  fetchOfficialRates, fetchParallelRatesFromTelegram, getCblStatusInfo,
+  isCblFetchEnabled, setCblFetchEnabled,
   isTelegramFetchEnabled, setTelegramFetchEnabled, 
-  isWhatsAppFetchEnabled, setWhatsAppFetchEnabled, sourceHealth
+  isWhatsAppFetchEnabled, setWhatsAppFetchEnabled, sourceHealth, testExtractionTerm
 } from "../services/scraper.service";
 import { cleanupOldData, commitParallelRates, pipelineStatus, getRejectedRates, getRecentPersistedErrors } from "../services/db.service";
 import { cleanupUserLogs, monitorMemory, getMemoryHealth } from "../services/maintenance.service";
@@ -29,11 +29,12 @@ import {
   resetBroadcastCooldown,
   removeQueueItem,
   getBroadcastQueuePreview,
-  isQuietHoursActive
+  isQuietHoursActive,
+  getRetryQueueCount
 } from "../services/social.service";
 
 import { activeClient, initializeTelegram, disconnectTelegram } from "../../telegramClient";
-import { whatsappManager, isAutomaticWhatsAppSource } from "../services/whatsapp.service";
+import { whatsappManager, isAutomaticWhatsAppSource, hasSavedSession } from "../services/whatsapp.service";
 import { requestFacebookMarketCard } from "../services/facebook-card.service";
 import { getTelegramCredentials, saveTelegramSession } from '../services/telegramSession.service';
 import { addLog, getRecentLogs, clearLogs, getLogSummary, sanitizeErrorMessage } from "../utils/logger";
@@ -43,6 +44,7 @@ import { loginLimiter } from "../middleware/security";
 import { webAdminProxyHandler } from "./web-admin-proxy";
 import { backupAlertService } from "../services/backup-alert.service";
 import { createDeviceToken, listDevices, parseDeviceToken, revokeDevice, verifyDeviceToken } from "../services/device-token.service";
+import { getBroadcastLogPage, getBroadcastLogSummary } from "../services/broadcastLog.service";
 import {
   requireAdmin,
   validateAdminPassword,
@@ -88,6 +90,26 @@ function safeErrorText(err: unknown): string {
     ? sanitizeErrorMessage(err)
     : ((err as any)?.message || String(err || ''));
   return msg || 'حدث خطأ داخلي غير متوقع';
+}
+
+// Settings edits are applied to a candidate copy and only committed to the
+// live config after persistence succeeds. Mutating appConfig first meant a
+// failed save still took effect in RAM and was silently persisted by the
+// next unrelated save (the remote patch is diffed against the last save).
+async function saveConfigCandidate(mutate: (candidate: typeof appConfig) => void): Promise<boolean> {
+  const candidate = structuredClone(appConfig);
+  mutate(candidate);
+  if (!await saveConfigToSupabase(candidate)) return false;
+  Object.assign(appConfig, candidate);
+  return true;
+}
+
+function normalizeTelegramUsername(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  let value = raw.trim();
+  if (value.includes('t.me/')) value = value.split('t.me/')[1].split('/')[0].split('?')[0];
+  value = value.replace(/^@/, '').trim();
+  return /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(value) ? value : null;
 }
 
 function buildDashboardTelemetryMeta(queueStatus: any, waStatus: any, tgConnected: boolean) {
@@ -249,10 +271,16 @@ dashboardRouter.post("/api/auth/device-login", loginLimiter, async (req: Request
     expiresAt: created.expiresAt, message: "تم تسجيل الجهاز بنجاح" });
 });
 
-dashboardRouter.post("/api/auth/logout", (req: Request, res: Response) => {
+dashboardRouter.post("/api/auth/logout", async (req: Request, res: Response) => {
   const token = extractAdminToken(req);
   if (token) {
     revokeAdminSession(token);
+    // A device token is not a browser session: logging out with one must
+    // revoke it, otherwise the "logged out" phone keeps full access.
+    const device = parseDeviceToken(token);
+    if (device && !(await revokeDevice(device.deviceId))) {
+      return res.status(503).json({ success: false, error: "تعذر إلغاء توكن الجهاز. أعد المحاولة." });
+    }
   }
   res.setHeader(
     'Set-Cookie',
@@ -324,7 +352,7 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
     accounts: {
       telegram: {
         connected: tgConnected,
-        channel: appConfig.telegramPostChannel || 'lydollar',
+        channel: appConfig.telegramPostChannel || '',
         hasSession: !!(process.env.TELEGRAM_SESSION || appConfig.telegramSessionString),
         apiId: process.env.TELEGRAM_API_ID || appConfig.telegramApiId || '',
         hasApiHash: !!(process.env.TELEGRAM_API_HASH || appConfig.telegramApiHash)
@@ -415,7 +443,7 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
     accounts: {
       telegram: {
         connected: tgConnected,
-        channel: appConfig.telegramPostChannel || 'lydollar',
+        channel: appConfig.telegramPostChannel || '',
         hasSession: !!(process.env.TELEGRAM_SESSION || appConfig.telegramSessionString),
         apiId: process.env.TELEGRAM_API_ID || appConfig.telegramApiId || '',
         hasApiHash: !!(process.env.TELEGRAM_API_HASH || appConfig.telegramApiHash)
@@ -457,26 +485,15 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
     ingestedMessages
   };
 
+  // Fingerprint the whole payload (memory bucketed): a hand-picked subset
+  // let settings/terms/account edits answer 304 and keep stale values on
+  // screen until some unrelated field happened to change.
   const etagFingerprint = {
-    lastUpdated: rates.lastUpdated,
-    parallel: parallelRates,
-    official: rates.official,
-    tgConnected,
-    wa: { status: waStatusObj.status, qr: waStatusObj.qrCodeUrl, lastError: waStatusObj.lastError, auto: waStatusObj.autoProcessEnabled, msgs: waStatusObj.messagesReceivedCount },
-    memPressure: telemetryMeta.memory.pressure,
-    memBucketMb: Math.floor((telemetryMeta.memory.rssMb || 0) / 8),
-    logSummary: telemetryMeta.logSummary,
-    lastLogId: recentLogs[0]?.id || null,
-    alertsLen: telemetryMeta.alerts.length,
-    jobs: activeJobs.map((j: any) => `${j.id}:${j.status}:${j.lastRun || ''}:${j.lastError || ''}`),
-    toggles: staticPayload.toggles,
-    reel: reelStatus,
-    queue: queueStatus,
-    backupAlert: staticPayload.backupAlert,
-    pipeline: staticPayload.pipeline,
-    rejectedCount: rejected.length,
-    termsLen: terms.length,
-    lastIngestedId: ingestedMessages[0]?.id || null
+    ...staticPayload,
+    memory: { pressure: telemetryMeta.memory.pressure,
+      memBucketMb: Math.floor((telemetryMeta.memory.rssMb || 0) / 8) },
+    broadcastQueue: { ...queueStatus,
+      items: queueStatus.items.map(({ ageSeconds, ...item }: any) => item) }
   };
   const etag = `W/"${crypto.createHash('sha1').update(JSON.stringify(etagFingerprint)).digest('base64url')}"`;
   res.setHeader('Cache-Control', 'private, no-cache');
@@ -508,7 +525,11 @@ dashboardRouter.post("/api/dashboard/alert-test", async (_req: Request, res: Res
 
 // ─── Android device tokens ───
 dashboardRouter.get("/api/dashboard/devices", async (_req: Request, res: Response) => {
-  return res.json({ success: true, devices: await listDevices() });
+  try {
+    return res.json({ success: true, devices: await listDevices() });
+  } catch {
+    return res.status(503).json({ success: false, error: "تعذر قراءة سجل أجهزة الإدارة حالياً." });
+  }
 });
 
 dashboardRouter.post("/api/dashboard/devices/revoke", async (req: Request, res: Response) => {
@@ -519,6 +540,48 @@ dashboardRouter.post("/api/dashboard/devices/revoke", async (req: Request, res: 
     return res.status(404).json({ success: false, error: "الجهاز غير موجود أو تعذر إلغاؤه." });
   }
   return res.json({ success: true, message: "أُلغي توكن الجهاز. سيحتاج تسجيل دخول جديداً من التطبيق." });
+});
+
+// ─── Central bank (Worker-owned live state) ───
+// The panel used to read Dollar's stale local copy through the proxy:
+// its toggle wrote a shared key the running Worker never re-read, so
+// "stop" did not stop collection. These read/write the live Worker state.
+dashboardRouter.get("/api/dashboard/cbl-status", (_req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
+  return res.json({ success: true, status: getCblStatusInfo() });
+});
+
+dashboardRouter.post("/api/dashboard/cbl-toggle", (req: Request, res: Response) => {
+  const enabled = req.body?.enabled;
+  if (typeof enabled !== "boolean") {
+    return res.status(400).json({ success: false, error: "أرسل enabled بقيمة true أو false." });
+  }
+  setCblFetchEnabled(enabled);
+  addLog("info", "التحكم", `تم ${enabled ? 'تفعيل' : 'تعطيل'} الجلب من مصرف ليبيا المركزي`);
+  return res.json({
+    success: true,
+    enabled,
+    status: getCblStatusInfo(),
+    message: enabled ? "فُعّل جلب المصرف المركزي في Worker." : "أُوقف جلب المصرف المركزي في Worker."
+  });
+});
+
+// ─── Broadcast log (Worker-owned) ───
+// Publishing runs here, so the log lives in this process's SQLite. The
+// panel previously read Dollar's local copy, which stays empty/stale.
+dashboardRouter.get("/api/dashboard/broadcast-log", (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
+  return res.json(getBroadcastLogPage({
+    platform: req.query.platform ? String(req.query.platform) : undefined,
+    status: req.query.status ? String(req.query.status) : undefined,
+    page: req.query.page ? String(req.query.page) : undefined,
+    limit: req.query.limit ? String(req.query.limit) : undefined
+  }));
+});
+
+dashboardRouter.get("/api/dashboard/broadcast-log/summary", (_req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
+  return res.json({ ...getBroadcastLogSummary(), activeRetryQueueCount: getRetryQueueCount() });
 });
 
 // ─── 3. Trigger Allowed Job on Demand ───
@@ -533,17 +596,19 @@ dashboardRouter.post("/api/dashboard/trigger", async (req: Request, res: Respons
         const result = await runJobSafely(
           "official_rates_scraper",
           "جلب وتحديث أسعار مصرف ليبيا المركزي الرسمي (يدوي من اللوحة)",
-          async () => {
-            const fetched = await fetchOfficialRates(true, true);
-            if (rates.official.USD && rates.official.USD > 0) {
-              await broadcastOfficialRates(false, "all", true).catch(err => {
-                console.warn("[Dashboard CBL] Manual broadcast notice:", err?.message || err);
-              });
-            }
-            return fetched;
-          }
+          // fetchOfficialRates itself broadcasts once after a new save (or
+          // when today's bulletin was saved but not yet broadcast). An
+          // extra manual broadcast here duplicated the bulletin and ran
+          // even when the window/daily guard fetched nothing.
+          async () => fetchOfficialRates(true, true)
         );
-        return res.json({ success: true, message: "تم تشغيل جلب ومزامنة المصرف المركزي", result });
+        return res.json({
+          success: result === true,
+          message: result === true
+            ? "جُلبت نشرة المصرف المركزي وحُفظت."
+            : "لم يُجلب جديد: خارج نافذة 09:00–11:00 طرابلس، أو حُفظت نشرة اليوم، أو تعذر المصدر. راجع حالة CBL والسجل.",
+          result
+        });
       }
 
       case "broadcast_official":
@@ -553,9 +618,10 @@ dashboardRouter.post("/api/dashboard/trigger", async (req: Request, res: Respons
           "نشر نشرة أسعار مصرف ليبيا المركزي الرسمية",
           async () => await broadcastOfficialRates(false, "all", true)
         );
-        return res.json({
+        return res.status(result ? 200 : 503).json({
           success: !!result,
           message: result ? "تم نشر نشرة المصرف المركزي بنجاح على القنوات!" : "تعذر نشر النشرة الرسمية، يرجى مراجعة سجلات الاتصال بالمنصات",
+          error: result ? undefined : "تعذر نشر النشرة الرسمية، يرجى مراجعة سجلات الاتصال بالمنصات",
           result
         });
       }
@@ -566,7 +632,13 @@ dashboardRouter.post("/api/dashboard/trigger", async (req: Request, res: Respons
           "جلب وتحديث أسعار السوق الموازي وتيليجرام (يدوي من اللوحة)",
           async () => await fetchParallelRatesFromTelegram()
         );
-        return res.json({ success: true, message: "تم تشغيل جلب أسعار تيليجرام الموازي", result });
+        // null = skipped (busy, too recent, timed out or job backoff) and
+        // false = ran but found no change / fetch disabled. Neither is a
+        // successful manual fetch, so do not toast completion for them.
+        if (result === null) return res.status(503).json({ success: false,
+          message: "لم يُنفذ جلب تيليجرام: مهمة جارية أو محاولة قريبة أو مهلة منتهية. راجع حالة المهمة.", result });
+        return res.json({ success: true,
+          message: result ? "جُلبت أسعار تيليجرام وحُفظت التغييرات." : "اكتمل فحص تيليجرام دون تغيير محفوظ (أو الجلب متوقف).", result });
       }
 
       case "refresh": {
@@ -579,6 +651,8 @@ dashboardRouter.post("/api/dashboard/trigger", async (req: Request, res: Respons
             return true;
           }
         );
+        if (result !== true) return res.status(503).json({ success: false,
+          message: "لم تكتمل دورة التحديث الشاملة؛ راجع حالة المهمة وسجل العمليات.", result });
         return res.json({ success: true, message: "تم تنفيذ دورة التحديث الشاملة", result });
       }
 
@@ -591,7 +665,11 @@ dashboardRouter.post("/api/dashboard/trigger", async (req: Request, res: Respons
             return await extractRatesWithAI(sampleText, "قناة_الاختبار");
           }
         );
-        return res.json({ success: true, message: "تم تشغيل تحليل الذكاء الاصطناعي", result });
+        if (!Array.isArray(result)) return res.status(503).json({ success: false,
+          message: "لم يكتمل تحليل الذكاء الاصطناعي؛ راجع حالة المهمة.", result });
+        return res.json({ success: true,
+          message: result.length ? `استخرج الذكاء الاصطناعي ${result.length} سعراً من نص الاختبار.` :
+            "اكتمل الاختبار دون استخراج (المفتاح غائب أو الحصة متوقفة أو لا مطابقة).", result });
       }
 
       case "maintenance": {
@@ -616,24 +694,34 @@ dashboardRouter.post("/api/dashboard/trigger", async (req: Request, res: Respons
           return res.json({ success: true, message: "تم تحرير الذاكرة بنجاح" });
         } else {
           addLog("warn", "الذاكرة", "Garbage Collection غير متاح بدون راية --expose-gc");
-          return res.json({ success: true, message: "الذاكرة تم تنظيفها تلقائياً" });
+          return res.status(503).json({ success: false, message: "تحرير الذاكرة اليدوي غير متاح في هذه العملية (بدون --expose-gc)؛ لم يُنفذ شيء." });
         }
       }
 
       case "telegram_reconnect": {
         addLog("info", "تيليجرام", "جاري إعادة الاتصال وتنشيط عميل تيليجرام...");
-        initializeTelegram().catch((e) => console.error("TG Reconnect error:", e));
-        return res.json({ success: true, message: "تم إرسال أمر إعادة الاتصال بتيليجرام" });
+        await initializeTelegram(true);
+        const connected = !!(activeClient && activeClient.connected);
+        return res.status(connected ? 200 : 503).json({ success: connected,
+          message: connected ? "اتصل تيليجرام بنجاح" : "أُعيدت المحاولة لكن تيليجرام ما يزال غير متصل؛ راجع الجلسة والسجل." });
       }
 
       case "whatsapp_reconnect": {
-        const forceNew = Boolean(req.body?.forceNew);
+        if (req.body?.forceNew !== undefined && typeof req.body.forceNew !== 'boolean') {
+          return res.status(400).json({ success: false, error: 'forceNew يجب أن تكون قيمة منطقية.' });
+        }
+        const forceNew = req.body?.forceNew === true;
         addLog("info", "واتساب", forceNew ? "قطع وحذف الجلسة القديمة وبدء اتصال واتساب جديد بباركود..." : "جاري إعادة تهيئة وتنشيط جلسة واتساب...");
-        whatsappManager.initClient({ forceNewSession: forceNew }).catch((e) => console.error("WA Reconnect error:", e));
-        return res.json({
-          success: true,
-          message: forceNew ? "تم حذف الجلسة القديمة وبدء توليد باركود جديد" : "تم إرسال أمر إعادة تهيئة واتساب"
-        });
+        await whatsappManager.initClient({ forceNewSession: forceNew });
+        const status = whatsappManager.getStatus();
+        if (status.status === 'error') {
+          return res.status(502).json({ success: false, status,
+            message: status.lastError || 'تعذر بدء اتصال واتساب.' });
+        }
+        return res.json({ success: true, status,
+          message: status.status === 'connected' ? "واتساب متصل" :
+            status.status === 'scan_qr' ? "امسح رمز QR لربط واتساب" :
+            forceNew ? "حُذفت الجلسة القديمة وبدأ توليد باركود جديد" : "بدأت إعادة تهيئة واتساب" });
       }
 
       case "broadcast_test": {
@@ -644,6 +732,29 @@ dashboardRouter.post("/api/dashboard/trigger", async (req: Request, res: Respons
         const sampleMsg = `📢 *تجربة بث مباشر من لوحة التحكم*\n\n💵 الدولار: ${Number(usd).toFixed(2)} د.ل\n💶 اليورو: ${Number(eur).toFixed(2)} د.ل\n🕒 التوقيت: ${new Date().toLocaleTimeString('ar-LY')}`;
         const broadcastResult = await broadcastToSocialMedia(sampleMsg, true, 'all', true);
         return res.json({ success: true, message: "تم إرسال النشرة التجريبية", broadcastResult });
+      }
+
+      // Exact manual runs for the scheduled jobs shown in the jobs tab, so
+      // each row's button runs that job instead of a generic refresh.
+      case "memory_watchdog":
+      case "user_logs_cleanup":
+      case "health_monitor":
+      case "connection_monitor":
+      case "rates_auto_refresh": {
+        const runners: Record<string, () => Promise<unknown>> = {
+          memory_watchdog: () => runJobSafely('memory_watchdog', 'مراقبة استهلاك الذاكرة',
+            async () => { monitorMemory(); return true; }, { timeoutMs: 15000 }),
+          user_logs_cleanup: () => runJobSafely('user_logs_cleanup', 'تنظيف سجلات المستخدمين المؤقتة',
+            async () => { cleanupUserLogs(); return true; }, { timeoutMs: 15000 }),
+          health_monitor: () => runJobSafely('health_monitor', 'مراقب الصحة والنسخ الاحتياطي',
+            async () => { await backupAlertService.checkHealth(); return true; }, { timeoutMs: 120000 }),
+          connection_monitor: () => runConnectionMonitorJob(),
+          rates_auto_refresh: () => runRatesAutoRefreshJob()
+        };
+        const result = await runners[action]();
+        if (result === null || result === undefined) return res.status(503).json({ success: false,
+          message: "لم تُنفذ المهمة: جارية الآن أو في فترة انتظار بعد فشل متكرر أو انتهت مهلتها. راجع حالتها في القائمة." });
+        return res.json({ success: true, message: "اكتملت المهمة.", result: result === true ? true : undefined });
       }
 
       default:
@@ -798,7 +909,10 @@ dashboardRouter.post("/api/dashboard/broadcast-custom", async (req: Request, res
     return res.json({ success: true, message: "تم إرسال الرسالة إلى قنوات النشر", result });
   } catch (err: any) {
     addLog("error", "البث والنشر", `فشل إرسال المنشور: ${err?.message || err}`);
-    return res.status(500).json({ success: false, error: safeErrorText(err) });
+    const sentTargets: string[] = Array.isArray(err?.sentTargets) ? err.sentTargets : [];
+    return res.status(502).json({ success: false, sentTargets,
+      error: safeErrorText(err) + (sentTargets.length ?
+        ` — لكنه وصل فعلاً إلى ${sentTargets.join(' و')}؛ لا تعيد الإرسال للكل حتى لا يتكرر هناك.` : '') });
   }
 });
 
@@ -845,6 +959,9 @@ dashboardRouter.post("/api/dashboard/broadcast/queue/flush", async (req: Request
 });
 
 dashboardRouter.post("/api/dashboard/broadcast/queue/clear", (req: Request, res: Response) => {
+  if (req.body?.resetTimer !== undefined && typeof req.body.resetTimer !== 'boolean') {
+    return res.status(400).json({ success: false, error: 'resetTimer يجب أن تكون قيمة منطقية.' });
+  }
   const resetTimer = req.body?.resetTimer !== false;
   const result = clearBroadcastQueue(resetTimer);
   const logMsg = resetTimer
@@ -863,15 +980,18 @@ dashboardRouter.post("/api/dashboard/broadcast/queue/clear", (req: Request, res:
 });
 
 dashboardRouter.post("/api/dashboard/broadcast/cooldown/reset", (req: Request, res: Response) => {
-  const { toZero = false } = req.body || {};
-  const result = resetBroadcastCooldown(Boolean(toZero));
+  if (req.body?.toZero !== undefined && typeof req.body.toZero !== 'boolean') {
+    return res.status(400).json({ success: false, error: 'toZero يجب أن تكون قيمة منطقية.' });
+  }
+  const toZero = req.body?.toZero === true;
+  const result = resetBroadcastCooldown(toZero);
   const logMsg = toZero 
     ? "تم تصفير فترة الانتظار وإتاحة النشر فوراً" 
     : `تمت إعادة تشغيل عداد فترة الانتظار للبدء من جديد (${Math.round(result.cooldownRemainingSeconds / 60)} دقيقة)`;
   addLog("info", "البث والنشر", logMsg);
   res.json({
     success: true,
-    toZero: Boolean(toZero),
+    toZero,
     cooldownRemainingSeconds: result.cooldownRemainingSeconds,
     message: logMsg
   });
@@ -1003,12 +1123,10 @@ dashboardRouter.post("/api/dashboard/broadcast/settings/save", async (req: Reque
 // ─── 5c. Sources & Channels Management Endpoints ───
 dashboardRouter.get("/api/dashboard/sources", async (req: Request, res: Response) => {
   try {
-    const telegramChannels = appConfig.channels || [];
     const reachableChats = await whatsappManager.getReachableChats().catch(() => []);
-    
     res.json({
       success: true,
-      telegramChannels,
+      telegramChannels: appConfig.channels || [],
       whatsappSources: whatsappManager.getSources(),
       whatsappStatus: whatsappManager.getStatus().status,
       whatsappReachableChats: reachableChats
@@ -1018,178 +1136,129 @@ dashboardRouter.get("/api/dashboard/sources", async (req: Request, res: Response
   }
 });
 
+const SAVE_FAILED = 'تعذر حفظ الإعدادات في قاعدة البيانات. لم يتغير شيء؛ أعد المحاولة.';
+
 dashboardRouter.post("/api/dashboard/sources/telegram/add", async (req: Request, res: Response) => {
-  try {
-    const { channel } = req.body || {};
-    if (!channel || typeof channel !== 'string') {
-      return res.status(400).json({ success: false, error: "يرجى أدخال معرف القناة بشكل صحيح" });
-    }
-    const cleanChannel = channel.replace(/^@/, '').trim();
-    if (!cleanChannel) {
-      return res.status(400).json({ success: false, error: "اسم القناة غير صالح" });
-    }
-    if (appConfig.channels.includes(cleanChannel)) {
-      return res.status(400).json({ success: false, error: "القناة موجودة بالفعل في قائمة المراقبة" });
-    }
-
-    appConfig.channels.push(cleanChannel);
-    addLog("info", "إدارة المصادر", `تم إضافة قناة تيليجرام جديدة: @${cleanChannel}`);
-    if (!await saveConfigToSupabase(appConfig)) return res.status(503).json({ success: false, error: 'تعذر حفظ الإعدادات في قاعدة البيانات. أعد المحاولة.' });
-
-    res.json({
-      success: true,
-      message: `تم إضافة القناة @${cleanChannel} بنجاح!`,
-      channels: appConfig.channels
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: safeErrorText(err) });
+  const cleanChannel = normalizeTelegramUsername(req.body?.channel);
+  if (!cleanChannel) {
+    return res.status(400).json({ success: false, error: "معرف القناة غير صالح: حروف وأرقام وشرطة سفلية، يبدأ بحرف (5–32 حرفاً)، أو رابط t.me." });
   }
+  if ((appConfig.channels || []).some(c => c.toLowerCase() === cleanChannel.toLowerCase())) {
+    return res.status(400).json({ success: false, error: "القناة موجودة بالفعل في قائمة المراقبة" });
+  }
+  if (!await saveConfigCandidate(c => { c.channels = [...(c.channels || []), cleanChannel]; })) {
+    return res.status(503).json({ success: false, error: SAVE_FAILED });
+  }
+  addLog("info", "إدارة المصادر", `تم إضافة قناة تيليجرام جديدة: @${cleanChannel}`);
+  res.json({ success: true, message: `تم إضافة القناة @${cleanChannel} بنجاح!`, channels: appConfig.channels });
 });
 
 dashboardRouter.post("/api/dashboard/sources/telegram/edit", async (req: Request, res: Response) => {
-  try {
-    const { oldChannel, newChannel } = req.body || {};
-    if (!oldChannel || !newChannel) {
-      return res.status(400).json({ success: false, error: "بيانات التعديل غير مكتملة" });
-    }
-    const cleanOld = oldChannel.replace(/^@/, '').trim();
-    const cleanNew = newChannel.replace(/^@/, '').trim();
-
-    const idx = appConfig.channels.indexOf(cleanOld);
-    if (idx === -1) {
-      return res.status(404).json({ success: false, error: "القناة المراد تعديلها غير موجودة" });
-    }
-
-    appConfig.channels[idx] = cleanNew;
-    addLog("info", "إدارة المصادر", `تم تعديل اسم قناة تيليجرام من @${cleanOld} إلى @${cleanNew}`);
-    if (!await saveConfigToSupabase(appConfig)) return res.status(503).json({ success: false, error: 'تعذر حفظ الإعدادات في قاعدة البيانات. أعد المحاولة.' });
-
-    res.json({
-      success: true,
-      message: "تم تعديل اسم القناة بنجاح",
-      channels: appConfig.channels
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: safeErrorText(err) });
+  const cleanOld = normalizeTelegramUsername(req.body?.oldChannel);
+  const cleanNew = normalizeTelegramUsername(req.body?.newChannel);
+  if (!cleanOld || !cleanNew) {
+    return res.status(400).json({ success: false, error: "معرف القناة الجديد غير صالح: حروف وأرقام وشرطة سفلية، يبدأ بحرف (5–32 حرفاً)." });
   }
+  const idx = (appConfig.channels || []).findIndex(c => c.toLowerCase() === cleanOld.toLowerCase());
+  if (idx === -1) return res.status(404).json({ success: false, error: "القناة المراد تعديلها غير موجودة" });
+  if (appConfig.channels.some((c, i) => i !== idx && c.toLowerCase() === cleanNew.toLowerCase())) {
+    return res.status(400).json({ success: false, error: "القناة الجديدة موجودة بالفعل في قائمة المراقبة" });
+  }
+  if (!await saveConfigCandidate(c => { c.channels[idx] = cleanNew; })) {
+    return res.status(503).json({ success: false, error: SAVE_FAILED });
+  }
+  addLog("info", "إدارة المصادر", `تم تعديل اسم قناة تيليجرام من @${cleanOld} إلى @${cleanNew}`);
+  res.json({ success: true, message: "تم تعديل اسم القناة بنجاح", channels: appConfig.channels });
 });
 
 dashboardRouter.post("/api/dashboard/sources/telegram/delete", async (req: Request, res: Response) => {
-  try {
-    const { channel } = req.body || {};
-    if (!channel) {
-      return res.status(400).json({ success: false, error: "لم يتم تحديد القناة المراد حذفها" });
-    }
-    const cleanChannel = channel.replace(/^@/, '').trim();
-    const idx = appConfig.channels.indexOf(cleanChannel);
-    if (idx !== -1) {
-      appConfig.channels.splice(idx, 1);
-      addLog("info", "إدارة المصادر", `تم حذف قناة تيليجرام: @${cleanChannel}`);
-      if (!await saveConfigToSupabase(appConfig)) return res.status(503).json({ success: false, error: 'تعذر حفظ الإعدادات في قاعدة البيانات. أعد المحاولة.' });
-    }
-
-    res.json({
-      success: true,
-      message: `تم حذف القناة @${cleanChannel} بنجاح`,
-      channels: appConfig.channels
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: safeErrorText(err) });
+  const cleanChannel = normalizeTelegramUsername(req.body?.channel);
+  if (!cleanChannel) return res.status(400).json({ success: false, error: "لم يتم تحديد قناة صالحة للحذف" });
+  const idx = (appConfig.channels || []).findIndex(c => c.toLowerCase() === cleanChannel.toLowerCase());
+  if (idx === -1) return res.status(404).json({ success: false, error: "القناة غير موجودة في قائمة المراقبة" });
+  if (!await saveConfigCandidate(c => { c.channels.splice(idx, 1); })) {
+    return res.status(503).json({ success: false, error: SAVE_FAILED });
   }
+  addLog("info", "إدارة المصادر", `تم حذف قناة تيليجرام: @${cleanChannel}`);
+  res.json({ success: true, message: `تم حذف القناة @${cleanChannel} بنجاح`, channels: appConfig.channels });
 });
 
 dashboardRouter.post("/api/dashboard/sources/whatsapp/refresh", async (req: Request, res: Response) => {
+  if (whatsappManager.getStatus().status !== 'connected') {
+    return res.status(409).json({ success: false,
+      error: 'واتساب غير متصل الآن؛ القائمة الظاهرة آخر ما عُرف سابقاً وليست مزامنة حية. اربط الحساب أولاً.' });
+  }
   try {
-    const chats = await whatsappManager.getReachableChats();
-
+    const chats = await whatsappManager.getReachableChats(true);
+    const groups = chats.filter(c => c.type === 'group' || c.type === 'channel').length;
     res.json({
       success: true,
-      message: `تم جلب ومزامنة ${chats.length} مجموعة وقناة من حساب واتساب المنضم إليها`,
+      message: `تمت مزامنة ${groups} مجموعة وقناة من حساب واتساب`,
       whatsappSources: whatsappManager.getSources(),
       chats
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: safeErrorText(err) });
+    res.status(502).json({ success: false, error: 'تعذرت مزامنة مجموعات واتساب: ' + safeErrorText(err) });
   }
 });
 
 dashboardRouter.post("/api/dashboard/sources/whatsapp/toggle", async (req: Request, res: Response) => {
-  try {
-    const { jid: rawJid, enabled } = req.body || {};
-    const jid = typeof rawJid === 'string' ? rawJid.trim() : '';
-    if (!jid || typeof enabled !== 'boolean') {
-      return res.status(400).json({ success: false, error: 'معرف المصدر وحالة التفعيل غير صالحين.' });
-    }
-    if (isAutomaticWhatsAppSource(jid)) {
-      if (!enabled) return res.status(409).json({ success: false, error: 'القنوات والمجموعات مفعّلة تلقائيًا. استخدم زر إيقاف استخراج واتساب لإيقاف المعالجة.' });
-      const sources = whatsappManager.getSources();
-      return res.json({ success: true, item: sources.find(source => source.jid === jid) || { jid, name: jid, enabled: true }, whatsappSources: sources });
-    }
-
-    if (!appConfig.whatsappSources) appConfig.whatsappSources = [];
-    let item = appConfig.whatsappSources.find(s => s.jid === jid);
-    if (!item) {
-      item = { jid, name: jid, enabled: Boolean(enabled) };
-      appConfig.whatsappSources.push(item);
-    } else {
-      item.enabled = Boolean(enabled);
-    }
-
-    addLog("info", "إدارة المصادر", `تم ${item.enabled ? 'تفعيل' : 'تعطيل'} استخراج الأسعار من مصدر واتساب: ${item.name}`);
-    if (!await saveConfigToSupabase(appConfig)) return res.status(503).json({ success: false, error: 'تعذر حفظ الإعدادات في قاعدة البيانات. أعد المحاولة.' });
-
-    res.json({ success: true, item, whatsappSources: whatsappManager.getSources() });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: safeErrorText(err) });
+  const { jid: rawJid, enabled } = req.body || {};
+  const jid = typeof rawJid === 'string' ? rawJid.trim() : '';
+  if (!jid || typeof enabled !== 'boolean') {
+    return res.status(400).json({ success: false, error: 'معرف المصدر وحالة التفعيل غير صالحين.' });
   }
+  if (isAutomaticWhatsAppSource(jid)) {
+    if (!enabled) return res.status(409).json({ success: false, error: 'القنوات والمجموعات مفعّلة تلقائيًا. استخدم زر إيقاف استخراج واتساب لإيقاف المعالجة.' });
+    const sources = whatsappManager.getSources();
+    return res.json({ success: true, item: sources.find(source => source.jid === jid) || { jid, name: jid, enabled: true }, whatsappSources: sources });
+  }
+  if (!await saveConfigCandidate(c => {
+    c.whatsappSources = c.whatsappSources || [];
+    const item = c.whatsappSources.find(s => s.jid === jid);
+    if (item) item.enabled = enabled;
+    else c.whatsappSources.push({ jid, name: jid, enabled });
+  })) return res.status(503).json({ success: false, error: SAVE_FAILED });
+  const item = appConfig.whatsappSources?.find(s => s.jid === jid);
+  addLog("info", "إدارة المصادر", `تم ${enabled ? 'تفعيل' : 'تعطيل'} استخراج الأسعار من مصدر واتساب: ${item?.name || jid}`);
+  res.json({ success: true, item, whatsappSources: whatsappManager.getSources() });
 });
 
 dashboardRouter.post("/api/dashboard/sources/whatsapp/add", async (req: Request, res: Response) => {
-  try {
-    const { jid, name, type = 'group' } = req.body || {};
-    if (!jid || !name) return res.status(400).json({ success: false, error: "الرجاء إدخال اسم المصدر ومعرفه (JID)" });
-
-    if (!appConfig.whatsappSources) appConfig.whatsappSources = [];
-    const cleanJid = jid.trim();
-    if (appConfig.whatsappSources.some(s => s.jid === cleanJid)) {
-      return res.status(400).json({ success: false, error: "المصدر موجود بالفعل" });
-    }
-
-    appConfig.whatsappSources.push({
-      jid: cleanJid,
-      name: name.trim(),
-      enabled: true,
-      type
-    });
-
-    addLog("info", "إدارة المصادر", `تم إضافة مصدر واتساب جديد يدوياً: ${name}`);
-    if (!await saveConfigToSupabase(appConfig)) return res.status(503).json({ success: false, error: 'تعذر حفظ الإعدادات في قاعدة البيانات. أعد المحاولة.' });
-
-    res.json({ success: true, message: "تم إضافة مصدر واتساب بنجاح", whatsappSources: whatsappManager.getSources() });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: safeErrorText(err) });
+  const jid = typeof req.body?.jid === 'string' ? req.body.jid.trim() : '';
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  // A fabricated/manual JID can never receive messages, and a group/channel
+  // JID added by hand becomes an undeletable automatic entry. Only a real
+  // private-chat JID belongs in this manual list; groups and channels are
+  // discovered from the account automatically.
+  if (!/^\d{5,15}(@s\.whatsapp\.net|@lid)$/.test(jid) || !name || name.length > 120) {
+    return res.status(400).json({ success: false,
+      error: "أدخل اسماً ومعرف محادثة خاصة حقيقياً بصيغة الرقم@s.whatsapp.net. المجموعات والقنوات تظهر تلقائياً بعد الربط والمزامنة." });
   }
+  if ((appConfig.whatsappSources || []).some(s => s.jid === jid)) {
+    return res.status(400).json({ success: false, error: "المصدر موجود بالفعل" });
+  }
+  if (!await saveConfigCandidate(c => {
+    c.whatsappSources = [...(c.whatsappSources || []), { jid, name, enabled: true, type: 'chat' as const }];
+  })) return res.status(503).json({ success: false, error: SAVE_FAILED });
+  addLog("info", "إدارة المصادر", `تم إضافة مصدر واتساب جديد يدوياً: ${name}`);
+  res.json({ success: true, message: "تم إضافة مصدر واتساب بنجاح", whatsappSources: whatsappManager.getSources() });
 });
 
 dashboardRouter.post("/api/dashboard/sources/whatsapp/delete", async (req: Request, res: Response) => {
-  try {
-    const rawJid = req.body?.jid;
-    const jid = typeof rawJid === 'string' ? rawJid.trim() : '';
-    if (!jid) return res.status(400).json({ success: false, error: "معرف المصدر مفقود" });
-    if (isAutomaticWhatsAppSource(jid)) {
-      return res.status(409).json({ success: false, error: 'مصادر القنوات والمجموعات تتبع حساب واتساب تلقائيًا ولا تتطلب قائمة يدوية.' });
-    }
-
-    if (appConfig.whatsappSources) {
-      appConfig.whatsappSources = appConfig.whatsappSources.filter(s => s.jid !== jid);
-      addLog("info", "إدارة المصادر", `تم حذف مصدر واتساب: ${jid}`);
-      if (!await saveConfigToSupabase(appConfig)) return res.status(503).json({ success: false, error: 'تعذر حفظ الإعدادات في قاعدة البيانات. أعد المحاولة.' });
-    }
-
-    res.json({ success: true, message: "تم حذف المصدر بنجاح", whatsappSources: whatsappManager.getSources() });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: safeErrorText(err) });
+  const jid = typeof req.body?.jid === 'string' ? req.body.jid.trim() : '';
+  if (!jid) return res.status(400).json({ success: false, error: "معرف المصدر مفقود" });
+  if (isAutomaticWhatsAppSource(jid)) {
+    return res.status(409).json({ success: false, error: 'مصادر القنوات والمجموعات تتبع حساب واتساب تلقائيًا ولا تتطلب قائمة يدوية.' });
   }
+  if (!(appConfig.whatsappSources || []).some(s => s.jid === jid)) {
+    return res.status(404).json({ success: false, error: "المصدر غير موجود في القائمة اليدوية" });
+  }
+  if (!await saveConfigCandidate(c => {
+    c.whatsappSources = (c.whatsappSources || []).filter(s => s.jid !== jid);
+  })) return res.status(503).json({ success: false, error: SAVE_FAILED });
+  addLog("info", "إدارة المصادر", `تم حذف مصدر واتساب: ${jid}`);
+  res.json({ success: true, message: "تم حذف المصدر بنجاح", whatsappSources: whatsappManager.getSources() });
 });
 
 // ─── 6. Clear In-Memory Live Logs & On-Demand Logs Endpoint ───
@@ -1222,7 +1291,7 @@ dashboardRouter.get("/api/dashboard/accounts", (req: Request, res: Response) => 
     success: true,
     telegram: {
       connected: !!(activeClient && activeClient.connected),
-      channel: appConfig.telegramPostChannel || 'lydollar',
+      channel: appConfig.telegramPostChannel || '',
       hasSession: !!(process.env.TELEGRAM_SESSION || appConfig.telegramSessionString),
       hasBotToken: !!appConfig.telegramBotToken
     },
@@ -1254,29 +1323,37 @@ dashboardRouter.post("/api/dashboard/accounts/telegram/save", async (req: Reques
   if ([sessionString, botToken, postChannel].some(value => value !== undefined && typeof value !== 'string')) {
     return res.status(400).json({ success: false, error: 'قيم إعدادات تيليجرام يجب أن تكون نصية.' });
   }
+  const channel = postChannel === undefined || !postChannel.trim() ? undefined
+    : normalizeTelegramUsername(postChannel);
+  if (postChannel !== undefined && postChannel.trim() && !channel) {
+    return res.status(400).json({ success: false, error: 'معرف قناة النشر غير صالح: حروف وأرقام وشرطة سفلية، يبدأ بحرف (5–32 حرفاً).' });
+  }
+  if (botToken !== undefined && botToken.trim() && !/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(botToken.trim())) {
+    return res.status(400).json({ success: false, error: 'صيغة توكن البوت غير صالحة.' });
+  }
+  let sessionSaved = false;
   try {
     if (sessionString?.trim()) {
       const { apiId, apiHash } = getTelegramCredentials();
       await saveTelegramSession(apiId, apiHash, sessionString);
+      sessionSaved = true;
     }
-    if (botToken !== undefined && typeof botToken === "string") {
-      appConfig.telegramBotToken = botToken.trim();
+    if (!await saveConfigCandidate(c => {
+      if (botToken !== undefined) c.telegramBotToken = botToken.trim();
+      if (postChannel !== undefined) c.telegramPostChannel = channel || '';
+    })) {
+      return res.status(503).json({ success: false,
+        error: (sessionSaved ? 'حُفظت الجلسة الخاصة، لكن تعذر حفظ بقية إعدادات تيليجرام. ' : '') +
+          'أعد المحاولة قبل إعادة تشغيل السيرفر.' });
     }
-    if (postChannel !== undefined && typeof postChannel === "string") {
-      appConfig.telegramPostChannel = postChannel.trim();
-    }
-
     addLog("info", "حسابات", "تم حفظ وتحديث إعدادات جلسة تيليجرام");
-    if (!await saveConfigToSupabase(appConfig)) {
-      return res.status(503).json({ success: false, error: 'تعذر حفظ إعدادات تيليجرام. أعد المحاولة قبل إعادة تشغيل السيرفر.' });
-    }
-
-    // Trigger reconnect
-    await initializeTelegram();
+    await initializeTelegram(true);
+    const connected = !!(activeClient && activeClient.connected);
     return res.json({
       success: true,
-      message: "تم حفظ الجلسة وبدء الاتصال بتيليجرام بنجاح",
-      connected: !!(activeClient && activeClient.connected)
+      message: connected ? "تم حفظ الإعدادات والاتصال بتيليجرام بنجاح"
+        : "حُفظت الإعدادات، لكن تيليجرام غير متصل الآن. راجع حالة الحساب والسجل.",
+      connected
     });
   } catch (err: any) {
     return res.status(503).json({
@@ -1352,11 +1429,13 @@ dashboardRouter.post("/api/dashboard/accounts/telegram/verify-2fa", async (req: 
 dashboardRouter.post("/api/dashboard/accounts/telegram/reconnect", async (req: Request, res: Response) => {
   addLog("info", "حسابات", "طلب إعادة اتصال تيليجرام يدوياً");
   try {
-    await initializeTelegram();
-    return res.json({
-      success: true,
-      message: "تمت إعادة محاولة الاتصال بتيليجرام",
-      connected: !!(activeClient && activeClient.connected)
+    await initializeTelegram(true);
+    const connected = !!(activeClient && activeClient.connected);
+    return res.status(connected ? 200 : 503).json({
+      success: connected,
+      message: connected ? "اتصل تيليجرام بنجاح" : "أُعيدت المحاولة لكن تيليجرام ما يزال غير متصل؛ راجع الجلسة والسجل.",
+      error: connected ? undefined : "تيليجرام غير متصل بعد إعادة المحاولة",
+      connected
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: safeErrorText(err) });
@@ -1367,8 +1446,8 @@ dashboardRouter.post("/api/dashboard/accounts/telegram/reconnect", async (req: R
 dashboardRouter.post("/api/dashboard/accounts/telegram/disconnect", async (req: Request, res: Response) => {
   addLog("info", "حسابات", "قطع اتصال جلسة تيليجرام يدوياً");
   try {
-    await disconnectTelegram();
-    return res.json({ success: true, message: "تم قطع اتصال تيليجرام" });
+    await disconnectTelegram(true);
+    return res.json({ success: true, message: "قُطع اتصال تيليجرام يدوياً ولن يعيد المراقب وصله حتى تضغط إعادة الاتصال." });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
@@ -1386,15 +1465,25 @@ async function waitForWhatsAppQrOrConnect(maxWaitMs = 2500): Promise<void> {
 
 // WhatsApp Init Client (Generates QR Code if needed)
 dashboardRouter.post("/api/dashboard/accounts/whatsapp/init", async (req: Request, res: Response) => {
-  const forceNew = Boolean(req.body?.forceNew);
+  if (req.body?.forceNew !== undefined && typeof req.body.forceNew !== 'boolean') {
+    return res.status(400).json({ success: false, error: 'forceNew يجب أن تكون قيمة منطقية.' });
+  }
+  const forceNew = req.body?.forceNew === true;
   addLog("info", "حسابات", forceNew ? "حذف جلسة واتساب القديمة وبدء اتصال جديد بباركود" : "تهيئة وتشغيل عميل واتساب وتوليد الرمز");
   try {
     await whatsappManager.initClient({ forceNewSession: forceNew });
     await waitForWhatsAppQrOrConnect(2500);
+    const status = whatsappManager.getStatus();
+    if (status.status === 'error') {
+      return res.status(502).json({ success: false, status,
+        error: status.lastError || 'تعذر بدء اتصال واتساب.' });
+    }
     return res.json({
       success: true,
-      message: forceNew ? "تم حذف الجلسة القديمة وبدء توليد باركود جديد" : "تم بدء تهيئة واتساب",
-      status: whatsappManager.getStatus()
+      message: status.status === 'connected' ? "واتساب متصل" :
+        status.status === 'scan_qr' ? "امسح رمز QR لربط واتساب" :
+        forceNew ? "حُذفت الجلسة القديمة وبدأ توليد باركود جديد" : "بدأت تهيئة واتساب",
+      status
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: safeErrorText(err) });
@@ -1407,10 +1496,16 @@ dashboardRouter.post("/api/dashboard/accounts/whatsapp/reset-reconnect", async (
   try {
     await whatsappManager.resetAndReconnect();
     await waitForWhatsAppQrOrConnect(3000);
+    const status = whatsappManager.getStatus();
+    if (status.status === 'error') {
+      return res.status(502).json({ success: false, status,
+        error: status.lastError || 'تعذر تجهيز اتصال واتساب جديد.' });
+    }
     return res.json({
       success: true,
-      message: "تم حذف الجلسة القديمة وتجهيز اتصال جديد بباركود",
-      status: whatsappManager.getStatus()
+      message: status.status === 'scan_qr' ? "حُذفت الجلسة القديمة؛ امسح رمز QR الجديد"
+        : "حُذفت الجلسة القديمة وبدأ تجهيز اتصال جديد بباركود",
+      status
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: safeErrorText(err) });
@@ -1435,18 +1530,22 @@ dashboardRouter.post("/api/dashboard/accounts/whatsapp/disconnect", async (req: 
 // Save Facebook Settings
 dashboardRouter.post("/api/dashboard/accounts/facebook/save", async (req: Request, res: Response) => {
   const { pageId, accessToken, autoPost } = req.body || {};
-
-  if (pageId !== undefined) appConfig.facebookPageId = String(pageId).trim();
-  if (accessToken !== undefined) appConfig.facebookAccessToken = String(accessToken).trim();
-  if (autoPost !== undefined) appConfig.facebookAutoPost = Boolean(autoPost);
-
+  if ([pageId, accessToken].some(v => v !== undefined && typeof v !== 'string') ||
+      (autoPost !== undefined && typeof autoPost !== 'boolean')) {
+    return res.status(400).json({ success: false, error: 'قيم إعدادات فيسبوك غير صالحة.' });
+  }
+  if (pageId !== undefined && pageId.trim() && !/^\d{5,}$/.test(pageId.trim())) {
+    return res.status(400).json({ success: false, error: 'معرف الصفحة يجب أن يكون رقماً (Page ID)، لا اسماً أو رابطاً.' });
+  }
+  if (!await saveConfigCandidate(c => {
+    if (pageId !== undefined) c.facebookPageId = pageId.trim();
+    if (accessToken !== undefined) c.facebookAccessToken = accessToken.trim();
+    if (autoPost !== undefined) c.facebookAutoPost = autoPost;
+  })) return res.status(503).json({ success: false, error: SAVE_FAILED });
   addLog("info", "حسابات", "تم حفظ إعدادات الربط مع فيسبوك");
-  if (!await saveConfigToSupabase(appConfig)) return res.status(503).json({ success: false, error: 'تعذر حفظ الإعدادات في قاعدة البيانات. أعد المحاولة.' });
-
-  return res.json({
-    success: true,
-    message: "تم حفظ إعدادات فيسبوك بنجاح"
-  });
+  return res.json({ success: true, message: "تم حفظ إعدادات فيسبوك بنجاح",
+    facebook: { pageId: appConfig.facebookPageId || '', hasToken: !!appConfig.facebookAccessToken,
+      autoPost: !!appConfig.facebookAutoPost } });
 });
 
 // Test Facebook Post
@@ -1462,36 +1561,38 @@ dashboardRouter.post("/api/dashboard/accounts/facebook/test", async (req: Reques
 
 // ─── 8. Automation & Scraping Toggles ───
 dashboardRouter.post("/api/dashboard/toggles", async (req: Request, res: Response) => {
-  const { 
-    cblFetchEnabled, 
-    telegramFetchEnabled, 
-    whatsappFetchEnabled, 
-    telegramAutoPost, 
-    facebookAutoPost 
-  } = req.body || {};
+  const { cblFetchEnabled, telegramFetchEnabled, whatsappFetchEnabled,
+    telegramAutoPost, facebookAutoPost } = req.body || {};
+  const entries = { cblFetchEnabled, telegramFetchEnabled, whatsappFetchEnabled,
+    telegramAutoPost, facebookAutoPost };
+  if (Object.values(entries).some(v => v !== undefined && typeof v !== 'boolean')) {
+    return res.status(400).json({ success: false, error: 'حالات التفعيل يجب أن تكون قيماً منطقية (true/false).' });
+  }
+  // Persist the config-backed switches first; only then apply the live
+  // fetch switches, so a failed save changes nothing anywhere.
+  if (!await saveConfigCandidate(c => {
+    if (telegramAutoPost !== undefined) c.telegramAutoPost = telegramAutoPost;
+    if (facebookAutoPost !== undefined) c.facebookAutoPost = facebookAutoPost;
+  })) return res.status(503).json({ success: false, error: SAVE_FAILED });
 
   if (cblFetchEnabled !== undefined) {
-    setCblFetchEnabled(Boolean(cblFetchEnabled));
+    setCblFetchEnabled(cblFetchEnabled);
     addLog("info", "التحكم", `تم ${cblFetchEnabled ? 'تفعيل' : 'تعطيل'} الجلب من مصرف ليبيا المركزي`);
   }
   if (telegramFetchEnabled !== undefined) {
-    setTelegramFetchEnabled(Boolean(telegramFetchEnabled));
+    setTelegramFetchEnabled(telegramFetchEnabled);
     addLog("info", "التحكم", `تم ${telegramFetchEnabled ? 'تفعيل' : 'تعطيل'} الجلب من قنوات تيليجرام`);
   }
   if (whatsappFetchEnabled !== undefined) {
-    setWhatsAppFetchEnabled(Boolean(whatsappFetchEnabled));
+    setWhatsAppFetchEnabled(whatsappFetchEnabled);
     addLog("info", "التحكم", `تم ${whatsappFetchEnabled ? 'تفعيل' : 'تعطيل'} الجلب من مجموعات واتساب`);
   }
   if (telegramAutoPost !== undefined) {
-    appConfig.telegramAutoPost = Boolean(telegramAutoPost);
     addLog("info", "التحكم", `تم ${telegramAutoPost ? 'تفعيل' : 'تعطيل'} النشر التلقائي في تيليجرام`);
   }
   if (facebookAutoPost !== undefined) {
-    appConfig.facebookAutoPost = Boolean(facebookAutoPost);
     addLog("info", "التحكم", `تم ${facebookAutoPost ? 'تفعيل' : 'تعطيل'} النشر التلقائي في فيسبوك`);
   }
-
-  if (!await saveConfigToSupabase(appConfig)) return res.status(503).json({ success: false, error: 'تعذر حفظ الإعدادات في قاعدة البيانات. أعد المحاولة.' });
 
   return res.json({
     success: true,
@@ -1517,11 +1618,7 @@ dashboardRouter.get("/api/dashboard/ingested-messages", (req: Request, res: Resp
 
 // ─── 10. Currency Terms & Extraction Settings ───
 dashboardRouter.get("/api/dashboard/settings/terms", (req: Request, res: Response) => {
-  appConfig.terms = appConfig.terms.filter(t => t && t.id !== 'OFFICIAL_USD');
-  res.json({
-    success: true,
-    terms: appConfig.terms
-  });
+  res.json({ success: true, terms: appConfig.terms.filter(t => t && t.id !== 'OFFICIAL_USD') });
 });
 
 dashboardRouter.post("/api/dashboard/settings/terms/save", async (req: Request, res: Response) => {
@@ -1544,11 +1641,13 @@ dashboardRouter.post("/api/dashboard/settings/terms/save", async (req: Request, 
     return res.status(400).json({ success: false, error: `نمط Regex غير صالح: ${err?.message || err}` });
   }
 
-  const numMin = parseFloat(String(min));
-  const numMax = parseFloat(String(max));
+  const numMin = typeof min === 'number' ? min : NaN;
+  const numMax = typeof max === 'number' ? max : NaN;
 
-  if (isNaN(numMin) || isNaN(numMax)) {
-    return res.status(400).json({ success: false, error: "الحد الأدنى والأقصى يجب أن يكونا أرقاماً صالحة" });
+  if (!Number.isFinite(numMin) || !Number.isFinite(numMax) || numMin < 0 ||
+      (isInverse !== undefined && typeof isInverse !== 'boolean') ||
+      (flag !== undefined && typeof flag !== 'string') || name.length > 120 || regex.length > 2000) {
+    return res.status(400).json({ success: false, error: "تحقق من النطاق الرقمي وبقية حقول العملة" });
   }
   if (numMin > numMax) {
     return res.status(400).json({ success: false, error: "الحد الأدنى لا يمكن أن يكون أكبر من الحد الأقصى" });
@@ -1561,7 +1660,7 @@ dashboardRouter.post("/api/dashboard/settings/terms/save", async (req: Request, 
   const termName = name.trim();
   const termRegex = regex.trim();
   const termFlag = (flag && String(flag).trim().toLowerCase()) || 'ly';
-  const termInverse = Boolean(isInverse);
+  const termInverse = isInverse === true;
 
   const newTerm = {
     id: termId,
@@ -1573,17 +1672,12 @@ dashboardRouter.post("/api/dashboard/settings/terms/save", async (req: Request, 
     flag: termFlag
   };
 
-  const existingIdx = appConfig.terms.findIndex(t => t.id === termId);
-  if (existingIdx >= 0) {
-    appConfig.terms[existingIdx] = newTerm;
-  } else {
-    appConfig.terms.unshift(newTerm);
-  }
-
+  if (!await saveConfigCandidate(c => {
+    const existingIdx = c.terms.findIndex(t => t.id === termId);
+    if (existingIdx >= 0) c.terms[existingIdx] = newTerm;
+    else c.terms.unshift(newTerm);
+  })) return res.status(503).json({ success: false, error: SAVE_FAILED });
   addLog("info", "إعدادات العملات", `تم حفظ شروط العملة [${termName} (${termId})] بنطاق [${numMin} - ${numMax}]`);
-
-  // Persist to database
-  if (!await saveConfigToSupabase(appConfig)) return res.status(503).json({ success: false, error: 'تعذر حفظ الإعدادات في قاعدة البيانات. أعد المحاولة.' });
 
   return res.json({
     success: true,
@@ -1604,15 +1698,14 @@ dashboardRouter.post("/api/dashboard/settings/terms/delete", async (req: Request
     return res.status(404).json({ success: false, error: "العملة غير موجودة" });
   }
 
-  const deletedTerm = appConfig.terms.splice(existingIdx, 1)[0];
-
+  const deletedTerm = appConfig.terms[existingIdx];
+  if (!await saveConfigCandidate(c => { c.terms.splice(existingIdx, 1); })) {
+    return res.status(503).json({ success: false, error: SAVE_FAILED });
+  }
   try {
     db.prepare('DELETE FROM currency_terms WHERE id = ?').run(id);
   } catch (e) {}
-
   addLog("warn", "إعدادات العملات", `تم حذف العملة [${deletedTerm.name} (${deletedTerm.id})] من شروط الاستخراج`);
-
-  if (!await saveConfigToSupabase(appConfig)) return res.status(503).json({ success: false, error: 'تعذر حفظ الإعدادات في قاعدة البيانات. أعد المحاولة.' });
 
   return res.json({
     success: true,
@@ -1632,45 +1725,35 @@ dashboardRouter.post("/api/dashboard/settings/terms/sync-db", async (req: Reques
 });
 
 dashboardRouter.post("/api/dashboard/settings/terms/test", (req: Request, res: Response) => {
-  const { regex, min, max, isInverse, text } = req.body || {};
-  if (!regex || !text) {
-    return res.status(400).json({ success: false, error: "النمط والنص مطلوبان للاختبار" });
+  const { id, regex, min, max, isInverse, text } = req.body || {};
+  if (typeof regex !== 'string' || !regex || typeof text !== 'string' || !text ||
+      text.length > 4000 || regex.length > 2000 ||
+      typeof min !== 'number' || typeof max !== 'number' ||
+      !Number.isFinite(min) || !Number.isFinite(max) || min > max ||
+      (isInverse !== undefined && typeof isInverse !== 'boolean')) {
+    return res.status(400).json({ success: false, error: "النمط والنص والنطاق الرقمي مطلوبة للاختبار" });
   }
-
   try {
-    const rx = new RegExp(regex, 'i');
-    const match = text.match(rx);
-    if (!match) {
-      return res.json({
-        success: true,
-        matched: false,
-        message: "لم يتم العثور على مطابقة في النص"
-      });
+    // Same normalization, buy/sell capture choice and per-currency scaling
+    // as live extraction; the old test took the first captured number raw,
+    // so it could bless a value the extractor would never accept (or the
+    // reverse for EGP/TND/TRY quoted per hundred).
+    const result = testExtractionTerm(
+      { id: typeof id === 'string' ? id.toUpperCase() : '', regex, min, max, isInverse: isInverse === true },
+      text);
+    if (!result.matched) {
+      return res.json({ success: true, matched: false, message: "لم يتم العثور على مطابقة في النص" });
     }
-
-    const capturedNums = match.slice(1).filter(Boolean);
-    let val: number | null = null;
-
-    if (capturedNums.length > 0) {
-      const rawStr = capturedNums[0].replace(/,/g, '.');
-      val = parseFloat(rawStr);
-      if (isInverse && val > 0) val = 1 / val;
-    }
-
-    const numMin = typeof min === 'number' ? min : parseFloat(min || '0');
-    const numMax = typeof max === 'number' ? max : parseFloat(max || '999999');
-
-    const withinRange = val !== null && !isNaN(val) && val >= numMin && val <= numMax;
-
+    const withinRange = result.value !== null;
     return res.json({
       success: true,
       matched: true,
-      fullMatch: match[0],
-      capturedValue: val,
+      fullMatch: result.fullMatch,
+      capturedValue: result.value ?? result.rawValue,
       withinRange,
-      message: withinRange 
-        ? `✅ تطابق ناجح! تم استخراج القيمة ${val} وهي تقع ضمن النطاق المطلوب [${numMin} - ${numMax}]`
-        : `⚠️ تم التطابق واستخراج القيمة ${val} ولكنها تقع خارج النطاق المشروط [${numMin} - ${numMax}]`
+      message: withinRange
+        ? `✅ تطابق ناجح! تم استخراج القيمة ${result.value} وهي تقع ضمن النطاق المطلوب [${min} - ${max}]`
+        : `⚠️ تم التطابق لكن القيمة بعد التحويل (${result.rawValue}) تقع خارج النطاق المشروط [${min} - ${max}]`
     });
   } catch (err: any) {
     return res.status(400).json({ success: false, error: `خطأ في النمط: ${err?.message || err}` });

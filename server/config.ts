@@ -403,10 +403,15 @@ export async function loadConfigFromSupabase() {
     }
 
     try {
-      const { data: fetchState } = await supabase.from('server_config').select('value').eq('key', 'whatsapp_fetch_enabled').single();
-      if (fetchState?.value !== undefined) {
-        const { setWhatsAppFetchEnabled } = await import('./services/scraper.service');
-        setWhatsAppFetchEnabled(fetchState.value === 'true', false);
+      const { data: fetchStates } = await supabase.from('server_config')
+        .select('key, value').in('key', ['whatsapp_fetch_enabled', 'telegram_fetch_enabled']);
+      if (Array.isArray(fetchStates) && fetchStates.length) {
+        const { setWhatsAppFetchEnabled, setTelegramFetchEnabled } =
+          await import('./services/scraper.service');
+        for (const row of fetchStates) {
+          if (row.key === 'whatsapp_fetch_enabled') setWhatsAppFetchEnabled(row.value === 'true', false);
+          if (row.key === 'telegram_fetch_enabled') setTelegramFetchEnabled(row.value === 'true', false);
+        }
       }
     } catch (err) { console.warn('[Config] Private Worker state could not be loaded.'); }
     if (Array.isArray(data?.config?.terms)) return;

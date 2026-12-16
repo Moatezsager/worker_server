@@ -64,6 +64,7 @@ try {
  * 1. Limits per-channel/source messages to maximum 4 newest records.
  * 2. Limits overall total records to 50 newest.
  */
+let forceSqlCleanup = true; // once at startup, to trim pre-existing rows
 function performSmartCleanup(): void {
   // Group by source and keep max 4 per source
   const sourceCounts: Record<string, number> = {};
@@ -78,7 +79,12 @@ function performSmartCleanup(): void {
   }
 
   // Cap total buffer size to 50
+  const before = memoryBuffer.length;
   memoryBuffer = cleanedBuffer.slice(0, 50);
+  // SQLite mirrors the buffer; when nothing was dropped there is nothing
+  // to delete, so skip the per-source DELETE sweep on every message.
+  if (memoryBuffer.length === before && !forceSqlCleanup) return;
+  forceSqlCleanup = false;
 
   // Perform per-channel cleanup in SQLite
   try {
@@ -110,7 +116,13 @@ function performSmartCleanup(): void {
  * Record a message ingested from Telegram, WhatsApp, or CBL website.
  * Prevents exact duplicates and enforces max 4 messages per channel/source.
  */
+const MAX_RAW_TEXT = 2000;
 export function recordIngestion(entry: Omit<IngestedMessageRecord, 'id'>): IngestedMessageRecord {
+  // Extraction already happened on the full text; the stored/displayed copy
+  // is capped so one huge message cannot bloat SQLite or every stats poll.
+  if (entry.rawText.length > MAX_RAW_TEXT) {
+    entry = { ...entry, rawText: entry.rawText.slice(0, MAX_RAW_TEXT) + '…' };
+  }
   const normText = entry.rawText.trim();
   const normSource = entry.source.trim();
 
@@ -191,7 +203,7 @@ export function recordIngestion(entry: Omit<IngestedMessageRecord, 'id'>): Inges
  * Get recent ingested messages.
  */
 export function getRecentIngestedRecords(limit: number = 30): IngestedMessageRecord[] {
-  return [...memoryBuffer]
+  return memoryBuffer.map(r => ({ ...r }))
     .sort((a, b) => {
       const timeA = a.timestamp ? new Date(a.timestamp).getTime() : 0;
       const timeB = b.timestamp ? new Date(b.timestamp).getTime() : 0;

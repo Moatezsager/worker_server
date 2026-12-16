@@ -256,7 +256,8 @@ async function main() {
     assert.equal(sourceList.whatsappSources.find(source => source.jid === 'disabled@g.us').enabled, true);
     assert.equal(sourceList.whatsappSources.find(source => source.jid === 'found@newsletter').enabled, true);
     const beforeSourceRefresh = settingsWrites;
-    assert.equal((await adminPost('sources/whatsapp/refresh', {})).status, 200);
+    // Disconnected WhatsApp must not claim a live sync from cache.
+    assert.equal((await adminPost('sources/whatsapp/refresh', {})).status, 409);
     assert.equal(settingsWrites, beforeSourceRefresh, 'Source discovery must not overwrite shared app_config');
     assert.equal((await adminPost('sources/whatsapp/toggle', { jid: 'disabled@g.us', enabled: false })).status, 409);
     assert.equal((await adminPost('sources/whatsapp/toggle', { jid: 'found@newsletter', enabled: true })).status, 200);
@@ -273,7 +274,7 @@ async function main() {
     assert.equal((await adminPost('accounts/telegram/save', { sessionString: 'fixture' })).status, 503);
     assert.equal(f.config.telegramSessionString, undefined, 'Never copy the new Worker session into shared config');
     sessionSaveFails = false; configSaveFails = true;
-    assert.equal((await adminPost('accounts/telegram/save', { botToken: 'fixture' })).status, 503);
+    assert.equal((await adminPost('accounts/telegram/save', { botToken: '123456789:AAFixtureTokenForTestsOnly1234567' })).status, 503);
     configSaveFails = false;
     assert.equal((await adminPost('accounts/telegram/save', { sessionString: 'fixture' })).status, 200);
     assert.equal(privateSessionSaves, 1);
@@ -297,8 +298,8 @@ async function main() {
     assert.equal(failedSettings.status, 503); assert.equal(f.config.minBroadcastIntervalMinutes, originalInterval);
     assert.equal(f.config.facebookPostTimes, originalFacebookTimes);
     for (const [route, body] of [
-      ['accounts/facebook/save', { pageId: 'fixture' }],
-      ['sources/telegram/add', { channel: 'fixture-channel' }]
+      ['accounts/facebook/save', { pageId: '123456789012345' }],
+      ['sources/telegram/add', { channel: 'fixture_channel' }]
     ]) {
       const failed = await adminPost(route, body);
       assert.equal(failed.status, 503, 'Never announce successful remote persistence on ' + route);

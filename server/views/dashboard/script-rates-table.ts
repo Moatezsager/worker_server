@@ -737,6 +737,9 @@ export const SCRIPT_RATES_TABLE = `    // ─── DEDICATED MANUAL RATES SECTI
         if (data.success) {
           delete reelsToggle.dataset.dirty;
           [0, 1, 2].forEach(i => { delete document.getElementById('setting-facebook-time-' + i).dataset.dirty; });
+          ['setting-broadcast-interval','setting-price-threshold','setting-agg-window','setting-hourly-cap',
+           'setting-quiet-hours-enabled','setting-quiet-hours-start','setting-quiet-hours-end','setting-smart-consolidated']
+            .forEach(id => { const el = document.getElementById(id); if (el) delete el.dataset.dirty; });
           showToast(data.message || 'تم حفظ الإعدادات بنجاح');
           fetchDashboardData();
         } else {

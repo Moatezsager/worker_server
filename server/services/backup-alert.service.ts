@@ -36,6 +36,7 @@ const SAFE_CONFIG_KEYS = [
 ];
 const SECRET_KEY = /(token|secret|password|passwd|session|auth|credential|api[_-]?hash|api[_-]?id|chat[_-]?id|private|cookie|bearer)/i;
 const BOT_TOKEN_VALUE = /\b\d{6,}:[A-Za-z0-9_-]{25,}\b/;
+const SECRET_VALUE = /(Bearer\s+[A-Za-z0-9._-]{16,}|EAA[A-Za-z0-9_-]{20,}|sbp_[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
 
 export function scrubSecrets(value: any): any {
   if (Array.isArray(value)) return value.map(scrubSecrets);
@@ -47,7 +48,7 @@ export function scrubSecrets(value: any): any {
     }
     return out;
   }
-  if (typeof value === 'string' && BOT_TOKEN_VALUE.test(value)) return '[محذوف]';
+  if (typeof value === 'string' && (BOT_TOKEN_VALUE.test(value) || SECRET_VALUE.test(value))) return '[محذوف]';
   return value;
 }
 
@@ -109,7 +110,7 @@ export function buildBackupPayload(input: {
   }
   const serverConfig = (input.serverConfig || [])
     .filter(row => SAFE_SERVER_CONFIG_KEYS.includes(row.key))
-    .map(row => ({ key: row.key, value: String(row.value), updated_at: row.updated_at }));
+    .map(row => ({ key: row.key, value: String(scrubSecrets(String(row.value))), updated_at: row.updated_at }));
   counts.server_config = serverConfig.length;
   const base = {
     format: 'lyd-index-backup' as const,
@@ -270,8 +271,9 @@ export interface BackupAlertDeps {
 
 export function createBackupAlertService(deps: BackupAlertDeps) {
   let state: BackupAlertState = emptyState();
-  let stateLoaded = false;
+  let stateLoad: Promise<void> | null = null;
   let running: Promise<any> | null = null;
+  let healthRunning: Promise<any> | null = null;
 
   const botTarget = () => ({
     token: String(deps.config.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN || '').trim(),
@@ -281,21 +283,27 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
   async function persistState(): Promise<void> {
     if (!deps.client) return;
     try {
-      await deps.client.from('server_config').upsert({
+      const { error } = await deps.client.from('server_config').upsert({
         key: BACKUP_STATE_KEY, value: JSON.stringify(state), updated_at: new Date(deps.now()).toISOString()
       }).abortSignal(AbortSignal.timeout(8000));
-    } catch { /* state is a convenience, never break the service for it */ }
+      if (error) deps.log('warn', 'النسخ الاحتياطي', 'تعذر حفظ حالة النسخ والتنبيه في قاعدة البيانات؛ قد تتكرر نسخة اليوم بعد إعادة التشغيل.');
+    } catch { deps.log('warn', 'النسخ الاحتياطي', 'تعذر حفظ حالة النسخ والتنبيه في قاعدة البيانات؛ قد تتكرر نسخة اليوم بعد إعادة التشغيل.'); }
   }
 
   async function loadState(): Promise<void> {
-    if (stateLoaded) return;
-    stateLoaded = true;
-    if (!deps.client) return;
-    try {
-      const { data, error } = await deps.client.from('server_config').select('value').eq('key', BACKUP_STATE_KEY).maybeSingle()
-        .abortSignal(AbortSignal.timeout(8000));
-      if (!error && data?.value) state = { ...emptyState(), ...JSON.parse(data.value) };
-    } catch { /* start fresh */ }
+    // Coalesce: a manual backup racing the first health check used to see
+    // empty state and persist it over the loaded daily checkpoint.
+    if (!stateLoad) {
+      stateLoad = (async () => {
+        if (!deps.client) return;
+        try {
+          const { data, error } = await deps.client.from('server_config').select('value').eq('key', BACKUP_STATE_KEY).maybeSingle()
+            .abortSignal(AbortSignal.timeout(8000));
+          if (!error && data?.value) state = { ...emptyState(), ...JSON.parse(data.value) };
+        } catch { /* start fresh */ }
+      })();
+    }
+    return stateLoad;
   }
 
   async function botSend(method: string, body: any, isForm = false): Promise<boolean> {
@@ -316,17 +324,40 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
   const sendText = (text: string) => botSend('sendMessage', { text, link_preview_options: { is_disabled: true } });
 
   async function readTable(spec: BackupTableSpec, now: number, warnings: string[]): Promise<any[]> {
-    let query = deps.client.from(spec.table).select(spec.select);
+    // PostgREST caps a response (often 1000 rows) regardless of limit(), so
+    // page explicitly; hitting the spec cap is reported, never silent.
+    const rows: any[] = [];
+    const pageSize = 1000;
+    const deadline = Date.now() + 30000;
+    for (let offset = 0; offset < spec.limit; offset += pageSize) {
+      const take = Math.min(pageSize, spec.limit - offset);
+      let query = deps.client.from(spec.table).select(spec.select);
+      if (spec.sinceDays && spec.dateColumn) {
+        query = query.gte(spec.dateColumn, new Date(now - spec.sinceDays * 86400000).toISOString());
+      }
+      const orderColumn = spec.dateColumn || spec.select.split(',')[0].trim();
+      query = query.order(orderColumn, { ascending: false });
+      const { data, error } = await query.range(offset, offset + take - 1)
+        .abortSignal(AbortSignal.timeout(Math.max(1000, Math.min(10000, deadline - Date.now()))));
+      if (error || !Array.isArray(data)) {
+        if (spec.optional) { warnings.push(`تعذرت قراءة ${spec.table} (جدول اختياري)`); return rows; }
+        throw new Error(`تعذرت قراءة جدول ${spec.table}`);
+      }
+      rows.push(...data);
+      if (data.length < take) return rows;
+    }
+    // Exactly at the cap: probe one more row to tell complete from truncated.
+    let probe = deps.client.from(spec.table).select(spec.select);
     if (spec.sinceDays && spec.dateColumn) {
-      query = query.gte(spec.dateColumn, new Date(now - spec.sinceDays * 86400000).toISOString())
-        .order(spec.dateColumn, { ascending: false });
+      probe = probe.gte(spec.dateColumn, new Date(now - spec.sinceDays * 86400000).toISOString());
     }
-    const { data, error } = await query.limit(spec.limit).abortSignal(AbortSignal.timeout(20000));
-    if (error) {
-      if (spec.optional) { warnings.push(`تعذرت قراءة ${spec.table} (جدول اختياري)`); return []; }
-      throw new Error(`تعذرت قراءة جدول ${spec.table}`);
+    const { data: extra, error: probeError } = await probe
+      .order(spec.dateColumn || spec.select.split(',')[0].trim(), { ascending: false })
+      .range(spec.limit, spec.limit).abortSignal(AbortSignal.timeout(10000));
+    if (probeError || (Array.isArray(extra) && extra.length)) {
+      warnings.push(`اقتُطع ${spec.table} عند حد ${spec.limit} صف؛ توجد صفوف أقدم غير مشمولة`);
     }
-    return Array.isArray(data) ? data : [];
+    return rows;
   }
 
   async function runBackup(reason: 'daily' | 'manual'): Promise<{ ok: boolean; size?: number; counts?: Record<string, number>; error?: string }> {
@@ -359,6 +390,7 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
           '🗄️ نسخة احتياطية — مؤشر الدينار',
           `التاريخ: ${date} (طرابلس) · ${reason === 'manual' ? 'طلب يدوي' : 'يومية تلقائية'}`,
           `الصفوف: ${totalRows} · الحجم: ${Math.max(1, Math.round(buffer.length / 1024))}KB`,
+          ...(warnings.length ? [`⚠️ تحذيرات: ${warnings.join('؛ ')}`] : []),
           'بلا أسرار أو جلسات أو بيانات زوار. احفظها خارج الهاتف أيضاً.'
         ].join('\n');
         const form = new FormData();
@@ -387,6 +419,12 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
   }
 
   async function checkHealth(): Promise<{ issues: MonitorIssue[]; alerted: number; recovered: string[] }> {
+    if (healthRunning) return healthRunning;
+    healthRunning = checkHealthOnce().finally(() => { healthRunning = null; });
+    return healthRunning;
+  }
+
+  async function checkHealthOnce(): Promise<{ issues: MonitorIssue[]; alerted: number; recovered: string[] }> {
     await loadState();
     const now = deps.now();
     let supabaseOk = !!deps.client;
@@ -415,13 +453,16 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
       let peerHealthy = false;
       let peerDetail = 'تعذر الاتصال';
       try {
-        const res = await deps.fetchImpl(`${peerBase}/health`, {
+        const res = await deps.fetchImpl(`${peerBase}/api/health`, {
           headers: { 'User-Agent': 'Dollar-Price-Worker/1.0' },
           signal: AbortSignal.timeout(10000), redirect: 'error',
         });
-        peerHealthy = res.ok;
-        if (!peerHealthy) peerDetail = `HTTP ${res.status}`;
-        try { await res.body?.cancel(); } catch { /* ignore */ }
+        if (!res.ok) peerDetail = `HTTP ${res.status}`;
+        else {
+          const body: any = await res.json().catch(() => null);
+          peerHealthy = body?.status === 'online';
+          if (!peerHealthy) peerDetail = 'رد غير متوقع من فحص الصحة';
+        }
       } catch { /* detail stays */ }
       const failures = peerHealthy ? 0 : (state.peerFailures || 0) + 1;
       state = { ...state, peerFailures: failures, peerLastCheckAt: now, peerOk: peerHealthy };

@@ -38,8 +38,12 @@ export function setCblFetchEnabled(enabled: boolean) {
   }
 }
 
-export function setTelegramFetchEnabled(enabled: boolean) {
+export function setTelegramFetchEnabled(enabled: boolean, persist = true) {
+  if (isTelegramFetchEnabled === enabled) return;
   isTelegramFetchEnabled = enabled;
+  // Persist like WhatsApp/CBL: RAM-only meant a restart silently re-enabled
+  // fetching the admin had switched off in the dashboard.
+  if (persist) void saveWorkerStateToSupabase('telegram_fetch_enabled', enabled);
   console.log(`[Scraper] Telegram auto-fetch set to: ${enabled}`);
 }
 
@@ -660,6 +664,99 @@ export function normalizeArabicDigits(text: string): string {
     .replace(/[،]/g, ',');
 }
 
+export interface ExtractionTermLike {
+  id: string; regex: string; min: number; max: number; isInverse?: boolean;
+}
+
+function convertTermValueRaw(term: ExtractionTermLike, valStr: string): number | null {
+  if (term.id === 'OFFICIAL_USD') return null;
+  let cleanValStr = valStr.replace(/\s+/g, '').trim();
+  if (cleanValStr.includes(',')) {
+    if (/^\d+,\d{1,4}$/.test(cleanValStr)) {
+      cleanValStr = cleanValStr.replace(',', '.');
+    } else {
+      cleanValStr = cleanValStr.replace(/,/g, '');
+    }
+  }
+  let val = parseFloat(cleanValStr);
+  
+  if (term.id === 'GOLD_LIRA' && val < 500) return null;
+  
+  // Smart extraction for TND (Ensure 1 TND = X LYD format)
+  if (term.id === 'TND') {
+    if (val >= 100 && val <= 500) {
+      val = val / 100;
+    } else if (val >= 20 && val < 100) {
+      val = 100 / val;
+    } else if (val < 1.0 && val > 0) {
+      val = 1 / val;
+    }
+  }
+  
+  // Smart extraction for EGP
+  if (term.id === 'EGP') {
+    if (val >= 10.0 && val <= 100.0) {
+      val = val / 100;
+    } else if (val >= 2.0 && val < 10.0) {
+      val = 1 / val;
+    }
+  }
+  
+  // Smart extraction for TRY
+  if (term.id === 'TRY') {
+    if (val >= 10.0 && val <= 100.0) {
+      val = val / 100;
+    } else if (val >= 2.0 && val < 10.0) {
+      val = 1 / val;
+    }
+  }
+  
+  if (term.isInverse && val > 0) val = 1 / val;
+  
+  return Number.isFinite(val) ? val : null;
+}
+
+function processTermValue(term: ExtractionTermLike, valStr: string): number | null {
+  const val = convertTermValueRaw(term, valStr);
+  return val !== null && val >= term.min && val <= term.max ? val : null;
+}
+
+
+/** Buy/sell capture choice of the full-text pass, shared with the term test. */
+function pickCapturedValue(text: string, match: RegExpMatchArray): string | null {
+  const capturedNums = match.slice(1).filter(Boolean);
+  const firstCapturedNum = capturedNums[0];
+  const secondCapturedNum = capturedNums[1];
+  if (!firstCapturedNum) return null;
+  if (!secondCapturedNum) return firstCapturedNum;
+  const firstIndex = match.index! + match[0].indexOf(firstCapturedNum);
+  const secondIndex = match.index! + match[0].indexOf(secondCapturedNum);
+  const textBetween = text.substring(firstIndex + firstCapturedNum.length, secondIndex);
+  const isDifferentCurrency = /[\n=💶💷💎🪙]/.test(textBetween) ||
+    /(?:يورو|دولار|باوند|دينار|ليرة|ذهب|فضة|كسر|مسبوك|أونصة|عالميا|EUR|USD|GBP|TND|TRY|EGP)/i.test(textBetween);
+  return (isProbablyDateOrTime(text, secondIndex, secondCapturedNum) || isDifferentCurrency)
+    ? firstCapturedNum : secondCapturedNum;
+}
+
+/**
+ * Dashboard term test: identical normalization, capture choice and scaling
+ * to live extraction, so the preview cannot bless a rejected value.
+ */
+export function testExtractionTerm(term: ExtractionTermLike, originalText: string):
+  { matched: boolean; fullMatch: string | null; value: number | null; rawValue: number | null } {
+  const cleanText = normalizeArabicDigits(stripArabicDiacritics(originalText));
+  const match = cleanText.match(new RegExp(term.regex, 'i'));
+  if (!match) return { matched: false, fullMatch: null, value: null, rawValue: null };
+  const valStr = pickCapturedValue(cleanText, match);
+  if (!valStr) return { matched: true, fullMatch: match[0], value: null, rawValue: null };
+  const valIndex = cleanText.indexOf(valStr, match.index);
+  if (valIndex >= 0 && isProbablyDateOrTime(cleanText, valIndex, valStr)) {
+    return { matched: true, fullMatch: match[0], value: null, rawValue: null };
+  }
+  return { matched: true, fullMatch: match[0],
+    value: processTermValue(term, valStr), rawValue: convertTermValueRaw(term, valStr) };
+}
+
 export const extractRatesFromText = (originalText: string) => {
   const cleanText = normalizeArabicDigits(stripArabicDiacritics(originalText));
   
@@ -676,57 +773,6 @@ export const extractRatesFromText = (originalText: string) => {
     ...t,
     compiledRegex: new RegExp(t.regex, 'i')
   }));
-
-  const processTermValue = (term: typeof compiledTerms[0], valStr: string): number | null => {
-    if (term.id === 'OFFICIAL_USD') return null;
-    let cleanValStr = valStr.replace(/\s+/g, '').trim();
-    if (cleanValStr.includes(',')) {
-      if (/^\d+,\d{1,4}$/.test(cleanValStr)) {
-        cleanValStr = cleanValStr.replace(',', '.');
-      } else {
-        cleanValStr = cleanValStr.replace(/,/g, '');
-      }
-    }
-    let val = parseFloat(cleanValStr);
-    
-    if (term.id === 'GOLD_LIRA' && val < 500) return null;
-    
-    // Smart extraction for TND (Ensure 1 TND = X LYD format)
-    if (term.id === 'TND') {
-      if (val >= 100 && val <= 500) {
-        val = val / 100;
-      } else if (val >= 20 && val < 100) {
-        val = 100 / val;
-      } else if (val < 1.0 && val > 0) {
-        val = 1 / val;
-      }
-    }
-    
-    // Smart extraction for EGP
-    if (term.id === 'EGP') {
-      if (val >= 10.0 && val <= 100.0) {
-        val = val / 100;
-      } else if (val >= 2.0 && val < 10.0) {
-        val = 1 / val;
-      }
-    }
-    
-    // Smart extraction for TRY
-    if (term.id === 'TRY') {
-      if (val >= 10.0 && val <= 100.0) {
-        val = val / 100;
-      } else if (val >= 2.0 && val < 10.0) {
-        val = 1 / val;
-      }
-    }
-    
-    if (term.isInverse && val > 0) val = 1 / val;
-    
-    if (!isNaN(val) && val >= term.min && val <= term.max) {
-      return val;
-    }
-    return null;
-  };
 
   const lines = cleanText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const withoutEmoji = (value: string) => value.replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u200D]/gu, '').trim();
@@ -800,29 +846,7 @@ export const extractRatesFromText = (originalText: string) => {
     const match = cleanText.match(term.compiledRegex);
     if (!match) continue;
 
-    let valStr = null;
-    const capturedNums = match.slice(1).filter(Boolean);
-    const firstCapturedNum = capturedNums[0];
-    const secondCapturedNum = capturedNums[1];
-    
-    if (firstCapturedNum) {
-      if (secondCapturedNum) {
-        const firstIndex = match.index! + match[0].indexOf(firstCapturedNum);
-        const secondIndex = match.index! + match[0].indexOf(secondCapturedNum);
-        const textBetween = cleanText.substring(firstIndex + firstCapturedNum.length, secondIndex);
-        
-        const isDifferentCurrency = /[\n=💶💷💎🪙]/.test(textBetween) || 
-                                     /(?:يورو|دولار|باوند|دينار|ليرة|ذهب|فضة|كسر|مسبوك|أونصة|عالميا|EUR|USD|GBP|TND|TRY|EGP)/i.test(textBetween);
-        
-        if (isProbablyDateOrTime(cleanText, secondIndex, secondCapturedNum) || isDifferentCurrency) {
-          valStr = firstCapturedNum;
-        } else {
-          valStr = secondCapturedNum;
-        }
-      } else {
-        valStr = firstCapturedNum;
-      }
-    }
+    const valStr = pickCapturedValue(cleanText, match);
 
     if (valStr) {
       const valIndex = cleanText.indexOf(valStr, match.index);

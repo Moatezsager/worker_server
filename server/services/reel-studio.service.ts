@@ -90,7 +90,7 @@ export function startStudioRender(input: unknown) {
       current.dir = await mkdtemp(path.join(os.tmpdir(), 'dinar-studio-'));
       await renderReelFile(current.dir, { ...locked.snapshot, studio: { ...idea, title, style, music,
         period: studioPeriodParts(idea), cta: locked.language === 'ly' ? 'شن العملة اللي تتابع فيها؟' : 'تابع آخر الأسعار على مؤشر الدينار' } },
-      percent => { current.progress = percent; });
+      percent => { current.progress = Math.max(current.progress, Math.min(100, percent)); });
       await writeFile(path.join(current.dir, 'caption.txt'), studioCaption(idea, title), 'utf8');
       const updated = [{ signature: idea.signature, title, style }, ...(editions || [])].slice(0, 30);
       editions = updated;

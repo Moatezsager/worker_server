@@ -27,4 +27,8 @@ assert.ok(login.includes('type="password"') || login.includes("type='password'")
 assert.equal((dashboard.match(/الدولار الأمريكي \(كاش\)/g) || []).length, 1, 'item names have a single source');
 assert.ok(dashboard.includes('ليرة ذهب (8 جرام)'), 'unified gram wording');
 assert.ok(!dashboard.includes('(8غ)'), 'diverged gram abbreviation removed');
+assert.ok(dashboard.includes('id="admin-devices"'), 'admin devices section present');
+assert.ok(dashboard.includes('/api/dashboard/cbl-status'), 'CBL section reads live Worker status');
+assert.ok(dashboard.includes("workerFetch('broadcast-log?limit=25')"), 'broadcast log reads Worker, its owner');
+assert.ok(dashboard.includes('العدد غير مؤكد'), 'degraded Push count is labelled uncertain');
 console.log('PASS dashboard-html: inline scripts parse, tabs and sections present');

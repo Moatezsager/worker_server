@@ -118,9 +118,15 @@ export async function renderReelFile(dir: string, snapshot: unknown, onProgress?
     const execution = promisify(execFile)(process.execPath, [path.resolve('scripts/market-reel.cjs'), '--input', input, '--output', output], {
       timeout: renderTimeoutMs, windowsHide: true, maxBuffer: 96 * 1024
     });
+    let lastProgress = 0;
     execution.child.stdout?.on('data', chunk => {
-      const progress = String(chunk).match(/Rendering (\d{1,3})%/);
-      if (progress) onProgress?.(Number(progress[1]));
+      // A chunk can carry several lines; take the largest value and never
+      // report progress going backwards.
+      const values = [...String(chunk).matchAll(/Rendering (\d{1,3})%/g)]
+        .map(m => Math.min(100, Number(m[1])));
+      if (!values.length) return;
+      lastProgress = Math.max(lastProgress, ...values);
+      onProgress?.(lastProgress);
     });
     try { await execution; } catch (error) { throw new Error(reelRenderFailure(error)); }
     return output;

@@ -8,6 +8,7 @@ import { cleanupUserLogs, monitorMemory } from "../services/maintenance.service"
 import { extractRatesWithAI } from "../services/ai.service";
 import { initializeTelegram } from "../../telegramClient";
 import { whatsappManager } from "../services/whatsapp.service";
+import { loadConfigFromSupabase } from "../config";
 
 const internalRouter = Router();
 
@@ -189,6 +190,17 @@ internalRouter.get("/health", (req: Request, res: Response) => {
     timestamp: new Date().toISOString(),
     allowedJobs: ALLOWED_INTERNAL_JOBS
   });
+});
+
+// POST /internal/reload-config - re-read shared app_config after Web saves
+// bot settings, so backup/alerts use the new token without a restart.
+internalRouter.post("/reload-config", async (req: Request, res: Response) => {
+  try {
+    await loadConfigFromSupabase();
+    return res.json({ status: "success", message: "Worker configuration reloaded" });
+  } catch {
+    return res.status(503).json({ status: "failed", error: "Configuration reload failed" });
+  }
 });
 
 // GET /internal/jobs - Query all registered jobs and their status

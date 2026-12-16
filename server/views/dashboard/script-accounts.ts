@@ -153,7 +153,7 @@ export const SCRIPT_ACCOUNTS = `    // Interactive Telegram Authentication
       try {
         const res = await fetch('/api/dashboard/accounts/telegram/disconnect', { method: 'POST' });
         const data = await res.json();
-        showToast(data.message);
+        showToast(data.success ? data.message : ('فشل: ' + (data.error || data.message || 'تعذر قطع الاتصال')), !data.success);
         fetchDashboardData();
       } catch (err) {
         showToast('خطأ: ' + err.message, true);
@@ -219,7 +219,7 @@ export const SCRIPT_ACCOUNTS = `    // Interactive Telegram Authentication
       try {
         const res = await fetch('/api/dashboard/accounts/whatsapp/disconnect', { method: 'POST' });
         const data = await res.json();
-        showToast(data.message);
+        showToast(data.success ? data.message : ('فشل: ' + (data.error || data.message || 'تعذر تسجيل الخروج')), !data.success);
         fetchDashboardData();
       } catch (err) {
         showToast('خطأ: ' + err.message, true);
@@ -240,6 +240,7 @@ export const SCRIPT_ACCOUNTS = `    // Interactive Telegram Authentication
         const data = await res.json();
         if (data.success) {
           showToast(data.message);
+          fetchDashboardData();
         } else {
           showToast('فشل: ' + data.error, true);
         }
@@ -285,8 +286,14 @@ export const SCRIPT_ACCOUNTS = `    // Interactive Telegram Authentication
         const data = await res.json();
         if (data.success) {
           showToast('تم حفظ إعدادات التشغيل التلقائي');
+        } else {
+          showToast('فشل حفظ الإعدادات: ' + (data.error || 'أعد المحاولة'), true);
+          fetchDashboardData();
         }
-      } catch (err) {}
+      } catch (err) {
+        showToast('خطأ بالاتصال أثناء حفظ الإعدادات', true);
+        fetchDashboardData();
+      }
     }
 
     // Ingested messages fetch
@@ -305,8 +312,8 @@ export const SCRIPT_ACCOUNTS = `    // Interactive Telegram Authentication
             const timeStr = dateObj.toLocaleTimeString('ar-LY', { hour: '2-digit', minute: '2-digit' });
             const time = dateStr + ' ' + timeStr;
             const isExtracted = msg.status === 'extracted';
-            const badge = isExtracted 
-              ? '<span class="status-badge" style="color:#34d399; background:rgba(16,185,129,0.14); border-color:rgba(16,185,129,0.3);">' + uiIcon('check', 12) + ' تم استخراج أسعار</span>'
+            const badge = isExtracted
+              ? '<span class="status-badge" style="color:#34d399; background:rgba(16,185,129,0.14); border-color:rgba(16,185,129,0.3);" title="قيم وجدها الاستخراج؛ قد تُرفض لاحقاً عند فحص القدم أو القفزة">' + uiIcon('check', 12) + ' قيم مستخرجة</span>'
               : '<span class="status-badge" style="color:#fda4af; background:rgba(244,63,94,0.14); border-color:rgba(244,63,94,0.3);">' + uiIcon('alert', 12) + ' تم التجاهل</span>';
 
             let ratesHtml = '';
@@ -350,30 +357,42 @@ export const SCRIPT_ACCOUNTS = `    // Interactive Telegram Authentication
         });
         const data = await res.json();
         if (data.success) {
-          showToast('اكتمل: ' + label);
+          showToast(data.message || ('اكتمل: ' + label));
           fetchDashboardData();
           fetchIngestedMessages();
         } else {
-          showToast('فشل: ' + (data.error || 'خطأ'), true);
+          showToast(data.message || data.error || ('فشل: ' + label), true);
+          fetchDashboardData();
         }
       } catch (err) {
         showToast('خطأ بالاتصال: ' + err.message, true);
       }
     }
 
+    // Exact action per job; no fallback (an unknown job must never trigger
+    // a generic refresh or, worse, a real broadcast) and no run button for
+    // scheduled-only jobs such as the weekly harvest.
+    const RUNNABLE_JOBS = {
+      'official_rates_scraper': 'cbl',
+      'official_rates_broadcast': 'broadcast_official',
+      'parallel_rates_scraper': 'telegram',
+      'database_cleanup': 'maintenance',
+      'periodic_supabase_sync': 'refresh',
+      'memory_cleanup_watchdog': 'gc',
+      'social_tokens_validity': 'telegram_reconnect',
+      'ai_rates_extraction': 'ai',
+      'memory_watchdog': 'memory_watchdog',
+      'user_logs_cleanup': 'user_logs_cleanup',
+      'health_monitor': 'health_monitor',
+      'connection_monitor': 'connection_monitor',
+      'rates_auto_refresh': 'rates_auto_refresh',
+      'local_db_cleanup': 'maintenance',
+      'telegram_morning_open': 'telegram'
+    };
     function triggerJobById(jobId, jobName) {
-      const map = {
-        'official_rates_scraper': 'cbl',
-        'official_rates_broadcast': 'broadcast_official',
-        'parallel_rates_scraper': 'telegram',
-        'database_cleanup': 'maintenance',
-        'periodic_supabase_sync': 'refresh',
-        'memory_cleanup_watchdog': 'gc',
-        'social_tokens_validity': 'telegram_reconnect',
-        'ai_rates_extraction': 'ai',
-        'periodic_auto_broadcast': 'broadcast_test'
-      };
-      triggerJob(map[jobId] || 'refresh', jobName);
+      const action = RUNNABLE_JOBS[jobId];
+      if (!action) { showToast('هذه المهمة مجدولة فقط ولا تُشغَّل يدوياً من هنا', true); return; }
+      triggerJob(action, jobName);
     }
 
     function openRateModal(code, name, rate) {

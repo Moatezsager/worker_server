@@ -87,6 +87,11 @@ export class TelegramManager {
   public lastFetchTime: number = 0;
   public lastError: string = "";
   public isAuthRevoked = false;
+  // Manual hold from the dashboard disconnect button: the connection
+  // monitor and source fetching must not reconnect the account until the
+  // admin explicitly reconnects or saves a new session. In-memory only,
+  // so a restart reconnects as before.
+  public manualHold = false;
 
   constructor(apiId: number, apiHash: string, sessionString: string, botToken?: string) {
     this.apiId = apiId;
@@ -103,6 +108,8 @@ export class TelegramManager {
       this.apiHash = apiHash;
       this.sessionString = sessionString;
       this.credentialVersion++;
+      this.manualHold = false;
+      telegramManualHold = false;
       this.isAuthRevoked = false;
       this.lastError = "";
       this.retireClient();
@@ -115,6 +122,7 @@ export class TelegramManager {
    * Implements connection stability and authorization checks.
    */
   public async getClient(): Promise<TelegramClient | null> {
+    if (this.manualHold) return null;
     if (this.isAuthRevoked) {
       // Session revoked or duplicate key: avoid reconnect attempts and let public scraper handle messages
       return null;
@@ -539,7 +547,8 @@ const retryRes = await fetch(url, {
     }
   }
 
-  public async disconnect(): Promise<void> {
+  public async disconnect(manual = false): Promise<void> {
+    if (manual) this.manualHold = true;
     this.credentialVersion++;
     await this.retireClient();
     if (this.connectPromise) await this.connectPromise;
@@ -553,7 +562,12 @@ const retryRes = await fetch(url, {
 // Singleton and helper exports
 export let activeClient: TelegramClient | null = null;
 let managerInstance: TelegramManager | null = null;
-export const disconnectTelegram = async () => { await managerInstance?.disconnect(); };
+let telegramManualHold = false;
+export const isTelegramManualHold = () => telegramManualHold;
+export const disconnectTelegram = async (manual = false) => {
+  if (manual) telegramManualHold = true;
+  await managerInstance?.disconnect(manual);
+};
 
 /**
  * Gets the singleton TelegramManager instance.
@@ -566,6 +580,7 @@ export const getTelegramManager = (
 ): TelegramManager => {
   if (!managerInstance) {
     managerInstance = new TelegramManager(apiId, apiHash, sessionString, botToken);
+    managerInstance.manualHold = telegramManualHold;
   } else {
     // Update credentials if they changed
     managerInstance.updateCredentials(apiId, apiHash, sessionString, botToken);
@@ -590,7 +605,13 @@ export const getTelegramClient = async (
  * Initializes Telegram using the same saved credentials as source fetching and publishing.
  * Safe from concurrent duplicate connection attempts.
  */
-export const initializeTelegram = async (): Promise<TelegramClient | null> => {
+export const initializeTelegram = async (manual = false): Promise<TelegramClient | null> => {
+  if (manual) {
+    telegramManualHold = false;
+    if (managerInstance) managerInstance.manualHold = false;
+  } else if (telegramManualHold) {
+    return null;
+  }
   try {
     await restoreTelegramSession();
     const { apiId, apiHash, sessionString } = getTelegramCredentials();

@@ -3,6 +3,7 @@ import { broadcastWeeklyReport } from "../services/reporting.service";
 import { cleanupLocalDatabase } from "../services/maintenance.service";
 import { delay } from "../utils/helpers";
 import { fetchAutomaticTelegramRates } from "../services/scraper.service";
+import { registerKnownJobs, runJobSafely } from "./tasks.scheduler";
 
 let isCronInitialized = false;
 const activeCronTasks: ScheduledTask[] = [];
@@ -16,21 +17,29 @@ export function initCronSchedulers() {
     return;
   }
   isCronInitialized = true;
+  registerKnownJobs();
 
   console.log("[Cron] Registering scheduled recurring tasks...");
 
   // The completed weekly edition has its own delivery time, independent of price-post limits.
   const weeklyTask = cron.schedule('5 0 * * 6', async () => {
-    for (let attempt = 1; attempt <= 3 && isCronInitialized; attempt++) {
-      try {
-        console.log(`[Cron] Preparing and sending Weekly Harvest (attempt ${attempt}/3)...`);
-        await broadcastWeeklyReport();
-        break;
-      } catch (err) {
-        console.error(`[Cron] Weekly Harvest preparation failed (${attempt}/3):`, err);
-        if (attempt < 3) await delay(attempt * 15000);
+    // Registry entry only (no manual trigger: this publishes). The retry
+    // loop is unchanged; the wrapper just records status/error honestly.
+    await runJobSafely('weekly_harvest', 'حصاد الأسبوع', async () => {
+      let lastError: unknown = null;
+      for (let attempt = 1; attempt <= 3 && isCronInitialized; attempt++) {
+        try {
+          console.log(`[Cron] Preparing and sending Weekly Harvest (attempt ${attempt}/3)...`);
+          await broadcastWeeklyReport();
+          return true;
+        } catch (err) {
+          lastError = err;
+          console.error(`[Cron] Weekly Harvest preparation failed (${attempt}/3):`, err);
+          if (attempt < 3) await delay(attempt * 15000);
+        }
       }
-    }
+      throw lastError instanceof Error ? lastError : new Error('Weekly Harvest failed');
+    }, { timeoutMs: 10 * 60 * 1000 });
   }, {
     timezone: "Africa/Tripoli"
   });
@@ -38,19 +47,20 @@ export function initCronSchedulers() {
 
   // 2. Local Database Maintenance (Auto-Vacuum & Log Pruning) (Every Day 03:00 Libya Time)
   const cleanupTask = cron.schedule('0 3 * * *', async () => {
-    try {
+    await runJobSafely('local_db_cleanup', 'تنظيف قاعدة البيانات المحلية', async () => {
       console.log("[Cron] Triggering daily local database cleanup & vacuum...");
       cleanupLocalDatabase();
-    } catch (err) {
-      console.error("[Cron] Error in daily database cleanup:", err);
-    }
+      return true;
+    }, { timeoutMs: 120000 });
   }, {
     timezone: "Africa/Tripoli"
   });
   activeCronTasks.push(cleanupTask);
 
   const telegramOpeningTask = cron.schedule('0 9 * * *', async () => {
-    if (isCronInitialized) await fetchAutomaticTelegramRates();
+    if (!isCronInitialized) return;
+    await runJobSafely('telegram_morning_open', 'فتح تلغرام الصباحي',
+      async () => fetchAutomaticTelegramRates(), { timeoutMs: 90000 });
   }, { timezone: 'Africa/Tripoli' });
   activeCronTasks.push(telegramOpeningTask);
 

@@ -606,7 +606,7 @@ ${DASHBOARD_CSS}
           <div style="margin-top:8px;">
             <div class="form-group">
               <label class="form-label">قناة النشر التلقائي (@channel):</label>
-              <input type="text" id="tg-post-channel-input" class="form-input" value="${escapeHtml(initialState?.accounts?.telegram?.channel || 'lydollar')}">
+              <input type="text" id="tg-post-channel-input" class="form-input" placeholder="غير مضبوطة — النشر متوقف" value="${escapeHtml(initialState?.accounts?.telegram?.channel || '')}">
             </div>
             <div class="form-group">
               <label class="form-label">جلسة جاهزة (Session String):</label>
@@ -983,11 +983,11 @@ ${DASHBOARD_CSS}
       </section>
       <section class="vis-card">
 <div class="section-kicker" style="color:#38bdf8;">المصرف المركزي</div>
-      <div style="font-size:11.5px; color:#94a3b8; margin-bottom:8px;">الحالة أدناه كما يعيدها موقع الزوار (حالة محلية قديمة)، وليست حالة مهمة Worker الحية. مهمة Worker تعمل 09:00–11:00 بتوقيت طرابلس وتحفظ مرة واحدة يومياً، ومفتاحها وأزرارها في تبويبي المهام والأسعار.</div>
+      <div style="font-size:11.5px; color:#94a3b8; margin-bottom:8px;">الحالة الحية من Worker، صاحب الجلب. يعمل 09:00–11:00 بتوقيت طرابلس ويحفظ مرة واحدة يومياً حتى للطلبات اليدوية، ولا يجلب عند الإقلاع.</div>
       <div id="visitors-cbl" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px;">
         <button class="btn btn-secondary btn-sm" onclick="loadCblStatus()">تحديث الحالة</button>
-        <button class="btn btn-secondary btn-sm" id="cbl-toggle-btn" onclick="toggleCbl()">تفعيل/إيقاف في موقع الزوار</button>
+        <button class="btn btn-secondary btn-sm" id="cbl-toggle-btn" onclick="toggleCbl()">تفعيل/إيقاف الجلب في Worker</button>
         <button class="btn btn-primary btn-sm" onclick="refreshOfficial()">طلب تحديث الأسعار الرسمية</button>
         <button class="btn btn-secondary btn-sm" onclick="broadcastOfficial()">نشر النشرة الرسمية تلغرام</button>
       </div>
@@ -1002,6 +1002,12 @@ ${DASHBOARD_CSS}
         <button class="btn btn-primary btn-sm" onclick="runBackupNow()">طلب نسخة فورية الآن</button>
         <button class="btn btn-secondary btn-sm" onclick="sendAlertTest()">إرسال تنبيه تجريبي</button>
       </div>
+      </section>
+      <section class="vis-card">
+<div class="section-kicker" style="color:#38bdf8;">أجهزة الإدارة</div>
+      <p style="color:#94a3b8; font-size:11.5px; margin:0 0 10px;">توكنات تطبيق الإدارة (180 يوماً، قابلة للإلغاء). ألغِ أي جهاز لا تعرفه أو فقدته؛ سيحتاج تسجيل دخول جديداً. جلسة المتصفح الحالية منفصلة وتنتهي بعد 12 ساعة.</p>
+      <div id="admin-devices" style="font-size:12.5px; color:#cbd5e1; margin-bottom:8px;">جاري التحميل…</div>
+      <button class="btn btn-secondary btn-sm" onclick="loadAdminDevices()" style="margin-bottom:18px;">تحديث قائمة الأجهزة</button>
       </section>
       <section class="vis-card">
 <div class="section-kicker" style="color:#38bdf8;">البوت والتنبيهات</div>
@@ -1150,25 +1156,25 @@ ${DASHBOARD_CSS}
           <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:10px;">
             <div class="form-group" style="margin-bottom:0;">
               <label class="form-label" style="font-size:11px;">الفاصل الزمني الأدنى بين المنشورات (بالدقائق):</label>
-              <input type="number" id="setting-broadcast-interval" class="form-input font-num" min="1" max="180" placeholder="20">
+              <input type="number" id="setting-broadcast-interval" class="form-input font-num" min="1" max="180" placeholder="20" oninput="this.dataset.dirty=\'true\'">
               <div style="font-size:10px; color:#64748b; margin-top:2px;">الحد الأدنى للانتظار بين منشورين متتاليين للقناة</div>
             </div>
 
             <div class="form-group" style="margin-bottom:0;">
               <label class="form-label" style="font-size:11px;">فارق التغير الأدنى للعملات (د.ل):</label>
-              <input type="number" id="setting-price-threshold" class="form-input font-num" step="0.005" min="0.001" placeholder="0.015">
+              <input type="number" id="setting-price-threshold" class="form-input font-num" step="0.005" min="0.001" placeholder="0.015" oninput="this.dataset.dirty=\'true\'">
               <div style="font-size:10px; color:#64748b; margin-top:2px;">استبعاد تغيرات القرش الهامشية لحين تراكم الفارق</div>
             </div>
 
             <div class="form-group" style="margin-bottom:0;">
               <label class="form-label" style="font-size:11px;">نافذة تجميع التحديثات في الطابور (بالثواني):</label>
-              <input type="number" id="setting-agg-window" class="form-input font-num" min="10" max="300" placeholder="45">
+              <input type="number" id="setting-agg-window" class="form-input font-num" min="10" max="300" placeholder="45" oninput="this.dataset.dirty=\'true\'">
               <div style="font-size:10px; color:#64748b; margin-top:2px;">زمن انتظار وصول باقي العملات قبل دمجها</div>
             </div>
 
             <div class="form-group" style="margin-bottom:0;">
               <label class="form-label" style="font-size:11px;">الحد الأقصى للمنشورات في الساعة:</label>
-              <input type="number" id="setting-hourly-cap" class="form-input font-num" min="1" max="20" placeholder="4">
+              <input type="number" id="setting-hourly-cap" class="form-input font-num" min="1" max="20" placeholder="4" oninput="this.dataset.dirty=\'true\'">
               <div style="font-size:10px; color:#64748b; margin-top:2px;">سقف المنشورات التلقائية لكل ساعة حماية للقناة</div>
             </div>
           </div>
@@ -1177,7 +1183,7 @@ ${DASHBOARD_CSS}
           <div style="margin-top:12px; margin-bottom:12px; padding:10px 12px; background:#070b14; border:1px solid #334155; border-radius:8px;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
               <label style="font-size:12px; color:#fbbf24; font-weight:700; display:flex; align-items:center; gap:6px; cursor:pointer;">
-                <input type="checkbox" id="setting-quiet-hours-enabled">
+                <input type="checkbox" id="setting-quiet-hours-enabled" onchange="this.dataset.dirty=\'true\'">
                 ${svgIcon('moon', 14)}
                 <span>تفعيل ساعات الصمت الليلي (كتم النشر التلقائي أثناء نوم المتابعين)</span>
               </label>
@@ -1187,12 +1193,12 @@ ${DASHBOARD_CSS}
             <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
               <div class="form-group" style="margin-bottom:0;">
                 <label class="form-label" style="font-size:11px;">بداية الصمت الليلي:</label>
-                <input type="time" id="setting-quiet-hours-start" class="form-input font-num" value="01:00">
+                <input type="time" id="setting-quiet-hours-start" class="form-input font-num" value="01:00" oninput="this.dataset.dirty=\'true\'">
                 <div style="font-size:10px; color:#64748b; margin-top:2px;">بدء حظر إرسال الإشعارات التلقائية للمتابعين</div>
               </div>
               <div class="form-group" style="margin-bottom:0;">
                 <label class="form-label" style="font-size:11px;">انتهاء الصمت الليلي (استئناف النشر):</label>
-                <input type="time" id="setting-quiet-hours-end" class="form-input font-num" value="08:30">
+                <input type="time" id="setting-quiet-hours-end" class="form-input font-num" value="08:30" oninput="this.dataset.dirty=\'true\'">
                 <div style="font-size:10px; color:#64748b; margin-top:2px;">موعد استئناف النشر وإرسال النشرة الصباحية المجمعة</div>
               </div>
             </div>
@@ -1201,7 +1207,7 @@ ${DASHBOARD_CSS}
 
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <label style="font-size:12px; color:#38bdf8; display:flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="setting-smart-consolidated" checked>
+              <input type="checkbox" id="setting-smart-consolidated" checked onchange="this.dataset.dirty=\'true\'">
               <span>تفعيل الدمج التلقائي الذكي في منشور موحد وأنيق</span>
             </label>
 

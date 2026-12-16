@@ -55,8 +55,27 @@ function getOrCreateJob(id: string, name: string): WorkerJob {
 /**
  * Returns current status and metrics of all registered worker background jobs.
  */
-export function getWorkerJobsStatus(): WorkerJob[] {
-  return Array.from(jobRegistry.values());
+export function getWorkerJobsStatus(): Omit<WorkerJob, 'activeController'>[] {
+  // Plain copies: the live objects carry an AbortController and mutate
+  // under the reader, so the dashboard could render a half-updated row.
+  return Array.from(jobRegistry.values()).map(({ activeController, ...job }) => ({ ...job }));
+}
+
+// Jobs the dashboard lists before their first run, so an idle-but-scheduled
+// job never looks missing. Names must match the runJobSafely call sites.
+export const KNOWN_JOBS: ReadonlyArray<readonly [string, string]> = [
+  ['connection_monitor', 'مراقبة وإعادة الاتصال بالتيليجرام والواتساب'],
+  ['memory_watchdog', 'مراقبة استهلاك الذاكرة'],
+  ['user_logs_cleanup', 'تنظيف سجلات المستخدمين المؤقتة'],
+  ['database_cleanup', 'تنظيف البيانات القديمة وحفظ سجل الشهر'],
+  ['health_monitor', 'مراقب الصحة والنسخ الاحتياطي'],
+  ['rates_auto_refresh', 'تحديث أسعار العملات والمعادن ومزامنة Supabase'],
+  ['weekly_harvest', 'حصاد الأسبوع'],
+  ['local_db_cleanup', 'تنظيف قاعدة البيانات المحلية'],
+  ['telegram_morning_open', 'فتح تلغرام الصباحي'],
+];
+export function registerKnownJobs(): void {
+  for (const [id, name] of KNOWN_JOBS) getOrCreateJob(id, name);
 }
 
 /**
@@ -198,6 +217,30 @@ const activeIntervals: NodeJS.Timeout[] = [];
 let isTasksInitialized = false;
 let isMonitoringInitialized = false;
 
+/** One connection-monitor pass; shared by the interval and the dashboard. */
+export function runConnectionMonitorJob(): Promise<true | null> {
+  return runJobSafely('connection_monitor', 'مراقبة وإعادة الاتصال بالتيليجرام والواتساب', async () => {
+    if (!activeClient || !activeClient.connected) {
+      console.log("[Reconnector] Telegram disconnected or not initialized, attempting reconnect...");
+      await initializeTelegram();
+    }
+    if (hasSavedSession()) await whatsappManager.reconnectSavedSession();
+    return true as const;
+  }, { timeoutMs: 30000 });
+}
+
+/** One rates auto-refresh pass; shared by the interval and the dashboard. */
+export function runRatesAutoRefreshJob(): Promise<boolean | null> {
+  return runJobSafely('rates_auto_refresh', 'تحديث أسعار العملات والمعادن ومزامنة Supabase', async () => {
+    const parallelChanged = await fetchAutomaticTelegramRates();
+    const cblInfo = typeof getCblStatusInfo === 'function' ? getCblStatusInfo() : null;
+    const shouldCheckCbl = !cblInfo || (cblInfo.enabled && cblInfo.isInActiveWindow && !cblInfo.isTodayFetched);
+    const officialChanged = shouldCheckCbl ? await fetchOfficialRates() : false;
+    if (parallelChanged || officialChanged) console.log("[Auto-Refresh] Sources saved the updated rates.");
+    return Boolean(parallelChanged || officialChanged);
+  }, { timeoutMs: 90000 });
+}
+
 /**
  * Global connection reconnector monitoring for Telegram & WhatsApp
  */
@@ -208,18 +251,8 @@ export function startMonitoring() {
   }
   isMonitoringInitialized = true;
 
-  const interval = setInterval(async () => {
-    await runJobSafely('connection_monitor', 'مراقبة وإعادة الاتصال بالتيليجرام والواتساب', async () => {
-      // 1. Telegram Client Reconnect
-      if (!activeClient || !activeClient.connected) {
-        console.log("[Reconnector] Telegram disconnected or not initialized, attempting reconnect...");
-        await initializeTelegram();
-      }
-
-      // 2. WhatsApp Stealth Reconnect
-      if (hasSavedSession()) await whatsappManager.reconnectSavedSession();
-    }, { timeoutMs: 30000 });
-  }, 60 * 1000); // Memory-only checks while healthy; no price/database polling.
+  const interval = setInterval(() => { void runConnectionMonitorJob(); },
+    60 * 1000); // Memory-only checks while healthy; no price/database polling.
 
   activeIntervals.push(interval);
 }
@@ -233,6 +266,7 @@ export function initBackgroundTasks(port: number) {
     return;
   }
   isTasksInitialized = true;
+  registerKnownJobs();
 
   console.log("[WorkerTasks] Registering core background jobs & intervals...");
 
@@ -298,16 +332,8 @@ export function initBackgroundTasks(port: number) {
   activeIntervals.push(heapInterval);
 
   // 6. Core Currency Rates Auto-Refresh (Every 10 mins)
-  const ratesAutoRefreshInterval = setInterval(async () => {
-    await runJobSafely('rates_auto_refresh', 'تحديث أسعار العملات والمعادن ومزامنة Supabase', async () => {
-      const parallelChanged = await fetchAutomaticTelegramRates();
-      const cblInfo = typeof getCblStatusInfo === 'function' ? getCblStatusInfo() : null;
-      const shouldCheckCbl = !cblInfo || (cblInfo.enabled && cblInfo.isInActiveWindow && !cblInfo.isTodayFetched);
-      const officialChanged = shouldCheckCbl ? await fetchOfficialRates() : false;
-
-      if (parallelChanged || officialChanged) console.log("[Auto-Refresh] Sources saved the updated rates.");
-    }, { timeoutMs: 90000 }); // 90 seconds timeout for full scraper cycle
-  }, 10 * 60 * 1000);
+  const ratesAutoRefreshInterval = setInterval(() => { void runRatesAutoRefreshJob(); },
+    10 * 60 * 1000);
   activeIntervals.push(ratesAutoRefreshInterval);
 
   // 7. Start global reconnection monitoring

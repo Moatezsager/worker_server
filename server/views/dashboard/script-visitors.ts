@@ -19,7 +19,7 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
       if (visitorsLoaded && !force) return;
       visitorsLoaded = true;
       visitorsError('');
-      const results = await Promise.allSettled([loadVisitorMessages(), loadVisitorAnalytics(), loadVisitorTracking(), loadVisitorPush(), loadVisitorBroadcast(), loadVisitorRecords(), loadVisitorChanges(), loadVisitorErrorLogs(), loadWeeklyHarvest(), loadBotStatus(), loadApiStats(), loadWebOverview(), loadCblStatus(), loadWebReport(), loadLiveFeed()]);
+      const results = await Promise.allSettled([loadVisitorMessages(), loadVisitorAnalytics(), loadVisitorTracking(), loadVisitorPush(), loadVisitorBroadcast(), loadVisitorRecords(), loadVisitorChanges(), loadVisitorErrorLogs(), loadWeeklyHarvest(), loadBotStatus(), loadApiStats(), loadWebOverview(), loadCblStatus(), loadWebReport(), loadLiveFeed(), loadAdminDevices()]);
       const failed = results.find(r => r.status === 'rejected');
       if (failed) visitorsError(failed.reason && failed.reason.message ? failed.reason.message : 'تعذر جلب بعض بيانات الزوار.');
       startVisitorLiveTimer();
@@ -63,7 +63,7 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
       const messages = await webAdminFetch('messages?limit=50');
       visRequire(Array.isArray(messages));
       if (!messages.length) { box.innerHTML = '<div style="color:#64748b; font-size:12px;">لا رسائل زوار بعد.</div>'; return; }
-      const statusLabels = { new: 'جديدة', read: 'مقروءة', replied: 'تم الرد' };
+      const statusLabels = { new: 'جديدة', read: 'مقروءة', replied: 'تم الرد', sent_to_telegram: 'وصلت تلغرام', telegram_failed: 'تعذر إرسالها لتلغرام' };
       box.innerHTML = messages.map(m =>
         '<div style="border:1px solid #1e293b; border-radius:8px; padding:10px; margin-bottom:8px; font-size:12.5px;">' +
         '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;"><strong style="color:#e2e8f0;">' + escapeHtml(m.name || 'زائر') + '</strong>' +
@@ -523,7 +523,9 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
       const box = document.getElementById('visitors-push-status');
       const data = await webAdminFetch('push/status');
       visRequire(visIsObject(data));
-      box.textContent = 'اشتراكات Push مسجلة: ' + visCount(data.subscribers) + ' (اشتراكات متصفح، ليست أشخاصاً مؤكدين)' +
+      box.textContent = (data.degraded === true
+        ? 'تعذرت قراءة اشتراكات Push من قاعدة البيانات؛ العدد غير مؤكد والإرسال موقوف حتى تعود القراءة'
+        : 'اشتراكات Push مسجلة: ' + visCount(data.subscribers) + ' (اشتراكات متصفح، ليست أشخاصاً مؤكدين)') +
         (data.sending === true ? ' · يوجد إرسال جارٍ الآن' : data.sending === false ? '' : ' · حالة الإرسال غير معروفة');
     }
     async function sendVisitorPush() {
@@ -541,7 +543,14 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
     async function loadVisitorBroadcast() {
       const summaryBox = document.getElementById('visitors-broadcast-summary');
       const logBox = document.getElementById('visitors-broadcast-log');
-      const [summary, page] = await Promise.all([webAdminFetch('broadcast-log/summary'), webAdminFetch('broadcast-log?limit=25')]);
+      // Publishing and its log live in Worker; Dollar's local copy is stale.
+      const workerFetch = async path => {
+        const res = await fetch('/api/dashboard/' + path, { cache: 'no-store' });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || data === null) throw new Error('تعذر جلب سجل النشر من Worker.');
+        return data;
+      };
+      const [summary, page] = await Promise.all([workerFetch('broadcast-log/summary'), workerFetch('broadcast-log?limit=25')]);
       visRequire(visIsObject(summary) && visIsObject(page) && Array.isArray(page.rows));
       summaryBox.textContent = 'آخر 24 ساعة: ' + visCount(summary.successful24h) + ' ناجح من ' + visCount(summary.total24h) +
         (visIsNum(summary.successRate24h) && Number(summary.successRate24h) >= 0 && Number(summary.successRate24h) <= 100

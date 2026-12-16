@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const esbuild = require('esbuild');
 const root = path.resolve(__dirname, '..');
 const silent = { log() {}, warn() {}, error() {} };
-const noopDb = { prepare: () => ({ get() {}, all: () => [], run: () => ({ changes: 0 }) }), transaction: fn => fn, exec() {} };
+const noopDb = { prepare: () => ({ get() {}, all: () => [], run: () => ({ changes: 0 }) }), transaction: fn => fn, exec() {}, pragma() {} };
 function fixture() {
   let clock = Date.parse('2026-10-12T10:00:00Z');
   class Clock extends Date {
@@ -37,6 +37,10 @@ function fixture() {
         // GramJS loads lazily through one loader requiring all subpaths;
         // tests mock only the pieces they exercise.
         if (name === 'telegram' || name.startsWith('telegram/')) return {};
+        // tasks.scheduler (job registry) transitively imports db.ts; fixtures
+        // never touch a real database, so a no-op constructor suffices.
+        if (name === 'better-sqlite3') return class { constructor() { return noopDb; } };
+        if (name === '@supabase/supabase-js') return { createClient: () => fakeSupabase(() => ({ data: [], error: null })) };
         if (name === '../utils/logger') return logger;
         if (name === './utils/helpers') return load('server/utils/helpers.ts');
         if (name === './rate-history-archive.service') return { archiveOldRateHistory: async () => ({ summarized_days: 0, removed: {} }) };
@@ -53,7 +57,9 @@ function fixture() {
           sendTestAlert: async () => true,
           checkHealth: async () => ({ issues: [], alerted: 0, recovered: [] })
         } };
-        if (['crypto', 'path'].includes(name)) return require(name);
+        if (['crypto', 'path', 'fs', 'os', 'util', 'events', 'stream', 'buffer', 'url', 'zlib',
+             'node:crypto', 'node:path', 'node:fs', 'node:os', 'node:util', 'node:events',
+             'node:stream', 'node:buffer', 'node:url', 'node:zlib'].includes(name)) return require(name);
         if (name.startsWith('./') || name.startsWith('../')) {
           const resolved = path.resolve(path.dirname(filename), name);
           for (const candidate of [resolved + '.ts', resolved + '/index.ts']) {

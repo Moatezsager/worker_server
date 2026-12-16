@@ -64,7 +64,10 @@ router.get("/refresh-parallel", cronParallelLimiter, async (req: express.Request
       details: {
         duration_ms: duration,
         parallel_usd: newUsd,
-        last_sync: new Date().toISOString()
+        // Only a real update moves last_sync; otherwise report the last
+        // actual price update instead of stamping "now" on a no-op.
+        last_sync: parallelUpdate === true ? new Date().toISOString()
+          : (rates.lastUpdated || null)
       }
     });
   } catch (err) {
@@ -112,11 +115,15 @@ router.get("/refresh-official", cronOfficialLimiter, async (req: express.Request
     
     res.status(200).json({ 
       success: true, 
-      message: "Official data updated and synced with database",
+      message: officialUpdate === true
+        ? "Official data updated and synced with database"
+        : "Server active & alive. No official update (outside window, already fetched today, or unchanged).",
+      updated: officialUpdate === true,
       details: {
         duration_ms: duration,
         official_usd: newOfficial,
-        last_sync: new Date().toISOString()
+        last_sync: officialUpdate === true ? new Date().toISOString()
+          : (rates.lastUpdated || null)
       }
     });
   } catch (err: any) {

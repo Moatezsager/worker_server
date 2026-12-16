@@ -348,6 +348,8 @@ class WhatsAppManager {
   private activeChats = new Set<string>();
   private chatNamesCache = new Map<string, string>();
   private knownChats = new Map<string, WhatsAppChatSummary>();
+  private groupsFetchedAt = 0;
+  private groupsFetchPromise: Promise<void> | null = null;
   private isInitializing = false;
   private reconnectAttempts = 0;
   private autoReconnectBlocked = false;
@@ -405,6 +407,23 @@ class WhatsAppManager {
     return [...sources.values()];
   }
 
+  // Display caches only: source eligibility is decided by JID suffix, never
+  // by presence here, so capping them cannot drop an automatic source.
+  private capDisplayCaches(): void {
+    const MAX = 500;
+    while (this.knownChats.size > MAX) {
+      const oldest = this.knownChats.keys().next().value as string;
+      this.knownChats.delete(oldest);
+      this.chatNamesCache.delete(oldest);
+    }
+    while (this.chatNamesCache.size > MAX) {
+      this.chatNamesCache.delete(this.chatNamesCache.keys().next().value as string);
+    }
+    while (this.activeChats.size > MAX) {
+      this.activeChats.delete(this.activeChats.values().next().value as string);
+    }
+  }
+
   private rememberChats(chats: { id?: string; name?: string | null; subject?: string }[]): void {
     for (const chat of chats) {
       if (!isAutomaticWhatsAppSource(chat.id)) continue;
@@ -418,6 +437,7 @@ class WhatsAppManager {
         messagesCount: previous?.messagesCount || 0, lastMessageTime: previous?.lastMessageTime || null,
         lastSnippet: previous?.lastSnippet || '', isReadable: true, participantsCount: previous?.participantsCount });
     }
+    this.capDisplayCaches();
   }
 
   public async reconnectSavedSession(): Promise<void> {
@@ -880,6 +900,7 @@ class WhatsAppManager {
     this.lastMessageTime = new Date().toISOString();
 
     this.activeChats.add(remoteJid);
+    this.capDisplayCaches();
 
     const chatName = this.chatNamesCache.get(remoteJid) ||
       (remoteJid.endsWith('@g.us') ? 'مجموعة واتساب' : remoteJid.endsWith('@newsletter') ? 'قناة واتساب' : msg.pushName ? `محادثة (${msg.pushName})` : 'محادثة خاصة');
@@ -919,33 +940,42 @@ class WhatsAppManager {
     }
   }
 
-  public async getReachableChats(): Promise<WhatsAppChatSummary[]> {
+  public async getReachableChats(force = false): Promise<WhatsAppChatSummary[]> {
     const socket = this.sock;
-    if (this.sock && this.status === 'connected') {
-      try {
-        const groups = await socket!.groupFetchAllParticipating();
-        if (groups && this.sock === socket && this.status === 'connected') {
-          for (const jid in groups) {
-            const g = groups[jid];
-            const existing = this.knownChats.get(jid);
-            this.knownChats.set(jid, {
-              id: jid,
-              name: g.subject || existing?.name || 'مجموعة تجار أسعار',
-              type: 'group',
-              messagesCount: existing?.messagesCount || 0,
-              lastMessageTime: existing?.lastMessageTime || null,
-              lastSnippet: existing?.lastSnippet || 'متصل وقابل للقراءة بنجاح',
-              isReadable: true,
-              participantsCount: g.participants ? g.participants.length : undefined
-            });
-            if (g.subject) {
-              this.chatNamesCache.set(jid, g.subject);
+    if (socket && this.status === 'connected') {
+      const fresh = Date.now() - this.groupsFetchedAt < 60_000;
+      if (force || !fresh) {
+        // Coalesce concurrent tab opens into one group fetch; a forced
+        // refresh reports failure instead of dressing the cache as a sync.
+        if (!this.groupsFetchPromise) {
+          this.groupsFetchPromise = (async () => {
+            const groups = await socket.groupFetchAllParticipating();
+            if (this.sock !== socket || this.status !== 'connected') return;
+            for (const jid in groups) {
+              const g = groups[jid];
+              const existing = this.knownChats.get(jid);
+              this.knownChats.set(jid, {
+                id: jid,
+                name: g.subject || existing?.name || 'مجموعة تجار أسعار',
+                type: 'group',
+                messagesCount: existing?.messagesCount || 0,
+                lastMessageTime: existing?.lastMessageTime || null,
+                lastSnippet: existing?.lastSnippet || 'متصل وقابل للقراءة بنجاح',
+                isReadable: true,
+                participantsCount: g.participants ? g.participants.length : undefined
+              });
+              if (g.subject) this.chatNamesCache.set(jid, g.subject);
             }
-          }
+            this.capDisplayCaches();
+            this.groupsFetchedAt = Date.now();
+          })().finally(() => { this.groupsFetchPromise = null; });
         }
-      } catch (err) {
-        console.warn('[WhatsApp] groupFetchAllParticipating warning:', err);
+        if (force) await this.groupsFetchPromise;
+        else await this.groupsFetchPromise.catch(err =>
+          console.warn('[WhatsApp] groupFetchAllParticipating warning:', err));
       }
+    } else if (force) {
+      throw new Error('واتساب غير متصل');
     }
     return Array.from(this.knownChats.values()).sort((a, b) => {
       const aTime = a.lastMessageTime ? new Date(a.lastMessageTime).getTime() : 0;

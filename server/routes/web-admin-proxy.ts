@@ -97,8 +97,14 @@ export async function webAdminProxyHandler(req: Request, res: Response): Promise
     res.status(503).json({ success: false, error: "عنوان موقع الزوار المضبوط في Worker غير صالح." });
     return;
   }
-  const query = new URLSearchParams(req.query as Record<string, string>).toString();
-  if (query) target.search = query;
+  // Only scalar query values cross the proxy; nested/array values would
+  // stringify into garbage ("[object Object]") upstream.
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(req.query)) {
+    if (typeof value === 'string') query.append(key, value);
+    else if (Array.isArray(value)) value.forEach(item => { if (typeof item === 'string') query.append(key, item); });
+  }
+  if (query.toString()) target.search = query.toString();
 
   try {
     const upstream = await fetch(target, {
@@ -109,9 +115,15 @@ export async function webAdminProxyHandler(req: Request, res: Response): Promise
         "User-Agent": "Dollar-Price-Worker/1.0",
       },
       body: req.method === "GET" || req.method === "DELETE" ? undefined : JSON.stringify(req.body || {}),
+      // Never follow a redirect with the internal secret attached.
+      redirect: "error",
       signal: AbortSignal.timeout(webAdminProxyTimeoutMs(path)),
     });
     const text = await upstream.text();
+    if (text.length > 12 * 1024 * 1024) {
+      res.status(502).json({ success: false, error: "رد موقع الزوار أكبر من الحد المسموح." });
+      return;
+    }
     res.status(upstream.status);
     res.setHeader("Content-Type", upstream.headers.get("content-type") || "application/json; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");

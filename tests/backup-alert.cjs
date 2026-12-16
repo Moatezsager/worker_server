@@ -55,9 +55,11 @@ function fakeClient(rowsByTable, latestRecordedAt) {
     from(table) {
       const query = { table, op: 'select', filters: {} };
       const chain = {};
-      for (const method of ['select', 'insert', 'upsert', 'eq', 'gte', 'in', 'order', 'limit', 'maybeSingle', 'abortSignal']) {
+      for (const method of ['select', 'insert', 'upsert', 'eq', 'gte', 'in', 'order', 'limit', 'range', 'maybeSingle', 'abortSignal']) {
         chain[method] = (...args) => {
           if (method === 'eq') query.filters[args[0]] = args[1];
+          if (method === 'range') query.range = args;
+          if (method === 'limit') query.limit = args[0];
           if (['insert', 'upsert'].includes(method)) { query.op = method; query.payload = args[0]; }
           return chain;
         };
@@ -70,7 +72,10 @@ function fakeClient(rowsByTable, latestRecordedAt) {
         if (table === 'parallel_rates' && latestRecordedAt && !rowsByTable.__fullParallel) {
           return { data: [{ recorded_at: latestRecordedAt }], error: null };
         }
-        return { data: rowsByTable[table] || [], error: null };
+        let rows = rowsByTable[table] || [];
+        if (query.range) rows = rows.slice(query.range[0], query.range[1] + 1);
+        else if (query.limit) rows = rows.slice(0, query.limit);
+        return { data: rows, error: null };
       }).then(ok, bad);
       return chain;
     }
@@ -237,6 +242,23 @@ async function main() {
   assert.deepEqual(peerCheck.recovered, ['web_down']);
   assert.equal(peerAlerts.length, 2, 'one down alert + one recovery');
   assert.equal(peerMonitor.status().peerOk, true);
+
+  // 7) Pagination: 2,500 rows are read fully across 1,000-row pages, and
+  // a table beyond its cap reports truncation instead of silent loss.
+  for (const [rows, expectWarning] of [[2500, false], [3001, true]]) {
+    const bigTables = { __config: {}, __serverConfig: [], parallel_rates: Array.from({ length: rows }, (_, i) => ({ id: i, recorded_at: '2026-12-16T09:00:00Z' })) };
+    const captions = [];
+    const bigService = svc.createBackupAlertService({
+      client: fakeClient(bigTables, null),
+      config: { telegramBotToken: SECRET, telegramAdminChatId: '424242' },
+      fetchImpl: async (url, options) => { captions.push(options.body.get('caption')); return { json: async () => ({ ok: true }) }; },
+      now: () => now, log: () => {}
+    });
+    const big = await bigService.runBackup('manual');
+    assert.equal(big.ok, true);
+    assert.equal(big.counts.parallel_rates, Math.min(rows, 3000));
+    assert.equal(captions[0].includes('تحذير'), expectWarning, 'truncation warning surfaces in the caption');
+  }
 
   console.log(`backup-alert: PASS (fake backup ${result.size} bytes, monitor 96 checks/day)`);
 }

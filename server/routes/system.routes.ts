@@ -50,7 +50,7 @@ router.get("/status", (req: express.Request, res: express.Response) => {
     uptime: Math.round((Date.now() - serverStartTime.getTime()) / 1000),
     telegramConnected: !!(activeClient && activeClient.connected),
     timestamp: new Date().toISOString(),
-    lastUpdated: rates?.lastUpdated || new Date().toISOString()
+    lastUpdated: rates?.lastUpdated || null
   });
 });
 
@@ -59,7 +59,8 @@ router.get("/telegram/status", requireAdmin, (req: express.Request, res: express
   const isConnected = !!(activeClient && activeClient.connected);
   const hasBotToken = !!((tgMgr && tgMgr.botToken) || appConfig.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN);
   res.json({
-    isConnected: isConnected || hasBotToken,
+    isConnected,
+    botConfigured: hasBotToken,
     isAuthRevoked: tgMgr ? tgMgr.isAuthRevoked : false,
     lastError: sanitizeErrorMessage(tgMgr?.lastError) || '',
     hasBotToken,

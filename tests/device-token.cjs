@@ -38,6 +38,21 @@ const fakeDb = {
 
   assert.equal(await svc.revokeDevice(created.deviceId), true, 'revoke succeeds');
   assert.equal(await svc.verifyDeviceToken(created.token), false, 'revoked token rejected');
+  assert.equal((await svc.listDevices()).length, 1, 'revoked device stays listed for audit');
+
+  // Remote registry is authoritative: an empty remote must not resurrect
+  // the stale local copy, and a failed remote save must not issue a token.
+  const remoteEmpty = {
+    from() { const q = { select: () => q, eq: () => q, abortSignal: () => q, maybeSingle: () => q,
+      upsert: () => q,
+      then: (ok, bad) => Promise.resolve(q.__upsert ? { error: { message: 'fixture failure' } } : { data: { value: '[]' }, error: null }).then(ok, bad) };
+      const up = q.upsert; q.upsert = () => { q.__upsert = true; return q; }; return q; }
+  };
+  const svc2 = fixture().load('server/services/device-token.service.ts',
+    { '../db': { db: fakeDb, supabase: remoteEmpty, supabaseKey: 'fixture' } },
+    { process: { env: { WORKER_INTERNAL_SECRET: 'test-secret-only' }, cwd: () => process.cwd() } });
+  assert.equal((await svc2.listDevices()).length, 0, 'empty remote registry wins over stale local copy');
+  assert.equal(await svc2.createDeviceToken('هاتف آخر'), null, 'failed remote save issues no token');
 
   console.log('PASS device-token: create, verify, tamper, hash-only storage, revoke');
 })().catch(err => { console.error(err); process.exit(1); });

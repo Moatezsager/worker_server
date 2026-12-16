@@ -1437,7 +1437,10 @@ test('Weekly scheduling waits until the complete Friday closes in Tripoli', asyn
     '../services/reporting.service': { broadcastWeeklyReport: async () => { if (++attempts < 3) throw Error('Web temporarily unavailable'); } },
     '../utils/helpers': { delay: async ms => waits.push(ms) },
     '../services/maintenance.service': { cleanupLocalDatabase() {} },
-    '../services/scraper.service': { fetchAutomaticTelegramRates: async () => { openings++; } }
+    '../services/scraper.service': { fetchAutomaticTelegramRates: async () => { openings++; } },
+    // Job registry only records status; mock it so the fixture does not drag
+    // the whole tasks/ingestion/db import chain into this scheduling test.
+    './tasks.scheduler': { registerKnownJobs() {}, runJobSafely: async (_id, _label, work) => { try { return await work(); } catch { return null; } } }
   });
   cron.initCronSchedulers(); cron.initCronSchedulers();
   assert.equal(scheduled.length, 3); assert.equal(scheduled[0].expression, '5 0 * * 6');

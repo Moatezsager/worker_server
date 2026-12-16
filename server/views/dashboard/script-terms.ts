@@ -340,6 +340,7 @@ export const SCRIPT_TERMS = `    // ─── Currency Terms & Extraction Settin
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            id: activeTestTerm.id,
             regex: activeTestTerm.regex,
             min: activeTestTerm.min,
             max: activeTestTerm.max,

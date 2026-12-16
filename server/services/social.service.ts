@@ -958,6 +958,12 @@ export function getBroadcastQueuePreview(): {
   }
 
   const sanitized = sanitizeBroadcastUpdates(rawQueuedItems, false);
+  if (!sanitized.length) {
+    return {
+      message: `⚠️ في الطابور ${rawQueuedItems.length} عنصر، لكنها كلها مستبعدة من النشر التلقائي حالياً (مثل سعر صكوك مطابق للكاش)؛ لن يُنشر منشور فارغ.`,
+      itemCount: 0, charactersCount: 0, linesCount: 0, items: []
+    };
+  }
   const message = formatSmartBroadcastMessage(sanitized);
 
   return {
@@ -1190,13 +1196,19 @@ let facebookReelBusy = false;
 let facebookReelLastAttempt = 0;
 let facebookReelLastPreview = 0;
 let facebookReelMessage = '';
+let facebookReelMessageDate = '';
+function setReelMessage(message: string) {
+  facebookReelMessage = message;
+  facebookReelMessageDate = getLibyaTimeInfo().dateStr;
+}
 
 export function getFacebookReelStatus() {
   const today = getLibyaTimeInfo().dateStr;
   const delivery = facebookReelDelivery?.date === today ? facebookReelDelivery.status : null;
   return { enabled: appConfig.facebookReelsEnabled === true, time: '20:00', busy: facebookReelBusy,
     delivery, reelId: delivery === 'posted' ? facebookReelDelivery?.reelId : undefined,
-    message: facebookReelMessage || (delivery === 'posted' ? 'نُشر ريلز اليوم.' :
+    message: (facebookReelMessageDate === today ? facebookReelMessage : '') ||
+      (delivery === 'posted' ? 'نُشر ريلز اليوم.' :
       delivery ? 'نتيجة نشر سابقة غير مؤكدة. راجع صفحة فيسبوك قبل إعادة النشر.' : '') };
 }
 
@@ -1208,7 +1220,7 @@ export function startFacebookReel(manual: boolean) {
     facebookReelDelivery?.date === local.dateStr && facebookReelDelivery.status !== 'posted') return false;
   facebookReelBusy = true;
   facebookReelLastAttempt = now;
-  facebookReelMessage = 'جارٍ تجهيز أحدث الأسعار وتوليد الريلز…';
+  setReelMessage('جارٍ تجهيز أحدث الأسعار وتوليد الريلز…');
   void publishFacebookReelJob(manual, local.dateStr);
   return true;
 }
@@ -1219,11 +1231,11 @@ export function startFacebookReelPreview() {
   const { dateStr } = getLibyaTimeInfo(new Date(now));
   facebookReelBusy = true;
   facebookReelLastPreview = now;
-  facebookReelMessage = 'جارٍ اختبار توليد الريلز…';
+  setReelMessage('جارٍ اختبار توليد الريلز…');
   void prepareScheduledReel(dateStr, () => {}).then(() => {
-    facebookReelMessage = `نجح اختبار توليد الريلز خلال ${Math.ceil((Date.now() - now) / 1000)} ثانية. لم يُنشر الفيديو.`;
+    setReelMessage(`نجح اختبار توليد الريلز خلال ${Math.ceil((Date.now() - now) / 1000)} ثانية. لم يُنشر الفيديو.`);
   }).catch(error => {
-    facebookReelMessage = sanitizeErrorMessage(error) || 'تعذر اختبار توليد الريلز.';
+    setReelMessage(sanitizeErrorMessage(error) || 'تعذر اختبار توليد الريلز.');
     addLog('warn', 'ريلز فيسبوك', facebookReelMessage, { date: dateStr, preview: true });
   }).finally(() => { facebookReelBusy = false; });
   return true;
@@ -1247,7 +1259,7 @@ async function publishFacebookReelJob(manual: boolean, date: string) {
     });
     revision = reel.revision;
     if (!canPublish()) throw new Error('انتهت نافذة النشر أو أُوقف النشر.');
-    facebookReelMessage = 'جارٍ رفع الريلز إلى فيسبوك…';
+    setReelMessage('جارٍ رفع الريلز إلى فيسبوك…');
     // Save the checkpoint before contacting Meta, to prevent a duplicate after restart.
     facebookReelDelivery = { date, revision, status: 'sending' };
     checkpointChanged = true;
@@ -1256,14 +1268,14 @@ async function publishFacebookReelJob(manual: boolean, date: string) {
     const result = await publishScheduledReel(reel.video, appConfig.facebookPageId!, appConfig.facebookAccessToken!,
       [reel.caption, reel.credit].filter(Boolean).join('\n\n'), canPublish, () => { publishing = true; });
     facebookReelDelivery = { date, revision, status: 'posted', reelId: result.id };
-    facebookReelMessage = 'تم إرسال الريلز للنشر على فيسبوك.';
+    setReelMessage('تم إرسال الريلز للنشر على فيسبوك.');
     persistBroadcastQueue(); await flushBroadcastQueueState();
     if (result.post_id) await addFacebookLinksComment(result.post_id, 'ملخص السوق');
     addLog('info', 'ريلز فيسبوك', facebookReelMessage, { date, manual });
   } catch (error) {
     facebookReelDelivery = publishing ? { date, revision, status: 'uncertain' } : previous;
-    facebookReelMessage = publishing ? 'تعذر تأكيد النشر. راجع صفحة فيسبوك قبل إعادة المحاولة.'
-      : sanitizeErrorMessage(error) || 'تعذر تجهيز الريلز.';
+    setReelMessage(publishing ? 'تعذر تأكيد النشر. راجع صفحة فيسبوك قبل إعادة المحاولة.'
+      : sanitizeErrorMessage(error) || 'تعذر تجهيز الريلز.');
     addLog('warn', 'ريلز فيسبوك', facebookReelMessage, { date, manual });
     if (checkpointChanged && ownsAccountLease()) { persistBroadcastQueue(); await flushBroadcastQueueState(); }
   } finally { facebookReelBusy = false; }
@@ -1572,7 +1584,21 @@ async function deliverQueuedUpdates(
         const headers = new Set(pending.map(([, item]) => item.headerTitle));
         const header = customHeaderTitle || (headers.size === 1 ? pending[0]?.[1].headerTitle : undefined);
         const sent = await executeBroadcast(pending.map(([, item]) => item), false, platform, true, isManual, header);
-        if (!sent) { failed = true; continue; }
+        if (!sent) {
+          // No platform accepted it (e.g. every item was sanitized out).
+          // Count the attempt so the watchdog cannot retry every 30s
+          // forever without ever reaching manual review.
+          failed = true;
+          for (const [, item] of pending) {
+            const attempt = (item.attempts?.[platform] || 0) + 1;
+            item.attempts = { ...item.attempts, [platform]: attempt };
+            item.retryAt = { ...item.retryAt, [platform]: Date.now() + RETRY_BASE_DELAY_MS * 2 ** Math.min(attempt - 1, 3) };
+            item.lastError = 'لم تقبل المنصة أي عنصر (استُبعدت العناصر عند فحص النشر أو الإعدادات غير مكتملة)';
+          }
+          persistBroadcastQueue();
+          await flushBroadcastQueueState();
+          continue;
+        }
         for (const [, item] of pending) item.delivered = { ...item.delivered, [platform]: true };
       } catch (err: any) {
         failed = true;
@@ -1742,8 +1768,10 @@ export async function broadcastRateChanges(
     if (existing) {
       smartBroadcastQueue.set(key, {
         ...existing,
-        manual: isManual,
-        targets,
+        // A newer automatic value must not drop a platform still owed the
+        // previous one, nor downgrade a manual item to automatic.
+        manual: existing.manual === true || isManual,
+        targets: [...new Set([...(existing.targets || []), ...targets])],
         headerTitle: customHeaderTitle,
         delivered: u.newVal === existing.newVal ? existing.delivered : {},
         attempts: u.newVal === existing.newVal ? existing.attempts : {},

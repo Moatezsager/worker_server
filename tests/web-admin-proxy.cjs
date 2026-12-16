@@ -90,6 +90,7 @@ async function main() {
   web.use(express.json());
   web.all('/api/internal/admin/*', (req, res) => {
     seen.push({ method: req.method, url: req.url, secret: req.headers['x-worker-secret'], ua: req.headers['user-agent'], body: req.body });
+    if (req.query.redirect) return res.redirect(302, 'https://example.invalid/steal');
     res.json({ success: true, from: 'web' });
   });
   const webServer = web.listen(0);
@@ -134,11 +135,18 @@ async function main() {
     assert.match(seen[0].ua, /Dollar-Price-Worker/);
     assert.deepEqual(seen[0].body, { status: 'read' });
 
+    const queried = await call('GET', '/api/dashboard/web/messages?a=1&a=2&b[x]=1', auth);
+    assert.equal(queried.status, 200);
+    assert.ok(seen.at(-1).url.includes('a=1&a=2'), 'array query values forwarded as repeats');
+    assert.ok(!seen.at(-1).url.includes('object'), 'nested query objects are dropped, not stringified');
+    const redirected = await call('GET', '/api/dashboard/web/messages?redirect=1', auth);
+    assert.notEqual(redirected.status, 200, 'proxy never follows redirects with the internal secret');
+
     delete process.env.WEB_SERVER_URL;
     const missing = await call('GET', '/api/dashboard/web/messages', auth);
     assert.equal(missing.status, 503, 'missing WEB_SERVER_URL must error clearly');
     assert.match(missing.json.error, /WEB_SERVER_URL/);
-    assert.equal(seen.length, 1, 'unconfigured proxy must not call Web');
+    assert.equal(seen.length, 3, 'unconfigured proxy must not call Web');
 
     console.log('PASS web-admin-proxy allowlist, auth, forwarding, missing config');
   } finally {

@@ -66,7 +66,13 @@ export const SCRIPT_RATES = `    // ─── Manual Batch Rates Entry & Intelli
 
       const currentParallel = (currentRates && currentRates.parallel) ? currentRates.parallel : {};
 
+      // A definition with no extraction term (e.g. GOLD_CAST_21) would be
+      // auto-selected from its stored price and make the server reject the
+      // whole batch; only offer codes the server actually accepts.
+      const termIds = Array.isArray(currentTerms) && currentTerms.length
+        ? new Set(currentTerms.map(t => String(t.id).toUpperCase())) : null;
       for (const def of defs) {
+        if (termIds && !termIds.has(def.code.toUpperCase())) continue;
         seenCodes.add(def.code.toUpperCase());
         const curVal = Number(currentParallel[def.code] || currentParallel[def.code.toLowerCase()] || 0);
         batchItemsState.push({
