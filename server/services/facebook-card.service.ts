@@ -23,7 +23,6 @@ import { getLibyaTimeInfo } from '../utils/helpers';
 
 let cachedFontFiles: string[] | null = null;
 let editorialFontFamily = 'Cairo';
-let brandLogo: string | null = null;
 let cachedCard: { key: string; revision: string; caption: string; image: Buffer } | null = null;
 
 function escapeXml(value: string): string {
@@ -43,7 +42,7 @@ function ensureEditorialFonts(): string[] {
     cachedFontFiles = privateFonts;
   } else {
     editorialFontFamily = 'Cairo';
-    cachedFontFiles = [path.resolve('assets/reel-fonts/Cairo.ttf')];
+    cachedFontFiles = [path.resolve('assets/reel-fonts/Cairo.ttf'), path.resolve('assets/reel-fonts/Alexandria.ttf')];
   }
   return cachedFontFiles;
 }
@@ -77,21 +76,22 @@ function getRateItem(id: string, label: string, decimals = 2): CardItem | null {
 
 const cardWidth = 1600;
 const outputWidth = 1920;
-const margin = 104;
-const gap = 20;
+const margin = 110;
 const green = '#0B3D2E';
-const ivory = '#FAF8F3';
+const paper = '#F4F5F1';
 const gold = '#B6A343';
-const rule = '#436D60';
+const muted = '#7A877F';
+const divider = '#D9DDD5';
 const originalRevisionOrder = ['USD', 'USD_CHECKS', 'EUR', 'GBP', 'TND', 'EGP', 'TRY', 'AED',
   'GOLD_SCRAP_18', 'GOLD_SCRAP_21', 'GOLD_CAST_18', 'SILVER_CAST_1000'];
 const quoteClock = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
 });
 
-function cardText(x: number, y: number, size: number, value: string, fill: string, anchor = 'end', weight = 400) {
+function cardText(x: number, y: number, size: number, value: string, fill: string, anchor = 'end', weight = 400, family = '') {
   return '<text x="' + x + '" y="' + y + '" text-anchor="' + anchor + '" font-size="' + size +
-    '" font-weight="' + weight + '" fill="' + fill + '">' + escapeXml(value) + '</text>';
+    '" font-weight="' + weight + '" fill="' + fill + '"' +
+    (family ? ' font-family="' + family + '"' : '') + '>' + escapeXml(value) + '</text>';
 }
 
 interface CardSection {
@@ -100,92 +100,106 @@ interface CardSection {
   items: CardItem[];
 }
 
-function buildMarketCardSvg(sections: CardSection[], dateDisplay: string, timeDisplay: string, officialUsd: number | null) {
-  if (brandLogo === null) {
-    brandLogo = fs.readFileSync(path.resolve('assets/brand-logo.png')).toString('base64');
-  }
+function percentText(item: CardItem): { text: string; color: string } {
+  if (!item.prevPrice) return { text: '0.00%', color: muted };
+  const pct = (item.price - item.prevPrice) / item.prevPrice * 100;
+  if (Math.abs(pct) < 0.005) return { text: '0.00%', color: '#2E7D5B' };
+  // A rising parallel price is the costly direction for the dinar: red up,
+  // green down, exactly as the owner's chosen sample reads.
+  return { text: (pct > 0 ? '+' : '-') + Math.abs(pct).toFixed(2) + '%', color: pct > 0 ? '#B3261E' : '#2E7D5B' };
+}
 
+function socialFooter(y: number, right: number) {
+  const fbX = right - 26;
+  const fb = '<circle cx="' + fbX + '" cy="' + y + '" r="26" fill="' + green + '"/>' +
+    cardText(fbX, y + 14, 36, 'f', paper, 'middle', 700) +
+    cardText(fbX - 44, y + 11, 32, 'مؤشر الدينار', green, 'end', 700);
+  const tgX = margin + 26;
+  const tg = '<circle cx="' + tgX + '" cy="' + y + '" r="26" fill="' + green + '"/>' +
+    '<path d="M' + (tgX - 13) + ' ' + (y + 1) + 'L' + (tgX + 15) + ' ' + (y - 12) +
+    'L' + (tgX + 7) + ' ' + (y + 14) + 'L' + (tgX + 1) + ' ' + (y + 5) +
+    'L' + (tgX - 6) + ' ' + (y + 11) + 'L' + (tgX - 4) + ' ' + (y + 2) + 'Z" fill="' + paper + '"/>' +
+    cardText(margin + 66, y + 11, 30, 't.me/lydollar', green, 'start', 700);
+  const centre = cardText(cardWidth / 2, y + 10, 27, 'أسعار السوق الموازي — طرابلس', muted, 'middle');
+  return fb + tg + centre;
+}
+
+// The owner's chosen format: a quiet light bulletin. Name and date, one big
+// title, then sections of clean rows — name right, price left, change under
+// the price, hairline dividers — adapting from a single quote to a dense
+// two-column list without changing its character.
+function buildMarketCardSvg(sections: CardSection[], dateDisplay: string, timeDisplay: string, officialUsd: number | null) {
   const total = sections.reduce((sum, section) => sum + section.items.length, 0);
-  const dense = total > 5;
+  const dense = total > 12;
+  const single = total === 1;
   const columns = dense ? 2 : 1;
   const contentWidth = cardWidth - 2 * margin;
   const right = cardWidth - margin;
-  const tile = (contentWidth - gap * (columns - 1)) / columns;
-  const rowHeight = dense ? 126 : 184;
-  let y = dense ? 628 : 638;
+  const colGap = 72;
+  const colWidth = (contentWidth - colGap * (columns - 1)) / columns;
+  const rowHeight = single ? 344 : dense ? 108 : total <= 5 ? 156 : 134;
+  const priceSize = single ? 190 : dense ? 46 : total <= 5 ? 66 : 58;
+  const labelSize = single ? 62 : dense ? 34 : total <= 5 ? 48 : 44;
 
-  const groups = sections.map((section, sectionIndex) => {
-    const titleY = y - 38;
-    const ruleEnd = right - (section.title.length * 19 + 24);
-    let markup = '<path d="M' + margin + ' ' + (titleY - 11) + 'H' + ruleEnd + '" stroke="' + rule + '" stroke-width="3"/>' +
-      cardText(right, titleY, 36, section.title, '#C6B052', 'end', 700);
+  let y = 118;
+  let body =
+    cardText(right, y, 52, 'مؤشر الدينار', green, 'end', 700) +
+    '<circle cx="' + (right - 318) + '" cy="' + (y - 20) + '" r="11" fill="' + gold + '"/>' +
+    cardText(margin, y - 8, 34, dateDisplay, muted, 'start') +
+    cardText(margin, y + 34, 27, timeDisplay, muted, 'start');
+  y += 64;
+  body += '<path d="M' + margin + ' ' + y + 'H' + right + '" stroke="' + divider + '" stroke-width="2.5"/>';
+  y += 118;
+  const goldOnly = sections.length === 1 && sections[0].title.startsWith('الذهب');
+  body += cardText(right, y, 92, goldOnly ? 'الذهب اليوم' : 'أسعار اليوم', green, 'end', 700);
+  y += 58;
+
+  for (const section of sections) {
+    y += dense ? 44 : 56;
+    body += cardText(right, y, dense ? 32 : 38, section.title, gold, 'end', 700);
+    y += dense ? 26 : 34;
+    body += '<path d="M' + margin + ' ' + y + 'H' + right + '" stroke="' + divider + '" stroke-width="2.5"/>';
+    const rows = Math.ceil(section.items.length / columns);
     section.items.forEach((item, index) => {
-      const x = right - tile - (index % columns) * (tile + gap);
-      const top = y + Math.floor(index / columns) * (rowHeight + gap);
-      const labelRight = x + tile - (dense ? 24 : 28);
-      const baseline = top + (dense ? 73 : 102);
-      const small = dense ? 19 : 25;
-      const detailY = baseline + (dense ? 25 : 38);
-      const diff = item.price - item.prevPrice;
-      const displayedDelta = Number(diff.toFixed(item.decimals));
-      const cash = item.id === 'USD';
-      const labelSize = dense ? (item.label.length > 20 ? 29 : 34) : 49;
+      const col = index % columns;
+      const row = Math.floor(index / columns);
+      const colRight = right - col * (colWidth + colGap);
+      const colLeft = colRight - colWidth;
+      const top = y + row * rowHeight;
+      const pct = percentText(item);
       const unit = /_(?:LIRA|MUJARA)_/.test(item.id) ? 'د.ل للقطعة' : section.unit;
-
-      markup += '<rect data-quote="' + item.id + '" x="' + x + '" y="' + top + '" width="' + tile +
-        '" height="' + rowHeight + '" rx="' + (dense ? 35 : 39) + '" fill="' + (cash ? gold : ivory) + '"/>' +
-        cardText(x + 27, baseline, dense ? 49 : 70, item.price.toFixed(item.decimals), green, 'start', 700) +
-        cardText(x + 27, detailY, small, unit, '#334D3D', 'start') +
-        cardText(labelRight, baseline - (dense ? 8 : 9), labelSize, item.label, green, 'end', 700);
-
-      if (item.changedAt) {
-        markup += cardText(labelRight, detailY - 7, small, 'آخر تغير', '#334D3D') +
-          cardText(labelRight - (dense ? 73 : 94), detailY - 7, small, quoteClock.format(new Date(item.changedAt)), '#334D3D');
-      }
-
-      if (displayedDelta) {
-        const up = displayedDelta > 0;
-        const label = (up ? '+' : '−') + String(Math.abs(displayedDelta));
-        const badgeWidth = (dense ? 34 : 44) + label.length * (dense ? 10 : 13);
-        const end = labelRight - (dense ? 138 : 180);
-        const left = end - badgeWidth;
-        const badgeY = detailY - (dense ? 28 : 35);
-        const color = up ? '#116040' : '#9E2D28';
-        const ax = left + (dense ? 10 : 12);
-        const ay = badgeY + (dense ? 13 : 17);
-        const triangle = up ? 'l6 10h-12z' : 'l6-10h-12z';
-        markup += '<rect x="' + left + '" y="' + badgeY + '" width="' + badgeWidth + '" height="' +
-          (dense ? 27 : 34) + '" rx="8" fill="' + (up ? '#DDF2E8' : '#F9E2DF') + '"/>' +
-          '<path d="M' + (ax + 6) + ' ' + (ay + (up ? -5 : 5)) + triangle + '" fill="' + color + '"/>' +
-          cardText(end - 9, detailY - 7, small, label, color, 'end', 700);
-      }
+      body += '<g data-quote="' + item.id + '">' +
+        cardText(colRight, top + (single ? 150 : dense ? 52 : 66), labelSize, item.label, green, 'end', single ? 700 : 400) +
+        (item.changedAt
+          ? cardText(colRight, top + (single ? 202 : dense ? 86 : 104), dense ? 21 : 24,
+              'آخر تغير ' + quoteClock.format(new Date(item.changedAt)), muted, 'end')
+          : '') +
+        cardText(colLeft, top + (single ? 196 : dense ? 56 : 70), priceSize,
+          /^(?:GOLD|SILVER)_/.test(item.id) && Number.isInteger(item.price)
+            ? String(item.price) : item.price.toFixed(item.decimals),
+          green, 'start', 800, 'Alexandria, Cairo, sans-serif') +
+        cardText(colLeft, top + (single ? 252 : dense ? 88 : 108), dense ? 23 : 27, pct.text, pct.color, 'start', 700) +
+        (single ? cardText(colLeft, top + 296, 27, unit, muted, 'start') : '') +
+        '</g>' +
+        '<path d="M' + colLeft + ' ' + (top + rowHeight) + 'H' + colRight + '" stroke="' + divider + '" stroke-width="2"/>';
     });
-    y += Math.ceil(section.items.length / columns) * (rowHeight + gap) + 98;
-    return '<g data-section="' + sectionIndex + '">' + markup + '</g>';
-  }).join('');
+    y += rows * rowHeight + (dense ? 18 : 26);
+  }
 
-  const footerTop = y - 80;
-  const referenceHeight = officialUsd === null ? 0 : 49;
-  const footerLine = footerTop + referenceHeight;
-  const height = footerLine + 225;
+  if (officialUsd !== null) {
+    y += 34;
+    body += cardText(right, y, 29, 'الدولار الرسمي  ·  ' + officialUsd.toFixed(4) + ' د.ل', muted, 'end');
+    y += 22;
+  }
+  y += 40;
+  const footerLine = y;
+  const height = footerLine + 118;
   return '<svg xmlns="http://www.w3.org/2000/svg" width="' + cardWidth + '" height="' + height +
     '" viewBox="0 0 ' + cardWidth + ' ' + height + '" data-layout="' + (dense ? 'two-columns' : 'one-column') + '">' +
-    '<rect width="' + cardWidth + '" height="' + height + '" fill="' + green + '"/>' +
-    '<svg x="550" y="43" width="500" height="260" viewBox="322 566 1356 705">' +
-    '<image width="2000" height="2000" href="data:image/png;base64,' + brandLogo + '"/></svg>' +
-    '<g font-family="' + editorialFontFamily + ', Cairo, sans-serif">' +
-    cardText(800, 402, 92, 'مؤشر الدينار', ivory, 'middle', 700) +
-    cardText(819, 482, 37, dateDisplay, '#D0BB63', 'start') +
-    cardText(789, 482, 35, timeDisplay, '#D0BB63') +
-    cardText(610, 482, 35, 'طرابلس', '#D0BB63') +
-    '<circle cx="804" cy="470" r="3" fill="#D0BB63"/><circle cx="630" cy="470" r="3" fill="#D0BB63"/>' +
-    groups +
-    (officialUsd !== null ? cardText(right, footerTop + 20, 25, 'الدولار الرسمي  ·  ' + officialUsd.toFixed(4) + ' د.ل', '#D3DFD8') : '') +
-    '<path d="M' + margin + ' ' + footerLine + 'H' + right + '" stroke="' + rule + '" stroke-width="3"/>' +
-    cardText(right, footerLine + 80, 40, 'مؤشر الدينار', ivory, 'end', 700) +
-    cardText(right, footerLine + 141, 30, 'تابع الأسعار والتحديثات', '#D3DFD8') +
-    cardText(margin, footerLine + 77, 30, 'facebook.com/libyaindex', '#D3DFD8', 'start') +
-    cardText(margin, footerLine + 140, 30, 't.me/libya_index_dollar', '#D3DFD8', 'start') +
+    '<rect width="' + cardWidth + '" height="' + height + '" fill="' + paper + '"/>' +
+    '<g font-family="' + editorialFontFamily + ', Cairo, sans-serif">' + body +
+    '<path d="M' + margin + ' ' + footerLine + 'H' + right + '" stroke="' + divider + '" stroke-width="2.5"/>' +
+    socialFooter(footerLine + 62, right) +
     '</g></svg>';
 }
 
@@ -232,9 +246,9 @@ export async function requestFacebookMarketCard(): Promise<
     getRateItem('USD', 'دولار كاش'), getRateItem('USD_CHECKS', 'دولار صكوك'),
     getRateItem('EUR', 'يورو'), getRateItem('GBP', 'جنيه إسترليني'),
     getRateItem('TND', 'دينار تونسي'), getRateItem('EGP', 'جنيه مصري', 4),
-    getRateItem('SAR', 'ريال سعودي'), getRateItem('AED', 'درهم إماراتي'),
-    getRateItem('TRY', 'ليرة تركية'), getRateItem('CNY', 'يوان صيني'),
-    getRateItem('JOD', 'دينار أردني'), getRateItem('BHD', 'دينار بحريني'),
+    getRateItem('TRY', 'ليرة تركية'), getRateItem('SAR', 'ريال سعودي'),
+    getRateItem('AED', 'درهم إماراتي'), getRateItem('JOD', 'دينار أردني'),
+    getRateItem('CNY', 'يوان صيني'), getRateItem('BHD', 'دينار بحريني'),
     getRateItem('KWD', 'دينار كويتي'), getRateItem('QAR', 'ريال قطري')
   ].filter(isTodayItem);
   const transfers = [
@@ -242,15 +256,15 @@ export async function requestFacebookMarketCard(): Promise<
   ].filter(isTodayItem);
   const metals = [
     getRateItem('GOLD_SCRAP_21', 'ذهب كسر 21'), getRateItem('GOLD_SCRAP_18', 'ذهب كسر 18'),
-    getRateItem('GOLD_CAST_21', 'ذهب مسبوك 21'), getRateItem('GOLD_CAST_18', 'ذهب مسبوك 18'),
-    getRateItem('GOLD_CAST_24', 'ذهب مسبوك 24'), getRateItem('SILVER_CAST_1000', 'مسبوك فضة'),
-    getRateItem('GOLD_EXT_21', 'ذهب خارجي 21'), getRateItem('GOLD_EXT_18', 'ذهب خارجي 18'),
-    getRateItem('GOLD_LIRA_8G', 'ليرة ذهب 8 غرام'), getRateItem('GOLD_LIRA_14G', 'ليرة ذهب 14 غرام'),
-    getRateItem('GOLD_MUJARA_14G', 'مجارة ذهب 14 غرام')
+    getRateItem('GOLD_CAST_24', 'ذهب مسبوك 24'), getRateItem('GOLD_CAST_21', 'ذهب مسبوك 21'),
+    getRateItem('GOLD_CAST_18', 'ذهب مسبوك 18'), getRateItem('GOLD_EXT_21', 'ذهب خارجي 21'),
+    getRateItem('GOLD_EXT_18', 'ذهب خارجي 18'), getRateItem('GOLD_LIRA_8G', 'ليرة ذهب 8 غرام'),
+    getRateItem('GOLD_LIRA_14G', 'ليرة ذهب 14 غرام'), getRateItem('GOLD_MUJARA_14G', 'مجارة ذهب 14 غرام'),
+    getRateItem('SILVER_CAST_1000', 'مسبوك فضة')
   ].filter(isTodayItem);
   const sections: CardSection[] = [
-    { title: 'العملات مقابل الدينار الليبي', unit: 'د.ل لكل وحدة', items: currencies },
-    { title: 'الحوالات مقابل الدينار الليبي', unit: 'د.ل لكل دولار', items: transfers },
+    { title: 'العملات', unit: 'د.ل لكل وحدة', items: currencies },
+    { title: 'الحوالات', unit: 'د.ل لكل دولار', items: transfers },
     { title: 'الذهب والمعادن', unit: 'د.ل للغرام', items: metals }
   ].filter(section => section.items.length > 0);
   const items = sections.flatMap(section => section.items);
@@ -278,19 +292,9 @@ export async function requestFacebookMarketCard(): Promise<
     .update(`${libya.dateStr}|${rateSignature}|${validOfficialUsd?.toFixed(4) || ''}`)
     .digest('hex');
 
-  const dateDisplay = now.toLocaleDateString('ar-LY-u-nu-latn', {
-    timeZone: 'Africa/Tripoli',
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
-  const timeDisplay = now.toLocaleTimeString('ar-LY-u-nu-latn', {
-    timeZone: 'Africa/Tripoli',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
-  });
+  const [yyyy, mm, dd] = libya.dateStr.split('-');
+  const dateDisplay = dd + ' · ' + mm + ' · ' + yyyy;
+  const timeDisplay = quoteClock.format(now) + ' طرابلس';
 
   const deltaSignature = items
     .map(i => `${i.id}:${i.prevPrice.toFixed(i.decimals)}:${i.changedAt || ''}`)
