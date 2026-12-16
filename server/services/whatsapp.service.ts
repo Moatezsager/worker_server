@@ -34,8 +34,38 @@ async function loadBaileys(): Promise<BaileysModule> {
   }
   return baileysModulePromise;
 }
-import QRCode from 'qrcode';
-import pino from 'pino';
+// QRCode (with pngjs) and pino load only when WhatsApp actually connects or
+// pairs, mirroring the Baileys lazy pattern above; idle boot skips both.
+type QrCodeModule = typeof import('qrcode');
+type PinoModule = typeof import('pino');
+let cachedQrCode: QrCodeModule | null = null;
+let cachedPino: PinoModule | null = null;
+async function loadQrCode(): Promise<QrCodeModule> {
+  if (!cachedQrCode) {
+    try {
+      if (typeof require === 'function') cachedQrCode = require('qrcode') as QrCodeModule;
+    } catch { /* fall through to native import() */ }
+    if (!cachedQrCode) {
+      const nativeImport = new Function('specifier', 'return import(specifier);') as (specifier: string) => Promise<any>;
+      const mod = await nativeImport('qrcode');
+      cachedQrCode = (mod.default ?? mod) as QrCodeModule;
+    }
+  }
+  return cachedQrCode;
+}
+async function loadPino(): Promise<PinoModule> {
+  if (!cachedPino) {
+    try {
+      if (typeof require === 'function') cachedPino = require('pino') as PinoModule;
+    } catch { /* fall through to native import() */ }
+    if (!cachedPino) {
+      const nativeImport = new Function('specifier', 'return import(specifier);') as (specifier: string) => Promise<any>;
+      const mod = await nativeImport('pino');
+      cachedPino = (mod.default ?? mod) as PinoModule;
+    }
+  }
+  return cachedPino;
+}
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
@@ -558,7 +588,7 @@ class WhatsAppManager {
       }
       const version = cachedBaileysVersion;
 
-      const logger = pino({ level: 'silent' });
+      const logger = (await loadPino())({ level: 'silent' });
 
       // Step 2: Clean up previous socket if exists before creating new one
       await this.teardownSocket(false);
@@ -622,7 +652,7 @@ class WhatsAppManager {
           this.status = 'scan_qr';
           this.lastError = null;
           try {
-            this.qrCodeUrl = await QRCode.toDataURL(qr, {
+            this.qrCodeUrl = await (await loadQrCode()).toDataURL(qr, {
               margin: 2,
               scale: 6,
               color: { dark: '#000000', light: '#ffffff' }

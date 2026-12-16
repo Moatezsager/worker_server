@@ -1,8 +1,24 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { Resvg } from '@resvg/resvg-js';
+import type { Resvg as ResvgClass } from '@resvg/resvg-js';
 import { rates } from '../state';
+
+// The native Resvg renderer loads only when a card is actually rendered
+// (a few times a day), not at boot; cached after the first render.
+let resvgClass: typeof ResvgClass | null = null;
+async function loadResvg(): Promise<typeof ResvgClass> {
+  if (!resvgClass) {
+    try {
+      if (typeof require === 'function') resvgClass = (require('@resvg/resvg-js') as typeof import('@resvg/resvg-js')).Resvg;
+    } catch { /* fall through to native import() */ }
+    if (!resvgClass) {
+      const nativeImport = new Function('specifier', 'return import(specifier);') as (specifier: string) => Promise<typeof import('@resvg/resvg-js')>;
+      resvgClass = (await nativeImport('@resvg/resvg-js')).Resvg;
+    }
+  }
+  return resvgClass;
+}
 import { getLibyaTimeInfo } from '../utils/helpers';
 
 let cachedFontFiles: string[] | null = null;
@@ -291,7 +307,7 @@ export async function requestFacebookMarketCard(): Promise<
 
   const fontFiles = ensureEditorialFonts();
   const svg = buildMarketCardSvg(sections, dateDisplay, timeDisplay, validOfficialUsd);
-  const resvg = new Resvg(svg, {
+  const resvg = new (await loadResvg())(svg, {
     fitTo: { mode: 'width', value: outputWidth },
     font: {
       fontFiles,

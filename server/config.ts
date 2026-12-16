@@ -189,10 +189,13 @@ export function refreshExtractionTerms(): Promise<void> {
   lastTermsRefresh = Date.now();
   termsRefresh = (async () => {
     try {
-      const { data, error } = await supabase.from('app_config').select('config').eq('id', 1).single();
+      // Fetch only the terms array, not the whole app_config row (channels,
+      // credentials and settings ride along in that JSON on every cycle).
+      const { data, error } = await supabase.from('app_config').select('terms:config->terms').eq('id', 1).single();
       if (error) throw error;
-      if (!Array.isArray(data?.config?.terms)) return;
-      const normalized = normalizeExtractionTerms(data.config.terms);
+      const terms = (data as any)?.terms ?? (data as any)?.config?.terms;
+      if (!Array.isArray(terms)) return;
+      const normalized = normalizeExtractionTerms(terms);
       const fingerprint = extractionTermsFingerprint(normalized);
       if (fingerprint === persistedTermsFingerprint &&
           fingerprint === extractionTermsFingerprint(appConfig.terms)) return;

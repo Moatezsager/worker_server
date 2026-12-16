@@ -1,7 +1,28 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import type { GoogleGenAI } from "@google/genai";
 import { createHash } from 'crypto';
 import { appConfig } from '../config';
 import { isNonPriceAnnouncement } from '../utils/helpers';
+
+// The Gemini SDK (~260KB bundled plus its auth library) loads only on the
+// first real AI extraction, mirroring the GramJS/Baileys lazy pattern, so
+// idle boot does not pay for a module used only when regex extraction fails.
+type GenAiModule = typeof import("@google/genai");
+let genAiModule: GenAiModule | null = null;
+let genAiPromise: Promise<GenAiModule> | null = null;
+async function loadGenAi(): Promise<GenAiModule> {
+  if (genAiModule) return genAiModule;
+  if (!genAiPromise) {
+    genAiPromise = (async () => {
+      try {
+        if (typeof require === 'function') return require("@google/genai") as GenAiModule;
+      } catch { /* fall through to native import() */ }
+      const nativeImport = new Function('specifier', 'return import(specifier);') as (specifier: string) => Promise<GenAiModule>;
+      return nativeImport("@google/genai");
+    })().then(mod => { genAiModule = mod; return mod; })
+      .catch(err => { genAiPromise = null; throw err; });
+  }
+  return genAiPromise;
+}
 
 const aiProcessedTexts = new Map<string, { code: string; value: number }[]>();
 let aiQuotaExceededUntil = 0;
@@ -9,9 +30,9 @@ let aiQuotaExceededUntil = 0;
 // every message; recreated only if the configured key changes.
 let cachedAiClient: GoogleGenAI | null = null;
 let cachedAiApiKey = '';
-function getAiClient(apiKey: string): GoogleGenAI {
+function getAiClient(apiKey: string, GoogleGenAIClass: GenAiModule['GoogleGenAI']): GoogleGenAI {
   if (!cachedAiClient || cachedAiApiKey !== apiKey) {
-    cachedAiClient = new GoogleGenAI({ apiKey, httpOptions: { timeout: 20000 } });
+    cachedAiClient = new GoogleGenAIClass({ apiKey, httpOptions: { timeout: 20000 } });
     cachedAiApiKey = apiKey;
   }
   return cachedAiClient;
@@ -81,7 +102,8 @@ ${text}
    - في هذه الحالة يجب عليك إرجاع مصفوفة فارغة [] فوراً دون استخراج أي عملة.`;
 
   try {
-    const ai = getAiClient(apiKey);
+    const { GoogleGenAI: GoogleGenAIClass, Type } = await loadGenAi();
+    const ai = getAiClient(apiKey, GoogleGenAIClass);
     const response = await ai.models.generateContent({
       model: "gemini-flash-latest",
       contents: prompt,
