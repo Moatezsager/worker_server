@@ -1,5 +1,7 @@
 // Dashboard client script: helpers, authenticated fetch, polling.
-// Extracted verbatim; concatenated in order by dashboard.html.ts.
+// Concatenated in order by dashboard.html.ts. Item names are injected
+// from dashboard/names.ts, the same source the server pre-render uses.
+import { DASHBOARD_NAMES } from './names';
 export const SCRIPT_CORE = `    function escapeHtml(value) {
       const span = document.createElement('span');
       span.textContent = String(value ?? '');
@@ -65,28 +67,5 @@ export const SCRIPT_CORE = `    function escapeHtml(value) {
     let lastWaStatus = 'disconnected';
     let toastTimer = null;
 
-    const NAMES = {
-      usd: 'الدولار الأمريكي (كاش)',
-      eur: 'اليورو الأوروبي',
-      gbp: 'الجنيه الإسترليني',
-      egp: 'الجنيه المصري',
-      tnd: 'الدينار التونسي',
-      try: 'الليرة التركية',
-      usd_checks: 'دولار الصكوك (طرابلس)',
-      usd_tr: 'دولار حوالات تركيا',
-      usd_ae: 'دولار حوالات دبي',
-      gold: 'ذهب كسر عيار 18',
-      gold_scrap_18: 'ذهب كسر 18',
-      gold_scrap_21: 'ذهب كسر 21',
-      gold_ext_18: 'ذهب خارجي 18',
-      gold_ext_21: 'ذهب خارجي 21',
-      gold_cast_18: 'سبائك عيار 18',
-      gold_cast_21: 'سبائك عيار 21',
-      gold_cast_24: 'سبائك عيار 24',
-      gold_lira_8g: 'ليرة ذهب (8غ)',
-      gold_lira_14g: 'ليرة ذهب (14غ)',
-      gold_mujara_14g: 'مجرية ذهب (14غ)',
-      silver_cast_1000: 'فضة سبائك 1000',
-      silver_scrap: 'فضة كسر (جرام)'
-    };
+    const NAMES = ${JSON.stringify(DASHBOARD_NAMES)};
 `;

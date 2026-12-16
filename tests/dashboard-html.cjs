@@ -24,4 +24,7 @@ const login = view.renderLoginHtml({});
 for (const code of scriptsOf(login)) new Function(code);
 assert.ok(login.includes('type="password"') || login.includes("type='password'"), 'login password field present');
 
+assert.equal((dashboard.match(/الدولار الأمريكي \(كاش\)/g) || []).length, 1, 'item names have a single source');
+assert.ok(dashboard.includes('ليرة ذهب (8 جرام)'), 'unified gram wording');
+assert.ok(!dashboard.includes('(8غ)'), 'diverged gram abbreviation removed');
 console.log('PASS dashboard-html: inline scripts parse, tabs and sections present');

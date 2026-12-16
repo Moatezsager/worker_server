@@ -1,3 +1,8 @@
+// MIRRORED FILE: byte-identical copy exists in the paired repository
+// (Dollar <-> worker_server) at the same path. The services deploy
+// independently on Render, so there is no shared package; change BOTH
+// copies and their tests in the same batch. See DUPLICATION-AR.md in
+// worker_server for the inventory and the shared-package plan.
 import path from "path";
 import fs from "fs";
 

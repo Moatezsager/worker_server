@@ -8,40 +8,17 @@ import { SCRIPT_ACCOUNTS } from './dashboard/script-accounts';
 import { SCRIPT_RATES } from './dashboard/script-rates';
 import { SCRIPT_RATES_TABLE } from './dashboard/script-rates-table';
 import { SCRIPT_TERMS } from './dashboard/script-terms';
+import { DASHBOARD_NAMES as NAMES } from './dashboard/names';
 
 export { renderLoginHtml } from './dashboard/login';
 export type { LoginHtmlOptions } from './dashboard/login';
 
 // Dashboard page assembly. Styles and client script live in ./dashboard/*
-// as verbatim text chunks (no interpolation), so the generated HTML is
-// byte-identical to the former single-file version. The body markup below
+// as text chunks; the only interpolation is the shared item names
+// (dashboard/names.ts), also used by the server pre-render below. The body markup below
 // stays here because it interpolates pre-rendered server values.
 
 export function renderDashboardHtml(initialState?: any): string {
-  const NAMES: Record<string, string> = {
-    usd: 'الدولار الأمريكي (كاش)',
-    eur: 'اليورو الأوروبي',
-    gbp: 'الجنيه الإسترليني',
-    egp: 'الجنيه المصري',
-    tnd: 'الدينار التونسي',
-    try: 'الليرة التركية',
-    usd_checks: 'دولار الصكوك (طرابلس)',
-    usd_tr: 'دولار حوالات تركيا',
-    usd_ae: 'دولار حوالات دبي',
-    gold: 'ذهب كسر عيار 18',
-    gold_scrap_18: 'ذهب كسر 18',
-    gold_scrap_21: 'ذهب كسر 21',
-    gold_ext_18: 'ذهب خارجي 18',
-    gold_ext_21: 'ذهب خارجي 21',
-    gold_cast_18: 'سبائك عيار 18',
-    gold_cast_21: 'سبائك عيار 21',
-    gold_cast_24: 'سبائك عيار 24',
-    gold_lira_8g: 'ليرة ذهب (8 جرام)',
-    gold_lira_14g: 'ليرة ذهب (14 جرام)',
-    gold_mujara_14g: 'مجرية ذهب (14 جرام)',
-    silver_cast_1000: 'فضة سبائك 1000',
-    silver_scrap: 'فضة كسر (جرام)'
-  };
 
   const METAL_KEYS = ['GOLD', 'GOLD_EXT_18', 'GOLD_EXT_21', 'GOLD_SCRAP_18', 'GOLD_SCRAP_21', 'GOLD_CAST_18', 'GOLD_CAST_21', 'GOLD_CAST_24', 'GOLD_LIRA_8G', 'GOLD_LIRA_14G', 'GOLD_MUJARA_14G', 'SILVER_CAST_1000', 'SILVER_SCRAP'];
 
