@@ -70,6 +70,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { db, supabase, supabaseKey } from '../db';
+import { encodeSecretString, decodeSecretString } from './secret-store';
 import { appConfig } from '../config';
 import type { WhatsAppSourceConfig } from '../types';
 import { processWhatsAppMessage, isWhatsAppFetchEnabled, setWhatsAppFetchEnabled } from './scraper.service';
@@ -185,9 +186,9 @@ async function backupAuthJob(): Promise<void> {
       db.transaction(() => {
         db.prepare('DELETE FROM whatsapp_auth').run();
         for (const file of Object.keys(bundle)) {
-          upsertStmt.run(file, bundle[file]);
+          upsertStmt.run(file, encodeSecretString(bundle[file]));
         }
-        db.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run('whatsapp_session_backup', JSON.stringify(bundle));
+        db.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run('whatsapp_session_backup', encodeSecretString(JSON.stringify(bundle)));
       })();
     } catch (dbErr) {}
 
@@ -202,7 +203,7 @@ async function backupAuthJob(): Promise<void> {
       try {
         const { error } = await supabase
           .from('server_config')
-          .upsert({ key: 'worker_whatsapp_auth', value: JSON.stringify(bundle), updated_at: new Date().toISOString() })
+          .upsert({ key: 'worker_whatsapp_auth', value: encodeSecretString(JSON.stringify(bundle)), updated_at: new Date().toISOString() })
           .abortSignal(AbortSignal.timeout(10000));
         if (error) {
           throw new Error('Checkpoint write failed');
@@ -256,7 +257,7 @@ async function restoreAuthJob(): Promise<boolean> {
     try {
       const row = db.prepare('SELECT value FROM server_config WHERE key = ?').get('whatsapp_session_backup') as {value: string} | undefined;
       if (row?.value) {
-        bundle = JSON.parse(row.value);
+        bundle = JSON.parse(decodeSecretString(row.value));
         if (!bundle?.['creds.json']) return false;
       }
     } catch {}
@@ -272,14 +273,14 @@ async function restoreAuthJob(): Promise<boolean> {
         throw new Error('Saved WhatsApp session is temporarily unavailable; retry before pairing.');
       }
       if (!error && data?.value) {
-        bundle = JSON.parse(data.value);
+        bundle = JSON.parse(decodeSecretString(data.value));
         if (!bundle?.['creds.json']) return false; // A private tombstone prevents restoring a logged-out legacy session.
       }
     }
     if (!bundle) {
       try {
         const row = db.prepare('SELECT value FROM server_config WHERE key = ?').get('whatsapp_session_backup') as {value: string} | undefined;
-        if (row?.value) bundle = JSON.parse(row.value);
+        if (row?.value) bundle = JSON.parse(decodeSecretString(row.value));
       } catch {}
     }
     bundle ||= appConfig.whatsappAuth;
@@ -308,7 +309,7 @@ export function hasSavedSession(): boolean {
   let cacheable = true;
   try {
     const row = db.prepare('SELECT value FROM server_config WHERE key = ?').get('whatsapp_session_backup') as {value: string} | undefined;
-    const bundle = row?.value ? JSON.parse(row.value) : undefined;
+    const bundle = row?.value ? JSON.parse(decodeSecretString(row.value)) : undefined;
     if (row?.value && !bundle?.['creds.json']) {
       result = false;
     } else if (fs.existsSync(path.join(AUTH_DIR, 'creds.json')) && isRegisteredSession(fs.readFileSync(path.join(AUTH_DIR, 'creds.json'), 'utf8'))) {

@@ -1,6 +1,7 @@
 import { loadGramJs } from './gramjs';
 import { appConfig } from '../config';
 import { db, supabase, supabaseKey } from '../db';
+import { encodeSecretString, decodeSecretString } from './secret-store';
 
 const SESSION_KEY = 'worker_telegram_auth';
 let lastCloudSession: string | null = null;
@@ -43,7 +44,7 @@ export async function saveTelegramSession(apiId: number, apiHash: string, sessio
   const operation = saving.catch(() => {}).then(async () => {
     const credentials = { apiId, apiHash: apiHash.trim(), sessionString: sessionString.trim() };
     await validate(credentials);
-    const value = JSON.stringify(credentials);
+    const value = encodeSecretString(JSON.stringify(credentials));
     if (lastCloudSession === value) { apply(credentials); return; }
     if (!supabase || !supabaseKey || supabaseKey.includes('dummy')) {
       throw new Error('Private Telegram session storage is unavailable.');
@@ -96,7 +97,7 @@ async function restoreSessionJob(): Promise<boolean> {
   if (version !== sessionVersion) return !!savedCredentials;
   if (!value && readFailed) throw new Error('Private checkpoint read failed');
   if (!value) return false;
-  const credentials = JSON.parse(value);
+  const credentials = JSON.parse(decodeSecretString(value));
   await validate(credentials);
   if (fromCloud) lastCloudSession = value;
   try { db.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run(SESSION_KEY, value); } catch {}

@@ -43,13 +43,23 @@ function loadService(remote, warnings) {
   const mod = { exports: {} };
   const db = { prepare: () => ({ get: () => undefined, all: () => [], run: () => ({ changes: 0 }) }), transaction: fn => fn, exec() {} };
   vm.runInNewContext(code, {
-    module: mod, exports: mod.exports, structuredClone, process: { env: {} },
+    module: mod, exports: mod.exports, structuredClone, process: { env: { CREDENTIAL_ENCRYPTION_KEY: 'fixture-encryption-key-0123456789abcdef' } },
     console: { log() {}, warn: (...a) => warnings.push(a.join(' ')), error() {} },
     require(name) {
       if (name === './db') return { db, supabase: remote.supabase, supabaseAnonKey: 'fixture', supabaseKey: 'fixture' };
       if (name === '../telegramClient') return {};
       if (name === './utils/helpers') return { getFacebookPostTimes: v => Array.isArray(v) && v.length === 3 ? v : ['14:00', '18:00', '22:00'] };
       if (name === 'crypto') return require('node:crypto');
+      if (name === './services/secret-store') {
+        const f = path.join(__dirname, '..', 'server', 'services', 'secret-store.ts');
+        const m = { exports: {} };
+        vm.runInNewContext(transformSync(fs.readFileSync(f, 'utf8'), { loader: 'ts', format: 'cjs', target: 'node20' }).code, {
+          module: m, exports: m.exports, Buffer, process: { env: { CREDENTIAL_ENCRYPTION_KEY: 'fixture-encryption-key-0123456789abcdef' } },
+          console: { warn() {}, log() {}, error() {} },
+          require: n => { if (n === 'crypto') return require('node:crypto'); throw Error('Unexpected dependency: ' + n); },
+        }, { filename: f });
+        return m.exports;
+      }
       throw Error('Unexpected dependency: ' + name);
     },
   }, { filename: file });
@@ -60,13 +70,22 @@ async function main() {
   const remote = fakeRemote({
     terms: [{ id: 'USD', name: 'Dollar', regex: 'USD (\\d+)', min: 1, max: 99, isInverse: false, flag: 'us' }],
     channels: ['fixture'], telegramAutoPost: false, enableUserTracking: true,
-    telegramPostChannel: 'old', customKey: 'keep', deletable: 'yes',
+    telegramPostChannel: 'old', customKey: 'keep', deletable: 'yes', telegramBotToken: 'fake-legacy-token',
   });
   const warnings = [];
   const a = loadService(remote, warnings);
   const b = loadService(remote, warnings);
   await a.loadConfigFromSupabase();
   await b.loadConfigFromSupabase();
+
+  // Legacy plaintext secret is read in memory and migrates encrypted on first save.
+  assert.equal(a.appConfig.telegramBotToken, 'fake-legacy-token');
+  assert.equal(await a.saveConfigToSupabase(a.appConfig), true);
+  assert.ok(remote.state.row.telegramBotToken.startsWith('enc:v1:'), 'legacy secret must encrypt on save');
+  assert.ok(!JSON.stringify(remote.state.row).includes('fake-legacy-token'));
+  const migratedCalls = remote.state.rpcCalls.length;
+  assert.equal(await a.saveConfigToSupabase(a.appConfig), true);
+  assert.equal(remote.state.rpcCalls.length, migratedCalls, 'unchanged encrypted secret must not re-patch');
 
   // Concurrent edits to different keys: both survive, patches carry one key each.
   a.appConfig.telegramAutoPost = true;
@@ -75,9 +94,10 @@ async function main() {
   assert.equal(remote.state.row.telegramAutoPost, true);
   assert.equal(remote.state.row.enableUserTracking, false);
   assert.equal(remote.state.row.customKey, 'keep');
-  assert.deepEqual(remote.state.rpcCalls.map(c => c.args.patch),
-    [{ telegramAutoPost: true }, { enableUserTracking: false }]);
-  assert.deepEqual(remote.state.rpcCalls.map(c => c.args.delete_keys), [[], []]);
+  const concurrent = remote.state.rpcCalls.slice(migratedCalls);
+  assert.equal(concurrent[0].args.patch.telegramAutoPost, true);
+  assert.equal(concurrent[1].args.patch.enableUserTracking, false);
+  assert.deepEqual(concurrent.map(c => c.args.delete_keys), [[], []]);
   assert.equal(remote.state.upserts.length, 0);
 
   // No change: no remote request at all.
