@@ -158,7 +158,8 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
       toggleBtn.textContent = visitorTrackingEnabled === false ? 'تفعيل تتبع الزوار' : 'إيقاف تتبع الزوار';
       const filtered = visitorLogs.filter(l =>
         (status === 'all' || Boolean(l.isOnline) === (status === 'online')) &&
-        [l.location, l.deviceName, l.deviceModel, l.browser, l.os, l.ip, deviceNames[l.deviceType]]
+        [l.location, l.locationCity, l.locationRegion, l.locationCountry, l.networkProvider,
+          l.deviceName, l.deviceModel, l.deviceVendor, l.browser, l.os, l.ip, l.currentPage, deviceNames[l.deviceType]]
           .some(v => String(v || '').toLowerCase().includes(search)));
       const time = l => { const t = new Date(l.last_active || l.timestamp || 0).getTime(); return Number.isFinite(t) ? t : 0; };
       filtered.sort((a, b) => sortBy === 'visits'
@@ -169,22 +170,40 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
         box.innerHTML = '<div class="vis-empty">' + (visitorLogs.length ? 'لا زوار مطابقين للبحث أو التصفية.' : 'لا اتصالات زوار مسجلة بعد.') + '</div>';
         return;
       }
+      const accuracyNames = { city: 'مدينة تقريبية من الشبكة (ليست GPS)', country: 'بلد تقريبي من الشبكة',
+        local: 'شبكة محلية', unavailable: 'غير متاح', limited: 'مؤجل بسبب حد الطلبات', pending: 'جارٍ التحديد' };
+      const pageNames = { '/': 'الرئيسية', '/api': 'المطورون', '/contact': 'تواصل', '/about': 'حول', '/privacy': 'الخصوصية', '/terms': 'الشروط' };
       box.innerHTML = filtered.slice(0, 100).map(l => {
         const name = l.deviceName || deviceNames[l.deviceType] || 'جهاز غير محدد';
-        const meta = [l.location || 'الموقع غير متاح', deviceNames[l.deviceType] || '', l.os || '', l.browser || '']
+        const place = [l.locationCity, l.locationRegion, l.locationCountry].filter(Boolean).join('، ') || l.location || 'الموقع غير متاح';
+        const meta = [place, deviceNames[l.deviceType] || '', l.os || '', l.browser || '']
           .filter(Boolean).map(escapeHtml).join(' · ');
+        const pages = Array.isArray(l.pages) && l.pages.length
+          ? l.pages.map(p => (pageNames[p.path] || p.path) + ' ×' + visNum(p.views)).join('، ') : 'غير متاح';
+        const row = (label, value) => '<div><dt>' + label + '</dt><dd dir="auto">' + escapeHtml(value || 'غير متاح') + '</dd></div>';
         return '<article class="vis-visitor"><div class="vis-visitor-top"><div style="min-width:0;">' +
           '<div class="vis-visitor-name" dir="auto">' + escapeHtml(name) + '</div>' +
           '<div class="vis-visitor-meta">' + meta + '<br>آخر نشاط: ' + escapeHtml(visDate(l.last_active || l.timestamp)) +
-          ' · مرات الاتصال: ' + visNum(l.visits) + '</div></div>' +
+          ' · زيارات: ' + visNum(l.visits) + ' · اتصالات: ' + visNum(l.connections ?? l.visits) +
+          (l.currentPage ? ' · الصفحة الحالية: ' + escapeHtml(pageNames[l.currentPage] || l.currentPage) : '') + '</div></div>' +
           '<span class="vis-status ' + (l.isOnline ? 'on' : 'off') + '">' + (l.isOnline ? 'متصل الآن' : 'غير متصل') + '</span></div>' +
           '<details><summary>تفاصيل الجهاز والشبكة</summary><dl>' +
-          '<div><dt>الطراز المبلّغ عنه</dt><dd dir="auto">' + escapeHtml(l.deviceModel || 'غير متاح') + '</dd></div>' +
-          '<div><dt>المتصفح</dt><dd dir="auto">' + escapeHtml(l.browser || 'غير متاح') + '</dd></div>' +
-          '<div><dt>نظام التشغيل</dt><dd dir="auto">' + escapeHtml(l.os || 'غير متاح') + '</dd></div>' +
+          row('الشركة / الطراز', [l.deviceVendor, l.deviceModel].filter(Boolean).join(' ')) +
+          row('نوع الجهاز', deviceNames[l.deviceType] || l.deviceType) +
+          row('نظام التشغيل', l.os) +
+          row('المتصفح', l.browserVersion ? (l.browserName || l.browser) + ' ' + l.browserVersion : l.browser) +
+          row('اللغة', l.language) +
+          row('حجم الشاشة', l.screenWidth && l.screenHeight ? l.screenWidth + '×' + l.screenHeight : '') +
+          row('المدينة / المنطقة / البلد', place) +
+          row('دقة الموقع', accuracyNames[l.locationAccuracy] || (l.locationStatus === 'approximate' ? accuracyNames.city : '')) +
+          row('مزود الشبكة', [l.networkProvider, l.networkAsn].filter(Boolean).join(' ')) +
           '<div><dt>عنوان الشبكة IP</dt><dd dir="ltr" style="text-align:right;">' + escapeHtml(l.ip || 'غير متاح') + '</dd></div>' +
-          '<div><dt>أول اتصال مسجل</dt><dd>' + escapeHtml(visDate(l.firstVisit)) + '</dd></div>' +
-          '<div><dt>آخر اتصال / انقطاع</dt><dd>' + escapeHtml(visDate(l.last_active || l.timestamp)) + '</dd></div>' +
+          row('الصفحات', pages) +
+          row('مشاهدات الصفحات', l.pageViews ? String(visNum(l.pageViews)) : '') +
+          '<div><dt>أول زيارة مسجلة</dt><dd>' + escapeHtml(visDate(l.firstVisit)) + '</dd></div>' +
+          '<div><dt>آخر زيارة</dt><dd>' + escapeHtml(visDate(l.lastVisit || l.timestamp)) + '</dd></div>' +
+          '<div><dt>آخر نشاط / انقطاع</dt><dd>' + escapeHtml(visDate(l.last_active || l.timestamp)) + '</dd></div>' +
+          row('اتصالات نشطة الآن', l.isOnline ? String(visNum(l.activeSockets || 1)) : '0') +
           '</dl></details></article>';
       }).join('') + (filtered.length > 100 ? '<div class="vis-empty">تُعرض أحدث 100 نتيجة؛ ضيّق البحث لعرض غيرها.</div>' : '');
     }
