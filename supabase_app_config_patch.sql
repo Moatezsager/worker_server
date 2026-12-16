@@ -1,3 +1,5 @@
+-- Canonical numbered chain: worker_server/supabase/migrations/0005_patch_app_config.sql
+-- See worker_server/supabase/migrations/README-AR.md for status. This file is kept for existing references.
 -- ترقيع ذري لإعدادات app_config: يدمج المفاتيح المتغيرة فقط ويحذف المطلوب،
 -- فلا يمسح حفظ خدمةٍ تعديلَ الخدمة الأخرى المتزامن. نفّذه مرة واحدة في Supabase.
 begin;

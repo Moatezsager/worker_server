@@ -1,3 +1,5 @@
+-- Canonical numbered chain: worker_server/supabase/migrations/0002_server_config.sql
+-- See worker_server/supabase/migrations/README-AR.md for status. This file is kept for existing references.
 -- Run manually in Supabase SQL Editor after reviewing the target project.
 -- Intended only for the missing table: if it exists, this transaction fails safely.
 begin;

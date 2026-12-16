@@ -1,3 +1,5 @@
+-- Canonical numbered chain: worker_server/supabase/migrations/0004_rate_history_daily.sql
+-- See worker_server/supabase/migrations/README-AR.md for status. This file is kept for existing references.
 -- Apply once in the shared Supabase SQL Editor before deploying the archiver.
 begin;
 create table if not exists public.rate_history_daily (

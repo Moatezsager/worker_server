@@ -1,3 +1,5 @@
+-- Canonical numbered chain: worker_server/supabase/migrations/0003_security_hardening.sql
+-- See worker_server/supabase/migrations/README-AR.md for status. This file is kept for existing references.
 -- Apply in SQL Editor ONLY after both deployed servers use service_role.
 -- This changes access controls, not application rows or credentials.
 begin;
