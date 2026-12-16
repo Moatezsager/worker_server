@@ -819,7 +819,7 @@ ${DASHBOARD_CSS}
       <div id="vis-group-visitors" class="vis-group">
       <section class="vis-card" aria-label="مؤشرات الزوار">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-          <div class="section-kicker" style="color:#38bdf8; margin:0;">الزوار الآن ونمو الزيارات</div>
+          <div class="section-kicker" style="color:#38bdf8; margin:0;">الاتصالات الآن وحركة الفترة المحددة</div>
           <div class="vis-period" role="group" aria-label="فترة التحليلات">
             <button type="button" id="vis-days-1" onclick="setVisitorDays(1)">اليوم</button>
             <button type="button" id="vis-days-7" class="active" onclick="setVisitorDays(7)">7 أيام</button>
@@ -829,20 +829,21 @@ ${DASHBOARD_CSS}
         <div class="vis-kpi-grid">
           <div class="vis-kpi"><div class="vis-kpi-label"><span class="vis-live-dot" aria-hidden="true"></span>اتصالات مباشرة الآن</div>
             <div class="vis-kpi-value" id="kpi-online">—</div><div class="vis-kpi-sub" id="kpi-online-sub">اتصالات Socket؛ قد تتعدد للجهاز الواحد</div></div>
-          <div class="vis-kpi"><div class="vis-kpi-label">تثبيت التطبيق اليوم</div>
-            <div class="vis-kpi-value" id="kpi-installs">—</div><div class="vis-kpi-sub" id="kpi-installs-sub">إجمالي التثبيتات: —</div></div>
-          <div class="vis-kpi"><div class="vis-kpi-label">مشاهدات الصفحات</div>
+          <div class="vis-kpi"><div class="vis-kpi-label">أحداث تثبيت مُسجلة اليوم</div>
+            <div class="vis-kpi-value" id="kpi-installs">—</div><div class="vis-kpi-sub" id="kpi-installs-sub">إجمالي أحداث التثبيت المسجلة: —</div></div>
+          <div class="vis-kpi"><div class="vis-kpi-label">مشاهدات الصفحات في الفترة</div>
             <div class="vis-kpi-value" id="kpi-views">—</div><div class="vis-kpi-sub" id="kpi-views-sub">جارٍ التحميل…</div></div>
-          <div class="vis-kpi"><div class="vis-kpi-label">زوار فريدون</div>
+          <div class="vis-kpi"><div class="vis-kpi-label">معرّفات زوار مميزة في الفترة</div>
             <div class="vis-kpi-value" id="kpi-visitors">—</div><div class="vis-kpi-sub" id="kpi-visitors-sub">جارٍ التحميل…</div></div>
           <div class="vis-kpi"><div class="vis-kpi-label">الجلسات</div>
-            <div class="vis-kpi-value" id="kpi-sessions">—</div><div class="vis-kpi-sub">تتجدد بعد 30 دقيقة خمول</div></div>
+            <div class="vis-kpi-value" id="kpi-sessions">—</div><div class="vis-kpi-sub">جلسات مسجلة في الفترة المعروضة</div></div>
           <div class="vis-kpi"><div class="vis-kpi-label">زوار بأكثر من جلسة</div>
-            <div class="vis-kpi-value" id="kpi-returning">—</div><div class="vis-kpi-sub">داخل الفترة المعروضة فقط</div></div>
+            <div class="vis-kpi-value" id="kpi-returning">—</div><div class="vis-kpi-sub">معرّفات لها أكثر من جلسة داخل الفترة فقط</div></div>
         </div>
         <div id="visitors-analytics-warn" aria-live="polite"></div>
-        <h4 style="color:#e2e8f0; font-size:13px; margin:12px 0 2px;">الحركة اليومية</h4>
-        <div class="vis-legend"><span><i style="background:#38bdf8;"></i>المشاهدات</span><span><i style="background:#f59e0b;"></i>الزوار الفريدون</span></div>
+        <p style="color:#94a3b8; font-size:11.5px; margin:8px 0 0;">الزوار والجلسات تُحسب بمعرّفات المتصفح/الجهاز لا بأشخاص مؤكدين؛ قد يتعدد المعرّف للشخص الواحد عند تغيير الجهاز أو المتصفح أو مسح بياناته. أحداث التثبيت ليست عدد الأجهزة المثبتة حالياً.</p>
+        <h4 id="visitors-trend-title" style="color:#e2e8f0; font-size:13px; margin:12px 0 2px;">الحركة اليومية</h4>
+        <div class="vis-legend"><span><i style="background:#38bdf8;"></i>المشاهدات</span><span><i style="background:#f59e0b;"></i>معرّفات زوار اليوم</span></div>
         <div id="visitors-trend" class="vis-trend-wrap"><div class="vis-empty">جارٍ التحميل…</div></div>
         <div id="visitors-breakdowns" class="vis-break-grid"></div>
         <div id="visitors-overview" class="vis-sys-strip" aria-label="حالة موقع الزوار"></div>
@@ -857,15 +858,15 @@ ${DASHBOARD_CSS}
           <div class="section-kicker" style="color:#38bdf8; margin:0;">الزوار المتصلون والأخيرون</div>
           <span id="visitors-tracking-count" style="color:#94a3b8; font-size:12px;"></span>
         </div>
-        <p style="color:#94a3b8; font-size:11.5px; margin:6px 0 10px;">الموقع تقدير من عنوان الشبكة لا GPS، والجهاز كما يبلّغ عنه المتصفح. السجل مؤقت لأحدث 200 جهاز ويُفقد عند إعادة تشغيل موقع الزوار.</p>
+        <p style="color:#94a3b8; font-size:11.5px; margin:6px 0 10px;">الموقع يُعرض فقط بمستوى الدقة الذي يعلنه الخادم (مدينة تقريبية أو بلد فقط أو غير متاح) وهو تقدير من الشبكة لا GPS، والجهاز كما يبلّغ عنه المتصفح وقد تخفيه بعض المتصفحات. السجل مؤقت محدود الحجم ويُفقد عند إعادة تشغيل موقع الزوار، فعدّاداته ليست تاريخ الزوار كله.</p>
         <div id="visitors-tracking-warn" aria-live="polite"></div>
         <div class="vis-controls">
-          <input type="search" id="vis-search" class="form-input" placeholder="ابحث بالمدينة أو الجهاز أو المتصفح…" aria-label="بحث في الزوار" oninput="renderVisitorTracking()">
+          <input type="search" id="vis-search" class="form-input" placeholder="ابحث بالبلد أو الجهاز أو المتصفح…" aria-label="بحث في الزوار" oninput="renderVisitorTracking()">
           <select id="vis-status-filter" class="form-input" aria-label="حالة الاتصال" onchange="renderVisitorTracking()">
             <option value="all">كل الأجهزة</option><option value="online">أجهزة متصلة الآن</option><option value="offline">أجهزة غير متصلة</option>
           </select>
           <select id="vis-sort" class="form-input" aria-label="ترتيب الزوار" onchange="renderVisitorTracking()">
-            <option value="smart">الأجهزة المتصلة أولاً</option><option value="recent">الأحدث نشاطاً</option><option value="visits">الأكثر اتصالاً</option>
+            <option value="smart">الأجهزة المتصلة أولاً</option><option value="recent">الأحدث نشاطاً</option><option value="visits">الأكثر زيارة في السجل</option>
           </select>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">

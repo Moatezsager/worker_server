@@ -215,24 +215,27 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         const s = await webAdminFetch('stats');
         if (seq !== webOverviewSeq) return;
         visRequire(visIsObject(s));
-        document.getElementById('kpi-online').textContent = visNum(s.onlineUsers);
-        document.getElementById('kpi-online-sub').textContent = 'اتصالات Socket مباشرة؛ قد تتعدد للجهاز الواحد';
-        document.getElementById('kpi-installs').textContent = visNum(s.installs && s.installs.today);
-        document.getElementById('kpi-installs-sub').textContent = 'إجمالي التثبيتات: ' + visNum(s.installs && s.installs.total);
+        document.getElementById('kpi-online').textContent = visCount(s.onlineUsers);
+        document.getElementById('kpi-online-sub').textContent = 'اتصالات Socket مباشرة عند ' +
+          new Date().toLocaleTimeString('ar-LY', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit' }) +
+          '؛ قد تتعدد للجهاز الواحد';
+        document.getElementById('kpi-installs').textContent = visCount(s.installs && s.installs.today);
+        document.getElementById('kpi-installs-sub').textContent = 'إجمالي أحداث التثبيت المسجلة: ' + visCount(s.installs && s.installs.total);
         const chip = (label, value) => '<span>' + label + ': <strong>' + escapeHtml(value ?? '—') + '</strong></span>';
         const heap = s.memoryUsage && s.memoryUsage.heapUsed;
         document.getElementById('visitors-overview').innerHTML =
           chip('قاعدة البيانات', s.dbConnected === true ? 'متصلة' : s.dbConnected === false ? 'تعذر التحقق' : 'غير متحقق') +
           chip('ذاكرة Web', visIsNum(heap) ? Math.round(Number(heap) / 1048576) + ' MB' : null) +
-          chip('العملات والأصناف', visNum(s.termsCount)) +
+          chip('العملات والأصناف', visCount(s.termsCount)) +
           chip('آخر تحديث أسعار', s.lastRateUpdate || s.lastSuccessfulScrape ? visDate(s.lastRateUpdate || s.lastSuccessfulScrape) : null) +
-          chip('سجلات الموازي', visNum(s.dbStats && s.dbStats.parallelRatesCount)) +
-          chip('السجلات الرسمية', visNum(s.dbStats && s.dbStats.officialRatesCount)) +
-          chip('تغيرات الأسعار', visNum(s.dbStats && s.dbStats.priceChangesCount)) +
-          chip('سجل الأخطاء', visNum(s.dbStats && s.dbStats.errorLogsCount));
+          chip('سجلات الموازي', visCount(s.dbStats && s.dbStats.parallelRatesCount)) +
+          chip('السجلات الرسمية', visCount(s.dbStats && s.dbStats.officialRatesCount)) +
+          chip('تغيرات الأسعار', visCount(s.dbStats && s.dbStats.priceChangesCount)) +
+          chip('سجل الأخطاء', visCount(s.dbStats && s.dbStats.errorLogsCount));
       } catch (e) {
         if (seq !== webOverviewSeq) return;
         document.getElementById('kpi-online-sub').textContent = 'تعذر التحديث؛ القيمة الظاهرة قديمة';
+        document.getElementById('kpi-installs-sub').textContent = 'تعذر التحديث؛ قيمة أحداث التثبيت الظاهرة قديمة';
         throw e;
       }
     }

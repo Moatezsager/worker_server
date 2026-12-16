@@ -93,32 +93,101 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
     // never collapse into an invented zero.
     const visIsNum = value => (typeof value === 'number' && Number.isFinite(value)) ||
       (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)));
-    const visNum = value => visIsNum(value) ? Number(value).toLocaleString('ar-LY') : '—';
+    const visNum = value => visIsNum(value) && Number(value) >= 0 ? Number(value).toLocaleString('ar-LY', { maximumFractionDigits: 1 }) : '—';
+    // Counts are whole and non-negative. A fractional, negative or
+    // non-finite "count" is a broken reply, not a number to round/truncate.
+    const visIsCount = value => visIsNum(value) && Number.isInteger(Number(value)) && Number(value) >= 0;
+    const visCount = value => visIsCount(value) ? Number(value).toLocaleString('ar-LY') : '—';
+    const visPctText = (count, total) => {
+      if (!visIsCount(count) || !visIsCount(total) || Number(total) <= 0 || Number(count) <= 0) return '0٪';
+      const pct = Number(count) / Number(total) * 100;
+      return pct < 1 ? 'أقل من 1٪' : Math.round(pct).toLocaleString('ar-LY') + '٪';
+    };
     const visGrowth = value => !visIsNum(value)
       ? 'المقارنة غير متاحة'
-      : '<span class="' + (Number(value) >= 0 ? 'up' : 'down') + '">' + (Number(value) > 0 ? '+' : '') + visNum(value) + '%</span> عن الفترة السابقة';
+      : '<span class="' + (Number(value) >= 0 ? 'up' : 'down') + '">' + (Number(value) > 0 ? '+' : Number(value) < 0 ? '−' : '') +
+        Math.abs(Number(value)).toLocaleString('ar-LY', { maximumFractionDigits: 1 }) + '٪</span> عن الفترة السابقة';
+    const visText = value => typeof value === 'string' ? value.trim() : '';
+    // Join a composed label with its version once: the server may send
+    // browser="Chrome 120" together with browserVersion="120.0.…".
+    function visVersioned(base, version) {
+      const label = visText(base), ver = visText(version);
+      if (!label) return ver;
+      if (!ver || label === ver) return label;
+      const tokens = label.split(' ').filter(Boolean);
+      if (tokens.includes(ver)) return label;
+      const last = tokens[tokens.length - 1];
+      if (ver.startsWith(last + '.')) return tokens.slice(0, -1).concat(ver).join(' ');
+      return label + ' ' + ver;
+    }
+    const visDeviceType = raw => ({ mobile: 'هاتف', tablet: 'جهاز لوحي', desktop: 'كمبيوتر', computer: 'كمبيوتر',
+      bot: 'أداة آلية', other: 'جهاز آخر', unknown: 'نوع غير محدد' })[visText(raw).toLowerCase()] || 'نوع غير محدد';
+    // Location is shown only at the precision the server declares.
+    // Country/unavailable/unknown precision must never resurrect a city
+    // from legacy fields or from the composed location string, which may
+    // carry a random IP-city. Unknown precision downgrades to country.
+    function visLocation(l) {
+      const declared = visText(l.locationAccuracy || l.locationPrecision || l.locationLevel || l.locationScope).toLowerCase();
+      const status = visText(l.locationStatus).toLowerCase();
+      const country = visText(l.locationCountry) || visText(l.locationCountryCode);
+      if (['city', 'approximate_city', 'city_approximate'].includes(declared)) {
+        const parts = [l.locationCity, l.locationRegion, l.locationCountry].map(visText).filter(Boolean).join('، ');
+        return { place: visText(l.location) || parts || country || 'الموقع غير متاح', level: 'city',
+          accuracy: 'مدينة تقريبية من الشبكة (ليست GPS)' };
+      }
+      if (['country', 'country_only', 'approximate_country'].includes(declared)) {
+        return { place: country || 'الموقع غير متاح', accuracy: 'بلد تقريبي فقط من الشبكة؛ لا مدينة موثوقة' };
+      }
+      if (['local', 'private', 'lan'].includes(declared) || status === 'local') {
+        return { place: 'شبكة محلية', accuracy: 'عنوان غير عام؛ لا موقع جغرافي' };
+      }
+      if (['pending', 'resolving', 'loading'].includes(declared) || status === 'pending') {
+        return { place: 'الموقع غير متاح بعد', accuracy: 'جارٍ تحديد البلد من الشبكة' };
+      }
+      if (['limited', 'rate_limited', 'rate-limited'].includes(declared) || status === 'limited') {
+        return { place: 'الموقع غير متاح بعد', accuracy: 'تحديد الموقع مؤجل بسبب حد الطلبات' };
+      }
+      if (['unavailable', 'none', 'unknown', 'missing'].includes(declared) ||
+          ['unavailable', 'none', 'unknown', 'missing'].includes(status)) {
+        return { place: 'الموقع غير متاح', accuracy: 'غير متاح من الشبكة' };
+      }
+      // No declared precision (including a bare legacy "approximate"):
+      // a city in the payload is unproven, so show country only.
+      return { place: country || 'الموقع غير متاح',
+        accuracy: 'دقة الموقع غير معلنة؛ يُعرض البلد فقط إن توفر' };
+    }
     function setVisitorDays(days) {
       visitorDays = days;
       [1, 7, 30].forEach(d => document.getElementById('vis-days-' + d).classList.toggle('active', d === days));
       loadVisitorAnalytics().then(() => { if (visitorDays === days) visitorsError(''); }).catch(e => visitorsError(e.message));
     }
     function visBreakdown(title, values, names) {
-      // Percentages are shares of the full distribution, not of the
-      // eight rows that fit: the tail collapses into one "أخرى" row.
-      const all = Object.entries(values).filter(([, v]) => Number(v) > 0).sort((a, b) => Number(b[1]) - Number(a[1]));
-      const total = all.reduce((sum, [, v]) => sum + Number(v), 0);
-      if (!all.length) return '<div class="vis-break"><h4>' + title + '</h4><div class="vis-empty">لا بيانات مسجلة بعد.</div></div>';
+      // Percentages are shares of this classification's own total, not
+      // silently of all pageviews: if classification is incomplete the
+      // denominator differs from the views KPI and must be visible.
+      // Synonym keys (direct/Direct) merge under one label; the tail
+      // collapses into one "بقية التصنيفات" row.
+      const merged = new Map();
+      Object.entries(values).forEach(([name, value]) => {
+        if (!visIsCount(value) || Number(value) <= 0) return;
+        const label = (names && names[name]) || name;
+        merged.set(label, (merged.get(label) || 0) + Number(value));
+      });
+      const all = [...merged.entries()].sort((a, b) => b[1] - a[1]);
+      const total = all.reduce((sum, [, v]) => sum + v, 0);
+      if (!all.length) return '<div class="vis-break"><h4>' + title + '</h4><div class="vis-empty">لا قيم مصنفة مسجلة في هذه الفترة.</div></div>';
       const entries = all.slice(0, 8);
-      const rest = all.slice(8).reduce((sum, [, v]) => sum + Number(v), 0);
-      if (rest > 0) entries.push(['__other__', rest]);
-      return '<div class="vis-break"><h4>' + title + '</h4>' + entries.map(([name, count]) => {
-        const pct = Math.round(Number(count) / total * 100);
-        const label = name === '__other__' ? 'أخرى' : (names && names[name]) || name;
-        return '<div class="vis-break-row"><div class="vis-break-head"><span dir="auto" title="' + escapeHtml(label) + '">' + escapeHtml(label) +
-          '</span><strong>' + visNum(count) + ' · ' + visNum(pct) + '%</strong></div>' +
-          '<div class="vis-break-track" role="img" aria-label="' + escapeHtml(label) + ' ' + pct + '%">' +
-          '<div class="vis-break-fill" style="width:' + pct + '%"></div></div></div>';
-      }).join('') + '</div>';
+      const rest = all.slice(8).reduce((sum, [, v]) => sum + v, 0);
+      if (rest > 0) entries.push(['بقية التصنيفات', rest]);
+      return '<div class="vis-break"><h4>' + title + '</h4>' +
+        '<div class="vis-empty" style="margin-bottom:6px;">النسب من مجموع هذا التصنيف في الفترة: ' + visCount(total) + '</div>' +
+        entries.map(([label, count]) => {
+          const pct = count / total * 100;
+          return '<div class="vis-break-row"><div class="vis-break-head"><span dir="auto" title="' + escapeHtml(label) + '">' + escapeHtml(label) +
+            '</span><strong>' + visCount(count) + ' · ' + visPctText(count, total) + '</strong></div>' +
+            '<div class="vis-break-track" role="img" aria-label="' + escapeHtml(label) + ' ' + visPctText(count, total) + '">' +
+            '<div class="vis-break-fill" style="width:' + pct + '%"></div></div></div>';
+        }).join('') + '</div>';
     }
     let visitorAnalyticsSeq = 0;
     async function loadVisitorAnalytics() {
@@ -131,51 +200,83 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
         const data = await webAdminFetch('analytics?days=' + days);
         if (seq !== visitorAnalyticsSeq) return;
         const breakdowns = ['pages', 'sources', 'deviceTypes', 'browsers', 'os'];
+        const countFields = ['totalPageviews', 'totalVisitors', 'sessions', 'returningVisitors'];
+        // A reply for a different period than selected, fractional or
+        // negative counts, duplicate trend dates, or a multi-session
+        // count above the visitor count cannot be displayed as fact.
         visRequire(visIsObject(data) && visIsObject(data.summary) && Array.isArray(data.trend) &&
-          data.trend.every(d => visIsObject(d) && typeof d.date === 'string' && visIsNum(d.pageviews) && visIsNum(d.visitors)) &&
+          (data.days === undefined || (visIsCount(data.days) && Number(data.days) === days)) &&
+          countFields.every(key => data.summary[key] === undefined || data.summary[key] === null || visIsCount(data.summary[key])) &&
+          ['pageviewGrowth', 'visitorGrowth'].every(key =>
+            data.summary[key] === undefined || data.summary[key] === null || visIsNum(data.summary[key])) &&
+          data.trend.every(d => visIsObject(d) && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d.date || '') &&
+            visIsCount(d.pageviews) && visIsCount(d.visitors)) &&
+          new Set(data.trend.map(d => d.date)).size === data.trend.length &&
           breakdowns.every(key => visIsObject(data[key]) &&
-            Object.values(data[key]).every(v => visIsNum(v) && Number(v) >= 0)));
+            Object.values(data[key]).every(v => visIsCount(v))) &&
+          !(visIsCount(data.summary.returningVisitors) && visIsCount(data.summary.totalVisitors) &&
+            Number(data.summary.returningVisitors) > Number(data.summary.totalVisitors)));
         const s = data.summary;
+        const incomplete = data.source === 'local' || data.truncated === true;
         const set = (id, value) => { document.getElementById(id).textContent = value; };
-        set('kpi-views', visNum(s.totalPageviews));
-        set('kpi-visitors', visNum(s.totalVisitors));
-        set('kpi-sessions', visNum(s.sessions));
-        set('kpi-returning', visNum(s.returningVisitors));
-        document.getElementById('kpi-views-sub').innerHTML = visGrowth(s.pageviewGrowth);
-        document.getElementById('kpi-visitors-sub').innerHTML = visGrowth(s.visitorGrowth);
+        set('kpi-views', visCount(s.totalPageviews));
+        set('kpi-visitors', visCount(s.totalVisitors));
+        set('kpi-sessions', visCount(s.sessions));
+        set('kpi-returning', visCount(s.returningVisitors));
+        // Growth from an incomplete/local result is not a comparison.
+        document.getElementById('kpi-views-sub').innerHTML = incomplete ? 'المقارنة غير متاحة لنتيجة غير مكتملة' : visGrowth(s.pageviewGrowth);
+        document.getElementById('kpi-visitors-sub').innerHTML = incomplete ? 'المقارنة غير متاحة لنتيجة غير مكتملة' : visGrowth(s.visitorGrowth);
         const warn = [];
         if (data.trackingEnabled === false) warn.push('تسجيل الزيارات متوقف من إعدادات الموقع؛ المعروض بيانات سابقة فقط.');
         const health = data.writeHealth;
-        if (visIsObject(health) && visIsNum(health.localOnly) && Number(health.localOnly) > 0) {
+        if (visIsObject(health) && visIsCount(health.localOnly) && Number(health.localOnly) > 0) {
           const since = visDate(health.since);
-          warn.push('تعذر تأكيد الحفظ البعيد لـ ' + visNum(health.localOnly) + ' مشاهدة حُفظت محلياً' +
+          warn.push('تعذر تأكيد الحفظ البعيد لـ ' + visCount(health.localOnly) + ' مشاهدة حُفظت محلياً' +
             (since !== 'غير متاح' ? ' منذ بدء تشغيل موقع الزوار (' + since + ')' : ' منذ بدء تشغيل موقع الزوار') +
             '؛ هذا العدد تراكمي منذ التشغيل وليس خاصاً بالفترة المعروضة، وقد تنقص تلك المشاهدات من التقرير.');
         }
-        if (data.source === 'local' || data.truncated) warn.push('الأرقام قد تكون غير مكتملة، ومقارنة النمو معطلة لهذه النتيجة.');
-        document.getElementById('visitors-analytics-warn').innerHTML = warn.map(w => '<div class="vis-warn">' + escapeHtml(w) + '</div>').join('');
-        const trend = data.trend;
-        const max = Math.max(1, ...trend.map(d => Math.max(Number(d.pageviews), Number(d.visitors))));
+        if (incomplete) warn.push('الأرقام قد تكون غير مكتملة، ومقارنة النمو معطلة لهذه النتيجة.');
+        const trend = [...data.trend].sort((a, b) => a.date.localeCompare(b.date));
         const trendViews = trend.reduce((sum, d) => sum + Number(d.pageviews), 0);
-        document.getElementById('visitors-trend').innerHTML = !trend.length || !trendViews
+        if (visIsCount(s.totalPageviews) && trend.length && trendViews !== Number(s.totalPageviews)) {
+          warn.push('مجموع مشاهدات الرسم اليومي (' + visCount(trendViews) + ') لا يساوي مشاهدات الفترة (' +
+            visCount(s.totalPageviews) + ')؛ أحد الرقمين غير مكتمل فلا يُجمعان ولا يُقارنان كأنهما شيء واحد.');
+        }
+        if (visIsCount(s.totalPageviews) && breakdowns.some(key =>
+            Object.values(data[key]).reduce((sum, v) => sum + Number(v), 0) !== Number(s.totalPageviews))) {
+          warn.push('مجموع قيم بعض التصنيفات لا يساوي مشاهدات الفترة؛ نسب كل تصنيف محسوبة من مجموع قيمه المصنفة فقط كما هو مكتوب فوقه.');
+        }
+        const fetchedAt = new Date().toLocaleTimeString('ar-LY', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit' });
+        document.getElementById('visitors-analytics-warn').innerHTML =
+          warn.map(w => '<div class="vis-warn">' + escapeHtml(w) + '</div>').join('') +
+          '<div class="vis-empty" style="margin-top:6px;">أرقام الفترة كما وصلت عند ' + fetchedAt +
+          ' بتوقيت طرابلس؛ لا تتحدث تلقائياً مع مؤشر الاتصالات.</div>';
+        const trendTitle = document.getElementById('visitors-trend-title');
+        if (trendTitle) trendTitle.textContent = trend.length
+          ? 'الحركة اليومية من ' + trend[0].date + ' إلى ' + trend[trend.length - 1].date + ' (معرّفات زوار كل يوم لا تُجمع عبر الأيام)'
+          : 'الحركة اليومية';
+        const max = Math.max(1, ...trend.map(d => Math.max(Number(d.pageviews), Number(d.visitors))));
+        const trendAny = trend.some(d => Number(d.pageviews) > 0 || Number(d.visitors) > 0);
+        document.getElementById('visitors-trend').innerHTML = !trend.length || !trendAny
           ? '<div class="vis-empty">لا مشاهدات مسجلة لهذه الفترة بعد.</div>'
           : '<div class="vis-trend" role="img" aria-label="رسم الحركة اليومية للمشاهدات والزوار">' + trend.map(d => {
               const views = Number(d.pageviews), visitors = Number(d.visitors);
               const label = d.date.slice(5);
-              return '<div class="vis-trend-day" title="' + escapeHtml(d.date) + ': ' + visNum(views) + ' مشاهدة، ' + visNum(visitors) + ' زائر">' +
+              const bar = value => value > 0 ? Math.max(2, Math.round(value / max * 96)) : 0;
+              return '<div class="vis-trend-day" title="' + escapeHtml(d.date) + ': ' + visCount(views) + ' مشاهدة، ' + visCount(visitors) + ' معرّف زائر في ذلك اليوم">' +
                 '<div class="vis-trend-bars">' +
-                '<div class="vis-trend-bar views" style="height:' + Math.max(2, Math.round(views / max * 96)) + 'px"></div>' +
-                '<div class="vis-trend-bar visitors" style="height:' + Math.max(2, Math.round(visitors / max * 96)) + 'px"></div></div>' +
+                '<div class="vis-trend-bar views" style="height:' + bar(views) + 'px"></div>' +
+                '<div class="vis-trend-bar visitors" style="height:' + bar(visitors) + 'px"></div></div>' +
                 '<div class="vis-trend-label">' + escapeHtml(label) + '</div></div>';
             }).join('') + '</div>';
         const pageNames = { '/': 'الأسعار (الرئيسية)', '/api': 'بوابة المطورين', '/contact': 'اتصل بنا', '/about': 'عن المنصة', '/privacy': 'الخصوصية', '/terms': 'شروط الاستخدام' };
-        const deviceNames = { Mobile: 'هاتف', Tablet: 'جهاز لوحي', Desktop: 'كمبيوتر', Bot: 'أداة آلية', Other: 'جهاز آخر', Unknown: 'غير محدد' };
+        const deviceNames = { Mobile: 'هاتف', mobile: 'هاتف', Tablet: 'جهاز لوحي', tablet: 'جهاز لوحي', Desktop: 'كمبيوتر', desktop: 'كمبيوتر', Bot: 'أداة آلية', bot: 'أداة آلية', Other: 'جهاز آخر', other: 'جهاز آخر', Unknown: 'غير محدد', unknown: 'غير محدد' };
         document.getElementById('visitors-breakdowns').innerHTML =
           visBreakdown('أكثر الصفحات زيارة', data.pages, pageNames) +
-          visBreakdown('مصادر الزيارة', data.sources, { direct: 'دخول مباشر', Direct: 'دخول مباشر' }) +
+          visBreakdown('مصادر الزيارة', data.sources, { direct: 'دخول مباشر', Direct: 'دخول مباشر', DIRECT: 'دخول مباشر', unknown: 'غير محدد', Unknown: 'غير محدد' }) +
           visBreakdown('أنواع الأجهزة', data.deviceTypes, deviceNames) +
-          visBreakdown('المتصفحات', data.browsers, {}) +
-          visBreakdown('أنظمة التشغيل', data.os, {});
+          visBreakdown('المتصفحات', data.browsers, { unknown: 'غير محدد', Unknown: 'غير محدد', other: 'أخرى', Other: 'أخرى' }) +
+          visBreakdown('أنظمة التشغيل', data.os, { unknown: 'غير محدد', Unknown: 'غير محدد', other: 'أخرى', Other: 'أخرى' });
       } catch (e) {
         if (seq !== visitorAnalyticsSeq) return;
         document.getElementById('visitors-analytics-warn').innerHTML =
@@ -185,14 +286,26 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
     }
     let visitorLogs = [], visitorTrackingEnabled = null, visitorLogsStamp = '';
     let visitorTrackingSeq = 0, visitorTrackingStale = false;
+    const visParseTime = value => {
+      if (value === null || value === undefined || value === '' || value === false) return NaN;
+      if (typeof value === 'number' || /^[0-9]+$/.test(String(value).trim())) {
+        const n = Number(value);
+        if (!Number.isFinite(n) || n <= 0) return NaN;
+        // Epoch seconds vs milliseconds: treating seconds as ms rendered 1970.
+        return n < 1000000000000 ? n * 1000 : n;
+      }
+      const text = String(value).trim();
+      // SQLite CURRENT_TIMESTAMP and naive ISO strings are UTC here;
+      // parsing them as the viewer's local time shifted every reading.
+      const normalized = /^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?$/.test(text)
+        ? text.replace(' ', 'T') + 'Z' : text;
+      const time = new Date(normalized).getTime();
+      return Number.isFinite(time) && time > 0 ? time : NaN;
+    };
     const visDate = value => {
-      // Missing values must not become 1970: new Date(null) is the epoch.
-      if (value === null || value === undefined || value === '' || value === false) return 'غير متاح';
-      const parsed = typeof value === 'number' || /^\d+$/.test(String(value).trim())
-        ? new Date(Number(value)) : new Date(value);
-      const time = parsed.getTime();
-      return Number.isFinite(time) && time > 0
-        ? parsed.toLocaleString('ar-LY', { timeZone: 'Africa/Tripoli', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+      const time = visParseTime(value);
+      return Number.isFinite(time)
+        ? new Date(time).toLocaleString('ar-LY', { timeZone: 'Africa/Tripoli', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
         : 'غير متاح';
     };
     async function loadVisitorTracking() {
@@ -215,17 +328,74 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
         throw e;
       }
     }
+    // One card per stable device id, as in the Android app: counting
+    // raw rows as devices inflated both the online and total counts
+    // whenever the log carried duplicate rows for one device. Rows
+    // without an id stay separate; exact duplicate snapshots drop out
+    // before counters sum; an invalid counter stays unknown.
+    function visMergeDevices(logs) {
+      const seen = new Set();
+      const unique = logs.filter(l => {
+        const key = Object.keys(l).sort().map(k => k + '=' + JSON.stringify(l[k])).join('|');
+        if (seen.has(key)) return false;
+        seen.add(key); return true;
+      });
+      const groups = new Map();
+      unique.forEach((l, index) => {
+        const id = visText(l.deviceId) || visText(l.id);
+        const key = id ? 'id:' + id : 'row:' + index;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(l);
+      });
+      const counter = (rows, field) => {
+        const present = rows.filter(r => Object.prototype.hasOwnProperty.call(r, field) && r[field] !== null && r[field] !== undefined);
+        if (!present.length || present.some(r => !visIsCount(r[field]))) return null;
+        return present.reduce((sum, r) => sum + Number(r[field]), 0);
+      };
+      const timeOf = (rows, fields) => {
+        const times = rows.flatMap(r => fields.map(f => visParseTime(r[f]))).filter(Number.isFinite);
+        return times.length ? Math.max(...times) : NaN;
+      };
+      return [...groups.entries()].map(([key, rows]) => {
+        const sorted = [...rows].sort((a, b) =>
+          (visParseTime(b.last_active || b.timestamp) || 0) - (visParseTime(a.last_active || a.timestamp) || 0));
+        const pageMap = new Map();
+        rows.forEach(r => {
+          if (Array.isArray(r.pages)) r.pages.forEach(pg => {
+            const path = visText(pg && pg.path) || (typeof pg === 'string' ? pg : '');
+            if (!path) return;
+            const views = pg && visIsCount(pg.views) ? Number(pg.views) : null;
+            const prev = pageMap.get(path);
+            pageMap.set(path, prev === undefined ? views : (prev === null || views === null ? null : prev + views));
+          });
+          const current = visText(r.currentPage) || visText(r.page) || visText(r.lastPage);
+          if (current && !pageMap.has(current)) pageMap.set(current, null);
+        });
+        const firstTimes = rows.flatMap(r => [visParseTime(r.firstVisit), visParseTime(r.firstSeenAt)]).filter(Number.isFinite);
+        return {
+          key, rows, latest: sorted[0],
+          online: rows.some(r => r.isOnline === true),
+          visits: counter(rows, 'visits'), connections: counter(rows, 'connections'),
+          pageViews: counter(rows, 'pageViews'), activeSockets: counter(rows, 'activeSockets'),
+          firstSeen: firstTimes.length ? Math.min(...firstTimes) : NaN,
+          lastActive: timeOf(rows, ['last_active', 'timestamp']),
+          lastVisit: timeOf(rows, ['lastVisit']),
+          pages: [...pageMap.entries()].map(([path, views]) => ({ path, views })),
+        };
+      });
+    }
     function renderVisitorTracking() {
       const box = document.getElementById('visitors-tracking');
       if (!box) return;
-      const deviceNames = { Mobile: 'هاتف', Tablet: 'جهاز لوحي', Desktop: 'كمبيوتر', Bot: 'أداة آلية', Other: 'جهاز آخر', Unknown: 'غير محدد' };
       const search = (document.getElementById('vis-search').value || '').trim().toLowerCase();
       const status = document.getElementById('vis-status-filter').value;
       const sortBy = document.getElementById('vis-sort').value;
-      // One merged record per device: this counts devices, unlike the
-      // Socket-connection KPI above it.
-      const online = visitorLogs.filter(l => l.isOnline).length;
-      document.getElementById('visitors-tracking-count').textContent = visNum(online) + ' جهاز متصل الآن · ' + visNum(visitorLogs.length) + ' جهاز في السجل' +
+      const devices = visMergeDevices(visitorLogs);
+      const online = devices.filter(d => d.online).length;
+      const mergedAway = visitorLogs.length - devices.length;
+      document.getElementById('visitors-tracking-count').textContent =
+        visCount(online) + ' جهاز متصل الآن · ' + visCount(devices.length) + ' جهاز في السجل المؤقت' +
+        (mergedAway > 0 ? ' · دُمجت ' + visCount(mergedAway) + ' صفوف إضافية لنفس الأجهزة' : '') +
         (visitorTrackingStale ? ' · قديم، تعذر التحديث' : '');
       const trackingWarn = [];
       if (visitorTrackingStale) trackingWarn.push('تعذر تحديث سجل الزوار؛ الظاهر آخر نسخة وصلت وقد لا تعكس المتصلين الآن.');
@@ -235,61 +405,73 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
       const toggleBtn = document.getElementById('vis-tracking-toggle');
       toggleBtn.textContent = visitorTrackingEnabled === null ? 'حالة التتبع غير معروفة — حدّث'
         : visitorTrackingEnabled ? 'إيقاف تتبع الزوار' : 'تفعيل تتبع الزوار';
-      const filtered = visitorLogs.filter(l =>
-        (status === 'all' || Boolean(l.isOnline) === (status === 'online')) &&
-        [l.location, l.locationCity, l.locationRegion, l.locationCountry, l.networkProvider,
-          l.deviceName, l.deviceModel, l.deviceVendor, l.browser, l.os, l.ip, l.currentPage, deviceNames[l.deviceType]]
-          .some(v => String(v || '').toLowerCase().includes(search)));
-      const time = l => {
-        const value = l.last_active || l.timestamp;
-        const t = value ? new Date(value).getTime() : NaN;
-        return Number.isFinite(t) && t > 0 ? t : 0;
+      const pageNames = { '/': 'الرئيسية', '/api': 'المطورون', '/contact': 'تواصل', '/about': 'حول', '/privacy': 'الخصوصية', '/terms': 'الشروط' };
+      const searchText = d => {
+        const loc = visLocation(d.latest);
+        const parts = [loc.place, loc.accuracy, d.online ? 'متصل الآن' : 'غير متصل',
+          d.visits, d.connections, d.pageViews];
+        if (loc.level === 'city') parts.push(d.latest.locationCity, d.latest.locationRegion, d.latest.locationCountry);
+        d.rows.forEach(l => {
+          // Raw location fields are deliberately excluded: a suppressed
+          // city must not be findable (or leak) through search.
+          parts.push(l.deviceName, l.deviceModel, l.deviceVendor, visDeviceType(l.deviceType),
+            visVersioned(l.os || l.osName, l.osVersion),
+            visVersioned(l.browser || l.browserName, l.browserVersion),
+            l.networkProvider, l.networkAsn, l.language, l.ip, l.currentPage);
+        });
+        d.pages.forEach(pg => parts.push(pg.path, pageNames[pg.path] || ''));
+        return parts.filter(v => v !== null && v !== undefined).join(' ').toLowerCase();
       };
-      const visitsOf = l => visIsNum(l.visits) ? Number(l.visits) : -1;
+      const filtered = devices.filter(d =>
+        (status === 'all' || d.online === (status === 'online')) &&
+        (!search || searchText(d).includes(search)));
       filtered.sort((a, b) => sortBy === 'visits'
-        ? visitsOf(b) - visitsOf(a) || time(b) - time(a)
-        : sortBy === 'recent' ? time(b) - time(a)
-        : Boolean(a.isOnline) !== Boolean(b.isOnline) ? (a.isOnline ? -1 : 1) : time(b) - time(a));
+        ? (b.visits ?? -1) - (a.visits ?? -1) || (b.lastActive || 0) - (a.lastActive || 0)
+        : sortBy === 'recent' ? (b.lastActive || 0) - (a.lastActive || 0)
+        : a.online !== b.online ? (a.online ? -1 : 1) : (b.lastActive || 0) - (a.lastActive || 0));
       if (!filtered.length) {
-        box.innerHTML = '<div class="vis-empty">' + (visitorLogs.length ? 'لا زوار مطابقين للبحث أو التصفية.' : visitorTrackingStale ? 'تعذر جلب سجل الزوار.' : 'لا أجهزة زوار مسجلة بعد.') + '</div>';
+        box.innerHTML = '<div class="vis-empty">' + (devices.length ? 'لا أجهزة مطابقة للبحث أو التصفية.' : visitorTrackingStale ? 'تعذر جلب سجل الزوار.' : 'لا أجهزة زوار مسجلة في السجل المؤقت بعد.') + '</div>';
         return;
       }
-      const accuracyNames = { city: 'مدينة تقريبية من الشبكة (ليست GPS)', country: 'بلد تقريبي من الشبكة',
-        local: 'شبكة محلية', unavailable: 'غير متاح', limited: 'مؤجل بسبب حد الطلبات', pending: 'جارٍ التحديد' };
-      const pageNames = { '/': 'الرئيسية', '/api': 'المطورون', '/contact': 'تواصل', '/about': 'حول', '/privacy': 'الخصوصية', '/terms': 'الشروط' };
-      box.innerHTML = filtered.slice(0, 100).map(l => {
-        const name = l.deviceName || deviceNames[l.deviceType] || 'جهاز غير محدد';
-        const place = [l.locationCity, l.locationRegion, l.locationCountry].filter(Boolean).join('، ') || l.location || 'الموقع غير متاح';
-        const meta = [place, deviceNames[l.deviceType] || '', l.os || '', l.browser || '']
-          .filter(Boolean).map(escapeHtml).join(' · ');
-        const pages = Array.isArray(l.pages) && l.pages.length
-          ? l.pages.map(p => (pageNames[p.path] || p.path || 'صفحة غير محددة') + ' ×' + visNum(p.views)).join('، ') : 'غير متاح';
+      box.innerHTML = filtered.slice(0, 100).map(d => {
+        const l = d.latest;
+        const loc = visLocation(l);
+        const typeLabel = visDeviceType(l.deviceType);
+        const name = visText(l.deviceName) || visText(l.deviceModel) || typeLabel;
+        const osLabel = visVersioned(l.os || l.osName, l.osVersion) || 'نظام غير محدد';
+        const browserLabel = visVersioned(l.browser || l.browserName, l.browserVersion) || 'متصفح غير محدد';
+        const meta = [loc.place, typeLabel, osLabel, browserLabel].map(escapeHtml).join(' · ');
+        const pages = d.pages.length
+          ? d.pages.map(pg => (pageNames[pg.path] || pg.path) + (pg.views === null ? '' : ' ×' + visCount(pg.views))).join('، ')
+          : 'غير متاح';
         const row = (label, value) => '<div><dt>' + label + '</dt><dd dir="auto">' + escapeHtml(value || 'غير متاح') + '</dd></div>';
+        const screen = visIsCount(l.screenWidth) && visIsCount(l.screenHeight) &&
+          Number(l.screenWidth) > 0 && Number(l.screenHeight) > 0 ? l.screenWidth + '×' + l.screenHeight : '';
         return '<article class="vis-visitor"><div class="vis-visitor-top"><div style="min-width:0;">' +
           '<div class="vis-visitor-name" dir="auto">' + escapeHtml(name) + '</div>' +
-          '<div class="vis-visitor-meta">' + meta + '<br>آخر نشاط: ' + escapeHtml(visDate(l.last_active || l.timestamp)) +
-          ' · زيارات: ' + visNum(l.visits) + ' · اتصالات: ' + visNum(l.connections) +
+          '<div class="vis-visitor-meta">' + meta + '<br>آخر نشاط: ' + escapeHtml(visDate(d.lastActive)) +
+          ' · زيارات في السجل: ' + visCount(d.visits) + ' · اتصالات في السجل: ' + visCount(d.connections) +
           (l.currentPage ? ' · الصفحة الحالية: ' + escapeHtml(pageNames[l.currentPage] || l.currentPage) : '') + '</div></div>' +
-          '<span class="vis-status ' + (l.isOnline ? 'on' : 'off') + '">' + (l.isOnline ? 'متصل الآن' : 'غير متصل') + '</span></div>' +
+          '<span class="vis-status ' + (d.online ? 'on' : 'off') + '">' + (d.online ? 'متصل الآن' : 'غير متصل') + '</span></div>' +
           '<details><summary>تفاصيل الجهاز والشبكة</summary><dl>' +
-          row('الشركة / الطراز', [l.deviceVendor, l.deviceModel].filter(Boolean).join(' ')) +
-          row('نوع الجهاز', deviceNames[l.deviceType] || l.deviceType) +
-          row('نظام التشغيل', l.os) +
-          row('المتصفح', l.browserVersion ? (l.browserName || l.browser) + ' ' + l.browserVersion : l.browser) +
+          row('الشركة / الطراز', [l.deviceVendor, l.deviceModel].map(visText).filter(Boolean).join(' ')) +
+          row('نوع الجهاز', typeLabel) +
+          row('نظام التشغيل', osLabel) +
+          row('المتصفح', browserLabel) +
           row('اللغة', l.language) +
-          row('حجم الشاشة', visIsNum(l.screenWidth) && visIsNum(l.screenHeight) && Number(l.screenWidth) > 0 && Number(l.screenHeight) > 0 ? l.screenWidth + '×' + l.screenHeight : '') +
-          row('المدينة / المنطقة / البلد', place) +
-          row('دقة الموقع', accuracyNames[l.locationAccuracy] || (l.locationStatus === 'approximate' ? accuracyNames.city : '')) +
-          row('مزود الشبكة', [l.networkProvider, l.networkAsn].filter(Boolean).join(' ')) +
+          row('حجم الشاشة', screen) +
+          row('الموقع المعروض', loc.place) +
+          row('دقة الموقع', loc.accuracy) +
+          row('مزود الشبكة', [l.networkProvider, l.networkAsn].map(visText).filter(Boolean).join(' ')) +
           '<div><dt>عنوان الشبكة IP</dt><dd dir="ltr" style="text-align:right;">' + escapeHtml(l.ip || 'غير متاح') + '</dd></div>' +
           row('الصفحات', pages) +
-          row('مشاهدات الصفحات', visNum(l.pageViews)) +
-          '<div><dt>أول زيارة مسجلة</dt><dd>' + escapeHtml(visDate(l.firstVisit)) + '</dd></div>' +
-          '<div><dt>آخر زيارة</dt><dd>' + escapeHtml(visDate(l.lastVisit || l.timestamp)) + '</dd></div>' +
-          '<div><dt>آخر نشاط / انقطاع</dt><dd>' + escapeHtml(visDate(l.last_active || l.timestamp)) + '</dd></div>' +
-          row('اتصالات نشطة الآن', l.isOnline ? visNum(l.activeSockets) : '0') +
+          row('مشاهدات الصفحات في السجل', visCount(d.pageViews)) +
+          '<div><dt>أول زيارة مسجلة</dt><dd>' + escapeHtml(visDate(d.firstSeen)) + '</dd></div>' +
+          '<div><dt>آخر زيارة مسجلة</dt><dd>' + escapeHtml(visDate(d.lastVisit)) + '</dd></div>' +
+          '<div><dt>آخر نشاط</dt><dd>' + escapeHtml(visDate(d.lastActive)) + '</dd></div>' +
+          row('اتصالات نشطة الآن', d.online ? visCount(d.activeSockets) : '0') +
           '</dl></details></article>';
-      }).join('') + (filtered.length > 100 ? '<div class="vis-empty">تُعرض أحدث 100 نتيجة؛ ضيّق البحث لعرض غيرها.</div>' : '');
+      }).join('') + (filtered.length > 100 ? '<div class="vis-empty">تُعرض أول 100 بطاقة من ' + visCount(filtered.length) + ' مطابقة؛ ضيّق البحث لعرض غيرها.</div>' : '');
     }
     let visitorTrackingBusy = false;
     async function toggleVisitorTracking() {
@@ -341,7 +523,8 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
       const box = document.getElementById('visitors-push-status');
       const data = await webAdminFetch('push/status');
       visRequire(visIsObject(data));
-      box.textContent = 'المشتركون: ' + visNum(data.subscribers) + (data.sending ? ' · يوجد إرسال جارٍ الآن' : '');
+      box.textContent = 'اشتراكات Push مسجلة: ' + visCount(data.subscribers) + ' (اشتراكات متصفح، ليست أشخاصاً مؤكدين)' +
+        (data.sending === true ? ' · يوجد إرسال جارٍ الآن' : data.sending === false ? '' : ' · حالة الإرسال غير معروفة');
     }
     async function sendVisitorPush() {
       const title = document.getElementById('push-title').value.trim();
@@ -360,9 +543,10 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
       const logBox = document.getElementById('visitors-broadcast-log');
       const [summary, page] = await Promise.all([webAdminFetch('broadcast-log/summary'), webAdminFetch('broadcast-log?limit=25')]);
       visRequire(visIsObject(summary) && visIsObject(page) && Array.isArray(page.rows));
-      summaryBox.textContent = 'آخر 24 ساعة: ' + visNum(summary.successful24h) + ' ناجح من ' + visNum(summary.total24h) +
-        (visIsNum(summary.successRate24h) ? ' (' + visNum(summary.successRate24h) + '%)' : '') +
-        ' · فاشل: ' + visNum(summary.failed24h);
+      summaryBox.textContent = 'آخر 24 ساعة: ' + visCount(summary.successful24h) + ' ناجح من ' + visCount(summary.total24h) +
+        (visIsNum(summary.successRate24h) && Number(summary.successRate24h) >= 0 && Number(summary.successRate24h) <= 100
+          ? ' (' + visNum(summary.successRate24h) + '٪)' : '') +
+        ' · فاشل: ' + visCount(summary.failed24h);
       const rows = page.rows;
       if (!rows.length) { logBox.innerHTML = '<div style="color:#64748b; font-size:12px;">لا سجلات نشر بعد.</div>'; return; }
       const statusLabels = { success: 'نجح', success_after_retry: 'نجح بعد إعادة', failed: 'فشل' };
