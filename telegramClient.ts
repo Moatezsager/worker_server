@@ -1,6 +1,4 @@
-import { TelegramClient, Api } from "telegram";
-import { StringSession } from "telegram/sessions";
-import { CustomFile } from "telegram/client/uploads";
+import { loadGramJs, type TelegramClient } from "./server/services/gramjs";
 import { getTelegramCredentials, restoreTelegramSession } from './server/services/telegramSession.service';
 import { ensureAccountLease } from './server/services/accountLease.service';
 
@@ -158,6 +156,8 @@ export class TelegramManager {
       if (version !== this.credentialVersion) return null;
       console.log("[TelegramManager] Initializing new Telegram client...");
 
+      const { TelegramClient, StringSession } = await loadGramJs();
+      if (version !== this.credentialVersion) return null;
       const stringSession = new StringSession(this.sessionString || "");
       this.client = new TelegramClient(stringSession, this.apiId, this.apiHash, {
         connectionRetries: 2,
@@ -240,7 +240,7 @@ export class TelegramManager {
         try {
           entity = await client.getEntity(username);
         } catch (e) {
-          const resolved = await client.invoke(new Api.contacts.ResolveUsername({ username }));
+          const resolved = await client.invoke(new (await loadGramJs()).Api.contacts.ResolveUsername({ username }));
           if (resolved.chats && resolved.chats.length > 0) {
             entity = resolved.chats[0];
           } else if (resolved.users && resolved.users.length > 0) {
@@ -432,7 +432,7 @@ const retryRes = await fetch(url, {
       } catch (e) {
         console.log(`[TelegramManager] getEntity not in cache for ${username}, resolving via ResolveUsername...`);
         try {
-          const resolved = await client.invoke(new Api.contacts.ResolveUsername({ username }));
+          const resolved = await client.invoke(new (await loadGramJs()).Api.contacts.ResolveUsername({ username }));
           if (resolved.chats && resolved.chats.length > 0) {
             entity = resolved.chats[0];
           } else if (resolved.users && resolved.users.length > 0) {
@@ -507,7 +507,7 @@ const retryRes = await fetch(url, {
           targetEntity = await client.getEntity(username);
         } catch (e) {
           try {
-            const resolved = await client.invoke(new Api.contacts.ResolveUsername({ username }));
+            const resolved = await client.invoke(new (await loadGramJs()).Api.contacts.ResolveUsername({ username }));
             if (resolved.chats && resolved.chats.length > 0) {
               targetEntity = resolved.chats[0];
             } else if (resolved.users && resolved.users.length > 0) {
@@ -522,7 +522,7 @@ const retryRes = await fetch(url, {
       }
 
       const filename = options?.filename || 'weekly-harvest.png';
-      const customFile = new CustomFile(filename, fileBuffer.length, '', fileBuffer);
+      const customFile = new (await loadGramJs()).CustomFile(filename, fileBuffer.length, '', fileBuffer);
 
       await client.sendFile(targetEntity, {
         file: customFile,
