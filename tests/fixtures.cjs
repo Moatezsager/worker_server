@@ -34,6 +34,9 @@ function fixture() {
       setTimeout: () => ({ unref() {} }), setInterval: () => ({ unref() {} }), clearTimeout() {}, clearInterval() {},
       require(name) {
         if (Object.hasOwn(mocks, name)) return mocks[name];
+        // GramJS loads lazily through one loader requiring all subpaths;
+        // tests mock only the pieces they exercise.
+        if (name === 'telegram' || name.startsWith('telegram/')) return {};
         if (name === '../utils/logger') return logger;
         if (name === './utils/helpers') return load('server/utils/helpers.ts');
         if (name === './rate-history-archive.service') return { archiveOldRateHistory: async () => ({ summarized_days: 0, removed: {} }) };

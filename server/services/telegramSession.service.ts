@@ -1,4 +1,4 @@
-import { StringSession } from 'telegram/sessions';
+import { loadGramJs } from './gramjs';
 import { appConfig } from '../config';
 import { db, supabase, supabaseKey } from '../db';
 
@@ -21,7 +21,8 @@ export function getTelegramCredentials() {
   };
 }
 
-function validate(credentials: ReturnType<typeof getTelegramCredentials>) {
+async function validate(credentials: ReturnType<typeof getTelegramCredentials>) {
+  const { StringSession } = await loadGramJs();
   if (!Number.isSafeInteger(credentials.apiId) || credentials.apiId <= 0 ||
       !/^[a-f0-9]{32}$/i.test(credentials.apiHash) || typeof credentials.sessionString !== 'string' ||
       credentials.sessionString.length > 5000 || new StringSession(credentials.sessionString)._key?.length !== 256) {
@@ -41,7 +42,7 @@ function apply(credentials: ReturnType<typeof getTelegramCredentials>) {
 export async function saveTelegramSession(apiId: number, apiHash: string, sessionString: string): Promise<void> {
   const operation = saving.catch(() => {}).then(async () => {
     const credentials = { apiId, apiHash: apiHash.trim(), sessionString: sessionString.trim() };
-    validate(credentials);
+    await validate(credentials);
     const value = JSON.stringify(credentials);
     if (lastCloudSession === value) { apply(credentials); return; }
     if (!supabase || !supabaseKey || supabaseKey.includes('dummy')) {
@@ -96,7 +97,7 @@ async function restoreSessionJob(): Promise<boolean> {
   if (!value && readFailed) throw new Error('Private checkpoint read failed');
   if (!value) return false;
   const credentials = JSON.parse(value);
-  validate(credentials);
+  await validate(credentials);
   if (fromCloud) lastCloudSession = value;
   try { db.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run(SESSION_KEY, value); } catch {}
   apply(credentials);

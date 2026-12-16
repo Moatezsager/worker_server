@@ -1,6 +1,4 @@
-import { TelegramClient, Api } from "telegram";
-import { StringSession } from "telegram/sessions";
-import { computeCheck } from "telegram/Password";
+import { loadGramJs, type TelegramClient } from "./gramjs";
 import { initializeTelegram } from "../../telegramClient";
 import { addLog } from "../utils/logger";
 import { getTelegramCredentials, saveTelegramSession } from './telegramSession.service';
@@ -77,6 +75,7 @@ export async function sendTelegramLoginCode(params: {
     console.log(`[TelegramAuth] Connecting with apiId=${apiId} for phone ${phoneNumber}...`);
     addLog("info", "حساب تيليجرام", `بدء طلب كود التحقق لرقم الهاتف: ${phoneNumber}`);
 
+    const { TelegramClient, StringSession } = await loadGramJs();
     const stringSession = new StringSession("");
     client = new TelegramClient(stringSession, apiId, apiHash, {
       connectionRetries: 3,
@@ -156,7 +155,7 @@ export async function verifyTelegramLoginCode(phoneCode: string): Promise<{
 
     try {
       if (!await session.client.checkAuthorization()) await session.client.invoke(
-        new Api.auth.SignIn({
+        new (await loadGramJs()).Api.auth.SignIn({
           phoneNumber: session.phoneNumber,
           phoneCodeHash: session.phoneCodeHash,
           phoneCode: cleanCode,
@@ -226,6 +225,7 @@ export async function verifyTelegram2FAPassword(password: string): Promise<{
 
     try {
       if (!await session.client.checkAuthorization()) {
+        const { Api, computeCheck } = await loadGramJs();
         const passwordSrpResult = await session.client.invoke(new Api.account.GetPassword());
         const passwordSrpCheck = await computeCheck(passwordSrpResult, cleanPassword);
 
