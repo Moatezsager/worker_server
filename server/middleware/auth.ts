@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import { appConfig } from '../config';
+import { verifyDeviceToken } from '../services/device-token.service';
 
 export interface AdminSession {
   token: string;
@@ -298,10 +299,10 @@ export function revokeAdminSession(token?: string | null): void {
 /**
  * Middleware: Requires a valid admin session or token for protected API endpoints
  */
-export function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+export async function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
   const token = extractAdminToken(req);
 
-  if (token && verifyAdminSession(token)) {
+  if (token && (verifyAdminSession(token) || await verifyDeviceToken(token))) {
     return next();
   }
 

@@ -42,6 +42,7 @@ import { getRecentIngestedRecords } from "../services/ingestion.service";
 import { loginLimiter } from "../middleware/security";
 import { webAdminProxyHandler } from "./web-admin-proxy";
 import { backupAlertService } from "../services/backup-alert.service";
+import { createDeviceToken, listDevices, parseDeviceToken, revokeDevice, verifyDeviceToken } from "../services/device-token.service";
 import {
   requireAdmin,
   validateAdminPassword,
@@ -51,7 +52,8 @@ import {
   createAdminSession,
   revokeAdminSession,
   extractAdminToken,
-  verifyAdminSessionFromReq
+  verifyAdminSessionFromReq,
+  verifyAdminSession
 } from "../middleware/auth";
 
 const dashboardRouter = Router();
@@ -219,6 +221,34 @@ dashboardRouter.post("/api/auth/login", loginLimiter, async (req: Request, res: 
   });
 });
 
+// Android admin app: exchange the password once for a revocable device
+// token (180 days), so the phone never stores or resends the password.
+dashboardRouter.post("/api/auth/device-login", loginLimiter, async (req: Request, res: Response) => {
+  const ip = req.ip || req.socket.remoteAddress || '';
+  const { password, deviceName } = req.body || {};
+  const lockout = getIpLockoutStatus(ip);
+  if (lockout.isLocked) {
+    return res.status(429).json({ success: false, isLocked: true, remainingSeconds: lockout.remainingSeconds,
+      error: `تم حظر عنوان IP مؤقتاً بسبب تكرار المحاولات الخاطئة. يرجى الانتظار ${lockout.remainingSeconds} ثانية.` });
+  }
+  await new Promise(r => setTimeout(r, 600));
+  if (!password || typeof password !== 'string' || !validateAdminPassword(password)) {
+    const updatedLockout = recordFailedLogin(ip);
+    return res.status(401).json({ success: false, isLocked: updatedLockout.isLocked,
+      remainingSeconds: updatedLockout.remainingSeconds, attemptsLeft: updatedLockout.attemptsLeft,
+      error: "كلمة المرور غير صحيحة" });
+  }
+  clearFailedLogins(ip);
+  const created = await createDeviceToken(typeof deviceName === 'string' ? deviceName : 'هاتف أندرويد');
+  if (!created) {
+    return res.status(503).json({ success: false,
+      error: "تعذر إنشاء توكن الجهاز. تأكد من ضبط سر داخلي في Worker ثم أعد المحاولة." });
+  }
+  console.log(`[AuthShield] 📱 تسجيل جهاز إدارة جديد من IP: ${ip}`);
+  return res.json({ success: true, token: created.token, deviceId: created.deviceId,
+    expiresAt: created.expiresAt, message: "تم تسجيل الجهاز بنجاح" });
+});
+
 dashboardRouter.post("/api/auth/logout", (req: Request, res: Response) => {
   const token = extractAdminToken(req);
   if (token) {
@@ -231,8 +261,9 @@ dashboardRouter.post("/api/auth/logout", (req: Request, res: Response) => {
   return res.json({ success: true, message: "تم تسجيل الخروج بنجاح" });
 });
 
-dashboardRouter.get("/api/auth/verify", (req: Request, res: Response) => {
-  const isAuthenticated = verifyAdminSessionFromReq(req);
+dashboardRouter.get("/api/auth/verify", async (req: Request, res: Response) => {
+  const token = extractAdminToken(req);
+  const isAuthenticated = verifyAdminSession(token) || await verifyDeviceToken(token);
   return res.json({ success: true, authenticated: isAuthenticated });
 });
 
@@ -473,6 +504,21 @@ dashboardRouter.post("/api/dashboard/alert-test", async (_req: Request, res: Res
   const sent = await backupAlertService.sendTestAlert();
   if (!sent) return res.status(502).json({ success: false, error: 'تعذر إرسال التنبيه التجريبي. تحقق من إعدادات البوت ومعرف محادثة الإدارة.' });
   return res.json({ success: true, message: 'أُرسل تنبيه تجريبي إلى تلغرام.' });
+});
+
+// ─── Android device tokens ───
+dashboardRouter.get("/api/dashboard/devices", async (_req: Request, res: Response) => {
+  return res.json({ success: true, devices: await listDevices() });
+});
+
+dashboardRouter.post("/api/dashboard/devices/revoke", async (req: Request, res: Response) => {
+  const requested = typeof req.body?.deviceId === 'string' ? req.body.deviceId : '';
+  const own = parseDeviceToken(extractAdminToken(req))?.deviceId || '';
+  const deviceId = requested || own;
+  if (!deviceId || !(await revokeDevice(deviceId))) {
+    return res.status(404).json({ success: false, error: "الجهاز غير موجود أو تعذر إلغاؤه." });
+  }
+  return res.json({ success: true, message: "أُلغي توكن الجهاز. سيحتاج تسجيل دخول جديداً من التطبيق." });
 });
 
 // ─── 3. Trigger Allowed Job on Demand ───

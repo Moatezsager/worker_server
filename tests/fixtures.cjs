@@ -43,6 +43,10 @@ function fixture() {
         if (name === './facebook-api-version') return load('server/services/facebook-api-version.ts');
         if (name === './facebook-reel.service') return {};
         if (name === './web-admin-proxy') return load('server/routes/web-admin-proxy.ts');
+        if (name === '../services/device-token.service') return {
+          createDeviceToken: async () => null, verifyDeviceToken: async () => false,
+          parseDeviceToken: () => null, listDevices: async () => [], revokeDevice: async () => false
+        };
         if (name === '../services/backup-alert.service') return { backupAlertService: {
           status: () => ({ botConfigured: false, lastCheckAt: null, lastPriceAt: null, lastBackupAt: null, lastBackupSize: 0, lastBackupError: '', activeIssues: [] }),
           runBackup: async () => ({ ok: true, size: 1, counts: {} }),
