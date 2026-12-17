@@ -22,6 +22,7 @@ async function loadResvg(): Promise<typeof ResvgClass> {
 import { getLibyaTimeInfo } from '../utils/helpers';
 
 let cachedFontFiles: string[] | null = null;
+let cachedLogoDataUri: string | null | undefined;
 let editorialFontFamily = 'Cairo';
 let cachedCard: { key: string; revision: string; caption: string; image: Buffer } | null = null;
 
@@ -32,6 +33,17 @@ function escapeXml(value: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+function brandLogoDataUri(): string | null {
+  if (cachedLogoDataUri !== undefined) return cachedLogoDataUri;
+  try {
+    cachedLogoDataUri = 'data:image/png;base64,' +
+      fs.readFileSync(path.resolve('assets/brand-logo-light.png')).toString('base64');
+  } catch {
+    cachedLogoDataUri = null;
+  }
+  return cachedLogoDataUri;
 }
 
 function ensureEditorialFonts(): string[] {
@@ -145,13 +157,15 @@ function buildMarketCardSvg(sections: CardSection[], dateDisplay: string, timeDi
   const priceSize = single ? 190 : dense ? 46 : total <= 5 ? 66 : 58;
   const labelSize = single ? 62 : dense ? 34 : total <= 5 ? 48 : 44;
 
+  const logo = brandLogoDataUri();
   let y = 118;
-  let body =
-    cardText(right, y, 52, 'مؤشر الدينار', green, 'end', 700) +
-    '<circle cx="' + (right - 318) + '" cy="' + (y - 20) + '" r="11" fill="' + gold + '"/>' +
+  let body = (logo
+    ? '<image href="' + logo + '" x="' + (right - 320) + '" y="18" width="320" height="163" preserveAspectRatio="xMidYMid meet"/>'
+    : cardText(right, y, 52, 'مؤشر الدينار', green, 'end', 700) +
+      '<circle cx="' + (right - 318) + '" cy="' + (y - 20) + '" r="11" fill="' + gold + '"/>') +
     cardText(margin, y - 8, 34, dateDisplay, muted, 'start') +
     cardText(margin, y + 34, 27, timeDisplay, muted, 'start');
-  y += 64;
+  y += 70;
   body += '<path d="M' + margin + ' ' + y + 'H' + right + '" stroke="' + divider + '" stroke-width="2.5"/>';
   y += 118;
   const goldOnly = sections.length === 1 && sections[0].title.startsWith('الذهب');
