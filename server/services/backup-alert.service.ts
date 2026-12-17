@@ -24,7 +24,8 @@ import { getLibyaTimeInfo } from '../utils/helpers';
 
 export const BACKUP_STATE_KEY = 'worker_backup_alert_state';
 const SAFE_SERVER_CONFIG_KEYS = [
-  'cbl_fetch_enabled', 'whatsapp_fetch_enabled', 'last_official_fetch_date',
+  'cbl_fetch_enabled', 'whatsapp_fetch_enabled', 'telegram_fetch_enabled',
+  'telegram_manual_hold', 'last_official_fetch_date',
   'last_official_broadcast_date', 'last_successful_fetch_time'
 ];
 const SAFE_CONFIG_KEYS = [

@@ -91,6 +91,15 @@ async function main() {
   web.all('/api/internal/admin/*', (req, res) => {
     seen.push({ method: req.method, url: req.url, secret: req.headers['x-worker-secret'], ua: req.headers['user-agent'], body: req.body });
     if (req.query.redirect) return res.redirect(302, 'https://example.invalid/steal');
+    // Simulate Web's >25% typo guard on the guarded paths: unconfirmed
+    // answers its native 409 shape, confirmed saves.
+    if (/(rates|manual-extract)$/.test(req.path) || req.method === 'PUT' && /records\//.test(req.path)) {
+      if (req.body?.confirmLargeChange !== true) {
+        return res.status(409).json({ success: false, needsConfirmation: true,
+          suspicious: [{ code: 'USD', oldVal: 10, newVal: 20, changePct: 100 }],
+          message: 'تغيّر كبير: الدولار من 10 إلى 20 (+100٪)' });
+      }
+    }
     res.json({ success: true, from: 'web' });
   });
   const webServer = web.listen(0);
@@ -142,13 +151,47 @@ async function main() {
     const redirected = await call('GET', '/api/dashboard/web/messages?redirect=1', auth);
     assert.notEqual(redirected.status, 200, 'proxy never follows redirects with the internal secret');
 
+    // Large-change confirmation crosses the proxy end to end: the
+    // panel/app flag confirmSuspicious becomes Web's confirmLargeChange,
+    // and Web's needsConfirmation 409 is normalized for their prompt.
+    const unconfirmed = await call('POST', '/api/dashboard/web/rates', auth,
+      { updates: { USD: 20 }, publishToSocial: false });
+    assert.equal(unconfirmed.status, 409, '>25% jump without confirmation stays blocked');
+    assert.equal(unconfirmed.json.needsConfirmation, true);
+    assert.equal(unconfirmed.json.requiresConfirmation, true,
+      'Web 409 normalized so panel/app can prompt');
+    assert.match(unconfirmed.json.error, /تغيّر كبير/);
+    assert.equal(seen.at(-1).body.confirmLargeChange, undefined,
+      'unconfirmed jump forwards no confirmation flag');
+
+    const confirmed = await call('POST', '/api/dashboard/web/rates', auth,
+      { updates: { USD: 20 }, publishToSocial: false, confirmSuspicious: true });
+    assert.equal(confirmed.status, 200, 'confirmed >25% jump saves through the proxy');
+    assert.equal(seen.at(-1).body.confirmLargeChange, true,
+      'confirmSuspicious translated to confirmLargeChange for Web');
+    assert.equal('confirmSuspicious' in seen.at(-1).body, false,
+      'panel flag itself does not cross to Web');
+
+    const direct = await call('POST', '/api/dashboard/web/manual-extract', auth,
+      { text: 'الدولار 20', confirmSuspicious: true });
+    assert.equal(direct.status, 200, 'confirmed manual-extract jump saves');
+    assert.equal(seen.at(-1).body.confirmLargeChange, true);
+    const recordUnconfirmed = await call('PUT', '/api/dashboard/web/records/parallel/42', auth,
+      { currency: 'USD', value: 20 });
+    assert.equal(recordUnconfirmed.status, 409, 'unconfirmed record correction stays blocked');
+    assert.equal(recordUnconfirmed.json.requiresConfirmation, true);
+    const recordConfirmed = await call('PUT', '/api/dashboard/web/records/parallel/42', auth,
+      { currency: 'USD', value: 20, confirmSuspicious: true });
+    assert.equal(recordConfirmed.status, 200, 'confirmed record correction saves');
+    assert.equal(seen.at(-1).body.confirmLargeChange, true);
+
     delete process.env.WEB_SERVER_URL;
     const missing = await call('GET', '/api/dashboard/web/messages', auth);
     assert.equal(missing.status, 503, 'missing WEB_SERVER_URL must error clearly');
     assert.match(missing.json.error, /WEB_SERVER_URL/);
-    assert.equal(seen.length, 3, 'unconfigured proxy must not call Web');
+    assert.equal(seen.length, 8, 'unconfigured proxy must not call Web');
 
-    console.log('PASS web-admin-proxy allowlist, auth, forwarding, missing config');
+    console.log('PASS web-admin-proxy allowlist, auth, forwarding, large-change confirmation, missing config');
   } finally {
     process.env = savedEnv;
     server.close();

@@ -5,7 +5,11 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
     async function webAdminFetch(path, options) {
       const res = await fetch('/api/dashboard/web/' + path, Object.assign({ cache: 'no-store' }, options || {}));
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error((data && (data.error || data.message)) || 'تعذر الوصول إلى موقع الزوار حالياً.');
+      if (!res.ok) {
+        const err = new Error((data && (data.error || data.message)) || 'تعذر الوصول إلى موقع الزوار حالياً.');
+        err.status = res.status; err.data = data;
+        throw err;
+      }
       // A 200 with an unparseable body is a broken reply, not empty data.
       if (data === null) throw new Error('وصل رد غير صالح من موقع الزوار؛ لم تُعرض بيانات فارغة بدلاً منه.');
       return data;
@@ -815,8 +819,15 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
       const currency = document.getElementById('records-currency').value || 'USD';
       const value = document.getElementById('record-value-' + id).value;
       if (!value) { showToast('أدخل القيمة المصححة أولاً.', true); return; }
+      const sendRecord = confirmSuspicious => webAdminFetch('records/' + market + '/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ currency, value, confirmSuspicious }) });
       try {
-        const data = await webAdminFetch('records/' + market + '/' + encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ currency, value }) });
+        let data;
+        try { data = await sendRecord(false); }
+        catch (e) {
+          // Web's >25% guard: show its list, retry confirmed only on OK.
+          if (!e.data || !(e.data.requiresConfirmation || e.data.needsConfirmation) || !confirm(e.message + '\\nاضغط موافق لتصحيح السجل رغم التنبيه.')) throw e;
+          data = await sendRecord(true);
+        }
         showToast(data.message || 'تم تصحيح السجل.');
         await loadVisitorRecords();
       } catch (e) { showToast(e.message, true); }

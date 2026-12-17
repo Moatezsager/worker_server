@@ -12,6 +12,7 @@ import { ensureWebRatesReady, getWebRatesSyncError } from './db.service';
 import { addLog, sanitizeErrorMessage } from '../utils/logger';
 import { delay, getPublicAppUrl, getLibyaTimeInfo, getTelegramShareUrl, getFacebookPostTimes, facebookPostText } from '../utils/helpers';
 import { ensureAccountLease, ownsAccountLease, getAccountLeaseGeneration } from './accountLease.service';
+import { filterStaleDailyPostUpdates } from '../utils/price-sanity';
 
 interface FacebookApiResponse {
   error?: {
@@ -1750,6 +1751,18 @@ export async function broadcastRateChanges(
   }
 
   updates = sanitizeBroadcastUpdates(updates, isManual);
+  // Daily-post freshness: an item repeating a price unchanged for over a
+  // week is omitted from the social post (it stays on the site and in the
+  // data). A genuinely changed price — including manually entered gold
+  // from a day or two ago — is never omitted by this rule.
+  const freshUpdates = filterStaleDailyPostUpdates(
+    updates, rates.parallel, rates.lastChanged?.parallel);
+  if (freshUpdates.length !== updates.length) {
+    addLog('info', 'طابور النشر',
+      `أُخفي ${updates.length - freshUpdates.length} صنف ثابت منذ أكثر من أسبوع من المنشور اليومي`);
+  }
+  updates = freshUpdates;
+  if (!updates.length) return;
   let targets: ('telegram' | 'facebook')[] = target !== 'all' ? [target] :
     (['telegram', 'facebook'] as const).filter(platform => isManual ||
       (platform === 'telegram' ? appConfig.telegramAutoPost : appConfig.facebookAutoPost));

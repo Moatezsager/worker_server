@@ -370,8 +370,41 @@ export function loadConfigFromStorage() {
   }
 }
 
+const FETCH_STATE_KEYS = ['whatsapp_fetch_enabled', 'telegram_fetch_enabled', 'telegram_manual_hold'];
+
+/**
+ * Apply persisted fetch switches / manual Telegram hold without re-saving
+ * them. Local SQLite is read first so a same-disk restart (or an unreadable
+ * Supabase row) keeps the admin's manual stop instead of defaulting back
+ * to enabled; the Supabase copy then overrides it when readable.
+ */
+async function applyPersistedFetchStates(
+  rows: Array<{ key: string; value: unknown }>
+): Promise<void> {
+  if (!rows.length) return;
+  const { setWhatsAppFetchEnabled, setTelegramFetchEnabled } =
+    await import('./services/scraper.service');
+  for (const row of rows) {
+    const enabled = row.value === true || row.value === 'true';
+    if (row.key === 'whatsapp_fetch_enabled') setWhatsAppFetchEnabled(enabled, false);
+    if (row.key === 'telegram_fetch_enabled') void setTelegramFetchEnabled(enabled, false);
+    if (row.key === 'telegram_manual_hold') {
+      // Dynamic: a static value import would cycle config -> telegramClient
+      // -> telegramSession -> config.
+      const { restoreTelegramManualHold } = await import('../telegramClient');
+      restoreTelegramManualHold(enabled);
+    }
+  }
+}
+
 export async function loadConfigFromSupabase() {
   loadConfigFromStorage();
+  try {
+    const localRows = db.prepare(
+      `SELECT key, value FROM server_config WHERE key IN (${FETCH_STATE_KEYS.map(() => '?').join(',')})`
+    ).all(...FETCH_STATE_KEYS) as Array<{ key: string; value: string }>;
+    await applyPersistedFetchStates(localRows);
+  } catch { console.warn('[Config] Local fetch-switch state could not be loaded.'); }
 
   if (!supabase || !supabaseKey || supabaseKey.includes('dummy')) return;
   try {
@@ -403,15 +436,12 @@ export async function loadConfigFromSupabase() {
     }
 
     try {
-      const { data: fetchStates } = await supabase.from('server_config')
-        .select('key, value').in('key', ['whatsapp_fetch_enabled', 'telegram_fetch_enabled']);
-      if (Array.isArray(fetchStates) && fetchStates.length) {
-        const { setWhatsAppFetchEnabled, setTelegramFetchEnabled } =
-          await import('./services/scraper.service');
-        for (const row of fetchStates) {
-          if (row.key === 'whatsapp_fetch_enabled') setWhatsAppFetchEnabled(row.value === 'true', false);
-          if (row.key === 'telegram_fetch_enabled') setTelegramFetchEnabled(row.value === 'true', false);
-        }
+      const { data: fetchStates, error: fetchStatesError } = await supabase.from('server_config')
+        .select('key, value').in('key', FETCH_STATE_KEYS);
+      // On a failed read the local copy applied above stands; never fall
+      // back to the enabled-by-default RAM state over a manual stop.
+      if (!fetchStatesError && Array.isArray(fetchStates)) {
+        await applyPersistedFetchStates(fetchStates);
       }
     } catch (err) { console.warn('[Config] Private Worker state could not be loaded.'); }
     if (Array.isArray(data?.config?.terms)) return;

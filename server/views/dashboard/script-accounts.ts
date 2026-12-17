@@ -420,14 +420,21 @@ export const SCRIPT_ACCOUNTS = `    // Interactive Telegram Authentication
         return;
       }
 
+      if (!confirmSuspiciousManualPrices({ [code]: rate })) return;
       showToast('جاري حفظ السعر ومزامنته...');
       try {
-        const res = await fetch('/api/dashboard/update-rate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code, rate })
-        });
-        const data = await res.json();
+        const sendRate = async confirmSuspicious => {
+          const res = await fetch('/api/dashboard/update-rate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code, rate, confirmSuspicious })
+          });
+          return res.json();
+        };
+        let data = await sendRate(suspiciousManualPrices({ [code]: rate }).length > 0);
+        if (data.requiresConfirmation && confirm(data.error + '\\nاضغط موافق للحفظ رغم التنبيه.')) {
+          data = await sendRate(true);
+        }
         if (data.success) {
           showToast('تم حفظ السعر وتحديثه بنجاح');
           closeRateModal();

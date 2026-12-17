@@ -273,6 +273,10 @@ export const SCRIPT_RATES_TABLE = `    // ─── DEDICATED MANUAL RATES SECTI
         return;
       }
 
+      const tableUpdates = {};
+      selectedItems.forEach(i => { tableUpdates[i.code] = i.newRate; });
+      if (!confirmSuspiciousManualPrices(tableUpdates)) return;
+
       const autoBroadcast = Boolean(document.getElementById('manual-table-auto-broadcast')?.checked);
       const broadcastTarget = document.getElementById('manual-table-broadcast-target')?.value || 'all';
       const submitBtn = document.getElementById('btn-manual-table-submit');
@@ -285,18 +289,24 @@ export const SCRIPT_RATES_TABLE = `    // ─── DEDICATED MANUAL RATES SECTI
       showToast('جاري حفظ الأسعار ومزامنة قاعدة البيانات والنشر...');
 
       try {
-        const res = await fetch('/api/dashboard/manual-rates-batch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            category: manualCategory,
-            items: selectedItems,
-            autoBroadcast,
-            broadcastTarget
-          })
-        });
-
-        const data = await res.json();
+        const sendTable = async confirmSuspicious => {
+          const res = await fetch('/api/dashboard/manual-rates-batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              category: manualCategory,
+              items: selectedItems,
+              autoBroadcast,
+              broadcastTarget,
+              confirmSuspicious
+            })
+          });
+          return res.json();
+        };
+        let data = await sendTable(suspiciousManualPrices(tableUpdates).length > 0);
+        if (data.requiresConfirmation && confirm(data.error + '\\nاضغط موافق للحفظ رغم التنبيه.')) {
+          data = await sendTable(true);
+        }
         if (data.success) {
           showToast(data.message || 'تم حفظ ونشر الأسعار بنجاح!');
           fetchDashboardData();

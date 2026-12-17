@@ -40,17 +40,33 @@ export function clearDbCache() {
   lastRatesFetchTime = 0;
 }
 
-export async function saveWorkerStateToSupabase(key: string, value: any): Promise<void> {
+/**
+ * Persist one worker-state key locally and in Supabase. Returns whether the
+ * durable copy was written: the remote row when Supabase is configured
+ * (Render's disk is ephemeral, so a local-only write does not survive a
+ * restart there), otherwise the local SQLite write.
+ */
+export async function saveWorkerStateToSupabase(key: string, value: any): Promise<boolean> {
   const stringVal = typeof value === 'string' ? value : JSON.stringify(value);
-  try { db?.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run(key, stringVal); }
-  catch (err) { console.warn('[WorkerState] Local checkpoint failed:', key); }
-  if (!supabase || !supabaseKey || supabaseKey.includes('dummy')) return;
+  let localOk = false;
+  try {
+    db?.prepare('INSERT OR REPLACE INTO server_config (key, value) VALUES (?, ?)').run(key, stringVal);
+    localOk = Boolean(db);
+  } catch (err) { console.warn('[WorkerState] Local checkpoint failed:', key); }
+  if (!supabase || !supabaseKey || supabaseKey.includes('dummy')) return localOk;
   try {
     const { error } = await withTimeout(supabase.from('server_config').upsert({
       key, value: stringVal, updated_at: new Date().toISOString()
     }), 8000);
-    if (error) console.warn('[WorkerState] Remote checkpoint failed:', key, error.message);
-  } catch (err) { console.warn('[WorkerState] Remote checkpoint failed:', key); }
+    if (error) {
+      console.warn('[WorkerState] Remote checkpoint failed:', key, error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('[WorkerState] Remote checkpoint failed:', key);
+    return false;
+  }
 }
 
 export async function loadWorkerStateFromSupabase<T = any>(key: string): Promise<T | null> {

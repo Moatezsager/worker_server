@@ -105,14 +105,23 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
       const count = Object.keys(updates).length;
       if (!count) { showToast('حدد سعراً واحداً على الأقل للحفظ.', true); return; }
       const publish = document.getElementById('paste-publish').checked;
+      if (!confirmSuspiciousManualPrices(updates)) return;
       if (!confirm('حفظ ' + count + ' سعراً وتحديث شاشات الزوار' + (publish ? ' مع النشر في تلغرام وفيسبوك' : ' دون نشر اجتماعي') + '؟')) return;
       const btn = document.getElementById('paste-save-btn');
       if (btn) btn.disabled = true;
+      const sendPasteSave = confirmSuspicious => webAdminFetch('rates', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ updates, isManual: true, publishToSocial: publish, queueAfterSave: true, confirmSuspicious }),
+      });
       try {
-        const data = await webAdminFetch('rates', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ updates, isManual: true, publishToSocial: publish, queueAfterSave: true }),
-        });
+        let data;
+        try {
+          data = await sendPasteSave(suspiciousManualPrices(updates).length > 0);
+        } catch (e) {
+          // Server saw a jump the page's prices did not: confirm its list.
+          if (!e.data || !(e.data.requiresConfirmation || e.data.needsConfirmation) || !confirm(e.message + '\\nاضغط موافق للحفظ رغم التنبيه.')) throw e;
+          data = await sendPasteSave(true);
+        }
         document.getElementById('paste-extract-preview').innerHTML =
           '<div class="paste-note ok">' + escapeHtml(data.message || 'تم حفظ الأسعار بنجاح.') + '</div>';
         showToast(data.message || 'تم حفظ الأسعار.');
@@ -376,8 +385,14 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
       const m = liveFeedItems[index];
       if (!m) return;
       if (!confirm('استخراج الأسعار من هذه الرسالة وحفظها في قاعدة البيانات وتحديث شاشات الزوار؟')) return;
+      const sendManualExtract = confirmSuspicious => webAdminFetch('manual-extract', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: m.text, time: m.time, channel: m.channel, confirmSuspicious }) });
       try {
-        const data = await webAdminFetch('manual-extract', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: m.text, time: m.time, channel: m.channel }) });
+        let data;
+        try { data = await sendManualExtract(false); }
+        catch (e) {
+          if (!e.data || !(e.data.requiresConfirmation || e.data.needsConfirmation) || !confirm(e.message + '\\nاضغط موافق للحفظ رغم التنبيه.')) throw e;
+          data = await sendManualExtract(true);
+        }
         showToast(data.message || 'تم الاستخراج اليدوي.');
         await loadLiveFeed();
       } catch (e) { showToast(e.message, true); }

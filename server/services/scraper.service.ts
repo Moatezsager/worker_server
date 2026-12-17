@@ -5,7 +5,7 @@ import { db, supabase } from '../db';
 import { logErrorArabic, logPriceChange, saveToSupabase, syncCheckRates, saveWorkerStateToSupabase, commitParallelRates } from './db.service';
 import { extractRatesWithAI } from './ai.service';
 import { broadcastOfficialRates, broadcastRateChanges, getOrInitTelegramManager, lastBroadcastState, lastOfficialBroadcastDate } from './social.service';
-import { fetchPublicChannelMessages } from '../../telegramClient';
+import { fetchPublicChannelMessages, registerTelegramManualHoldPersister } from '../../telegramClient';
 import { isSignificantChange, isProbablyDateOrTime, isNonPriceAnnouncement, isLineExecutionOrNonPrice, getLibyaTimeInfo } from '../utils/helpers';
 import { updateStats } from './reporting.service';
 import { recordIngestion } from './ingestion.service';
@@ -38,14 +38,38 @@ export function setCblFetchEnabled(enabled: boolean) {
   }
 }
 
-export function setTelegramFetchEnabled(enabled: boolean, persist = true) {
-  if (isTelegramFetchEnabled === enabled) return;
+let telegramFetchPersistRetry: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Apply the admin's Telegram-fetch switch and persist it so a restart keeps
+ * it until the admin switches it back. An explicit set always writes (even
+ * when RAM already matches), so retrying after a failed save really retries.
+ * Returns whether the durable copy was written; on failure one bounded
+ * retry runs after a minute if the switch still holds the same value, so a
+ * transient Supabase error does not silently resurrect fetching on restart.
+ */
+export async function setTelegramFetchEnabled(enabled: boolean, persist = true): Promise<boolean> {
   isTelegramFetchEnabled = enabled;
-  // Persist like WhatsApp/CBL: RAM-only meant a restart silently re-enabled
-  // fetching the admin had switched off in the dashboard.
-  if (persist) void saveWorkerStateToSupabase('telegram_fetch_enabled', enabled);
   console.log(`[Scraper] Telegram auto-fetch set to: ${enabled}`);
+  if (!persist) return true;
+  const saved = await saveWorkerStateToSupabase('telegram_fetch_enabled', enabled);
+  if (!saved) {
+    if (telegramFetchPersistRetry) clearTimeout(telegramFetchPersistRetry);
+    telegramFetchPersistRetry = setTimeout(() => {
+      telegramFetchPersistRetry = null;
+      if (isTelegramFetchEnabled === enabled) {
+        void saveWorkerStateToSupabase('telegram_fetch_enabled', enabled);
+      }
+    }, 60_000);
+    telegramFetchPersistRetry.unref?.();
+  }
+  return saved;
 }
+
+// A manual Telegram disconnect likewise survives restarts: telegramClient
+// owns the hold, this service owns durable worker-state writes.
+registerTelegramManualHoldPersister(hold =>
+  saveWorkerStateToSupabase('telegram_manual_hold', hold));
 
 export function setWhatsAppFetchEnabled(enabled: boolean, persist = true) {
   if (isWhatsAppFetchEnabled === enabled) return;

@@ -564,9 +564,31 @@ export let activeClient: TelegramClient | null = null;
 let managerInstance: TelegramManager | null = null;
 let telegramManualHold = false;
 export const isTelegramManualHold = () => telegramManualHold;
-export const disconnectTelegram = async (manual = false) => {
+
+// The hold is persisted by the scraper service (durable worker state) so a
+// manual disconnect survives a restart and only a manual reconnect clears
+// it. Registration avoids an import cycle back into the database layer.
+let telegramManualHoldPersister: ((hold: boolean) => Promise<boolean>) | null = null;
+export function registerTelegramManualHoldPersister(
+  persister: (hold: boolean) => Promise<boolean>
+): void {
+  telegramManualHoldPersister = persister;
+}
+async function persistTelegramManualHold(): Promise<boolean> {
+  if (!telegramManualHoldPersister) return false;
+  try { return await telegramManualHoldPersister(telegramManualHold); }
+  catch { return false; }
+}
+/** Apply the persisted hold at startup, before any automatic reconnect. */
+export function restoreTelegramManualHold(hold: boolean): void {
+  telegramManualHold = hold === true;
+  if (managerInstance) managerInstance.manualHold = telegramManualHold;
+}
+export const disconnectTelegram = async (manual = false): Promise<boolean> => {
   if (manual) telegramManualHold = true;
   await managerInstance?.disconnect(manual);
+  // Report whether the hold was durably saved; RAM holds either way.
+  return manual ? persistTelegramManualHold() : true;
 };
 
 /**
@@ -609,6 +631,9 @@ export const initializeTelegram = async (manual = false): Promise<TelegramClient
   if (manual) {
     telegramManualHold = false;
     if (managerInstance) managerInstance.manualHold = false;
+    // Clear the persisted hold too; a failed write only means the hold
+    // returns after a restart, never that this explicit reconnect is denied.
+    void persistTelegramManualHold();
   } else if (telegramManualHold) {
     return null;
   }

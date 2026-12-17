@@ -42,6 +42,7 @@ import { renderDashboardHtml, renderLoginHtml } from "../views/dashboard.html";
 import { getRecentIngestedRecords } from "../services/ingestion.service";
 import { loginLimiter } from "../middleware/security";
 import { webAdminProxyHandler } from "./web-admin-proxy";
+import { findSuspiciousManualPrices, suspiciousManualPricesMessage } from "../utils/price-sanity";
 import { backupAlertService } from "../services/backup-alert.service";
 import { createDeviceToken, listDevices, parseDeviceToken, revokeDevice, verifyDeviceToken } from "../services/device-token.service";
 import { getBroadcastLogPage, getBroadcastLogSummary } from "../services/broadcastLog.service";
@@ -781,6 +782,14 @@ dashboardRouter.post("/api/dashboard/update-rate", async (req: Request, res: Res
   if (!term || numRate < term.min || numRate > term.max) {
     return res.status(400).json({ success: false, error: "العملة أو السعر خارج النطاق المسموح" });
   }
+  // Typo guard: a jump far from the stored price needs explicit
+  // confirmation; it is never silently blocked or silently saved.
+  const suspicious = findSuspiciousManualPrices(
+    [{ code: normalizedCode, name: term.name, proposed: numRate }], rates.parallel);
+  if (suspicious.length && req.body?.confirmSuspicious !== true) {
+    return res.status(409).json({ success: false, requiresConfirmation: true,
+      suspicious, error: suspiciousManualPricesMessage(suspicious) });
+  }
   try {
     await commitParallelRates([{ code: normalizedCode, value: numRate, time: Date.now(), source: 'تعديل يدوي' }], true);
     return res.json({ success: true, message: "تم حفظ السعر ومزامنته بنجاح",
@@ -828,6 +837,15 @@ dashboardRouter.post("/api/dashboard/manual-rates-batch", async (req: Request, r
     return !term || !Number.isFinite(entry.value) || entry.value < term.min || entry.value > term.max;
   }) || new Set(entries.map((entry: any) => entry.code)).size !== entries.length) {
     return res.status(400).json({ success: false, error: "تحقق من العملات والأسعار المحددة، دون تكرار" });
+  }
+  const suspicious = findSuspiciousManualPrices(entries.map((entry: any) => ({
+    code: entry.code,
+    name: appConfig.terms.find(t => t.id === entry.code)?.name || entry.code,
+    proposed: entry.value
+  })), rates.parallel);
+  if (suspicious.length && req.body?.confirmSuspicious !== true) {
+    return res.status(409).json({ success: false, requiresConfirmation: true,
+      suspicious, error: suspiciousManualPricesMessage(suspicious) });
   }
   let broadcastUpdates: Array<{ id: string; name: string; oldVal: number; newVal: number; flag: string }>;
   try {
@@ -1446,8 +1464,12 @@ dashboardRouter.post("/api/dashboard/accounts/telegram/reconnect", async (req: R
 dashboardRouter.post("/api/dashboard/accounts/telegram/disconnect", async (req: Request, res: Response) => {
   addLog("info", "حسابات", "قطع اتصال جلسة تيليجرام يدوياً");
   try {
-    await disconnectTelegram(true);
-    return res.json({ success: true, message: "قُطع اتصال تيليجرام يدوياً ولن يعيد المراقب وصله حتى تضغط إعادة الاتصال." });
+    const holdPersisted = await disconnectTelegram(true);
+    if (!holdPersisted) {
+      return res.status(503).json({ success: false,
+        error: "قُطع اتصال تيليجرام الآن ولن يعيد المراقب وصله، لكن تعذر حفظ القطع الدائم؛ إن أُعيد تشغيل الخادم قد يتصل مجدداً. أعد القطع بعد قليل لتأكيد الحفظ." });
+    }
+    return res.json({ success: true, message: "قُطع اتصال تيليجرام يدوياً ولن يعيد المراقب وصله حتى تضغط إعادة الاتصال، حتى بعد إعادة تشغيل الخادم." });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: safeErrorText(err) });
   }
@@ -1579,8 +1601,9 @@ dashboardRouter.post("/api/dashboard/toggles", async (req: Request, res: Respons
     setCblFetchEnabled(cblFetchEnabled);
     addLog("info", "التحكم", `تم ${cblFetchEnabled ? 'تفعيل' : 'تعطيل'} الجلب من مصرف ليبيا المركزي`);
   }
+  let telegramFetchPersisted = true;
   if (telegramFetchEnabled !== undefined) {
-    setTelegramFetchEnabled(telegramFetchEnabled);
+    telegramFetchPersisted = await setTelegramFetchEnabled(telegramFetchEnabled);
     addLog("info", "التحكم", `تم ${telegramFetchEnabled ? 'تفعيل' : 'تعطيل'} الجلب من قنوات تيليجرام`);
   }
   if (whatsappFetchEnabled !== undefined) {
@@ -1592,6 +1615,23 @@ dashboardRouter.post("/api/dashboard/toggles", async (req: Request, res: Respons
   }
   if (facebookAutoPost !== undefined) {
     addLog("info", "التحكم", `تم ${facebookAutoPost ? 'تفعيل' : 'تعطيل'} النشر التلقائي في فيسبوك`);
+  }
+
+  if (!telegramFetchPersisted) {
+    // Applied in RAM now, but a restart would undo it: say so plainly
+    // instead of reporting a durable success. One automatic retry is
+    // already scheduled; toggling again also retries the save.
+    return res.status(503).json({
+      success: false,
+      error: "طُبّق مفتاح جلب تلغرام الآن لكن تعذر حفظه الدائم؛ إن أُعيد تشغيل الخادم قبل نجاح إعادة الحفظ التلقائية سيعود لوضعه السابق. أعد المحاولة بعد قليل.",
+      toggles: {
+        cblFetchEnabled: isCblFetchEnabled,
+        telegramFetchEnabled: isTelegramFetchEnabled,
+        whatsappFetchEnabled: isWhatsAppFetchEnabled,
+        telegramAutoPost: !!appConfig.telegramAutoPost,
+        facebookAutoPost: !!appConfig.facebookAutoPost
+      }
+    });
   }
 
   return res.json({

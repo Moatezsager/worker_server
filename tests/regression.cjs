@@ -17,7 +17,7 @@ function scraper(f, db, social = {}, fetch = async () => { throw Error('Unexpect
     './ai.service': { extractRatesWithAI: async () => [] },
     './social.service': { broadcastOfficialRates: async () => true, broadcastRateChanges: async () => {},
       lastBroadcastState: {}, getOrInitTelegramManager: () => null, lastOfficialBroadcastDate: '', ...social },
-    '../../telegramClient': { fetchPublicChannelMessages: async () => [] },
+    '../../telegramClient': { fetchPublicChannelMessages: async () => [], registerTelegramManualHoldPersister: () => {} },
     '../utils/helpers': f.helper, './reporting.service': { updateStats() {} }, './ingestion.service': { recordIngestion() {} }
   }, { fetch, ...extra });
 }

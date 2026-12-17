@@ -164,12 +164,20 @@ export const SCRIPT_WEB_TOOLS = `    // ─── Weekly harvest / extraction / 
         updates[code] = value;
       }
       if (!Object.keys(updates).length) { showToast('حدد سعراً واحداً على الأقل للحفظ.', true); return; }
+      if (!confirmSuspiciousManualPrices(updates)) return;
       if (!confirm('حفظ ' + Object.keys(updates).length + ' سعراً في قاعدة البيانات وتحديث شاشات الزوار؟')) return;
+      const sendExtractSave = confirmSuspicious => webAdminFetch('rates', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ updates, isManual: true, publishToSocial: document.getElementById('extract-publish').checked, queueAfterSave: true, confirmSuspicious }),
+      });
       try {
-        const data = await webAdminFetch('rates', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ updates, isManual: true, publishToSocial: document.getElementById('extract-publish').checked, queueAfterSave: true }),
-        });
+        let data;
+        try {
+          data = await sendExtractSave(suspiciousManualPrices(updates).length > 0);
+        } catch (e) {
+          if (!e.data || !(e.data.requiresConfirmation || e.data.needsConfirmation) || !confirm(e.message + '\\nاضغط موافق للحفظ رغم التنبيه.')) throw e;
+          data = await sendExtractSave(true);
+        }
         showToast(data.message || 'تم حفظ الأسعار.');
         document.getElementById('visitors-extract').innerHTML = '<div style="color:#6ee7b7; font-size:12.5px;">تم الحفظ.</div>';
         extractedRates = {};

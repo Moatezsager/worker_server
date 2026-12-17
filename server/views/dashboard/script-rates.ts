@@ -262,6 +262,10 @@ export const SCRIPT_RATES = `    // ─── Manual Batch Rates Entry & Intelli
         return;
       }
 
+      const batchUpdates = {};
+      selectedItems.forEach(i => { batchUpdates[i.code] = i.newRate; });
+      if (!confirmSuspiciousManualPrices(batchUpdates)) return;
+
       const autoBroadcast = Boolean(document.getElementById('batch-auto-broadcast')?.checked);
       const broadcastTarget = document.getElementById('batch-broadcast-target')?.value || 'all';
       const submitBtn = document.getElementById('btn-submit-batch');
@@ -274,18 +278,24 @@ export const SCRIPT_RATES = `    // ─── Manual Batch Rates Entry & Intelli
       showToast('جاري حفظ الأسعار ومزامنة قاعدة البيانات والنشر...');
 
       try {
-        const res = await fetch('/api/dashboard/manual-rates-batch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            category: activeBatchCategory,
-            items: selectedItems,
-            autoBroadcast,
-            broadcastTarget
-          })
-        });
-
-        const data = await res.json();
+        const sendBatch = async confirmSuspicious => {
+          const res = await fetch('/api/dashboard/manual-rates-batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              category: activeBatchCategory,
+              items: selectedItems,
+              autoBroadcast,
+              broadcastTarget,
+              confirmSuspicious
+            })
+          });
+          return res.json();
+        };
+        let data = await sendBatch(suspiciousManualPrices(batchUpdates).length > 0);
+        if (data.requiresConfirmation && confirm(data.error + '\\nاضغط موافق للحفظ رغم التنبيه.')) {
+          data = await sendBatch(true);
+        }
         if (data.success) {
           showToast(data.message || 'تم حفظ ونشر الأسعار بنجاح!');
           closeManualBatchModal();

@@ -100,6 +100,8 @@ async function main() {
     },
     serverConfig: [
       { key: 'cbl_fetch_enabled', value: 'true' },
+      { key: 'telegram_fetch_enabled', value: 'false' },
+      { key: 'telegram_manual_hold', value: 'true' },
       { key: 'worker_telegram_auth', value: SESSION },
       { key: 'worker_whatsapp_auth', value: SESSION }
     ]
@@ -110,7 +112,9 @@ async function main() {
     assert.ok(!text.includes(planted), 'secret leaked into backup: ' + planted);
   }
   assert.deepEqual(Object.keys(payload.tables).sort(), svc.BACKUP_TABLES.map(s => s.table).sort());
-  assert.equal(payload.serverConfig.length, 1);
+  assert.equal(payload.serverConfig.length, 3, 'fetch switches + manual hold backed up, sessions excluded');
+  assert.deepEqual(payload.serverConfig.map(r => [r.key, r.value]),
+    [['cbl_fetch_enabled', 'true'], ['telegram_fetch_enabled', 'false'], ['telegram_manual_hold', 'true']]);
   assert.equal(payload.appConfig.telegramAutoPost, true);
   const decoded = svc.decodeBackup(encoded);
   assert.equal(decoded.counts.parallel_rates, 1);

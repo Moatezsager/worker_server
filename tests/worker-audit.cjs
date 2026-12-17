@@ -16,7 +16,7 @@ async function main() {
       './db.service': {
         logErrorArabic: async () => {}, logPriceChange: async () => {},
         saveToSupabase: async () => {}, syncCheckRates: async () => {},
-        saveWorkerStateToSupabase: async (key, value) => { saved.push([key, value]); },
+        saveWorkerStateToSupabase: async (key, value) => { saved.push([key, value]); return true; },
         commitParallelRates: async () => {}
       },
       './ai.service': { extractRatesWithAI: async () => [] },
@@ -24,7 +24,7 @@ async function main() {
         broadcastOfficialRates: async () => {}, broadcastRateChanges: async () => {},
         getOrInitTelegramManager: () => null, lastBroadcastState: {}, lastOfficialBroadcastDate: ''
       },
-      '../../telegramClient': { fetchPublicChannelMessages: async () => [] },
+      '../../telegramClient': { fetchPublicChannelMessages: async () => [], registerTelegramManualHoldPersister: () => {} },
       '../utils/helpers': f.helper,
       './reporting.service': { updateStats: () => {} },
       './ingestion.service': { recordIngestion: () => {} }
@@ -43,10 +43,10 @@ async function main() {
     assert.equal(scraper.testExtractionTerm(usd, 'لا أسعار هنا').matched, false);
 
     // Telegram fetch switch persists like WhatsApp/CBL.
-    scraper.setTelegramFetchEnabled(false);
+    assert.equal(await scraper.setTelegramFetchEnabled(false), true);
     assert.deepEqual(saved, [['telegram_fetch_enabled', false]]);
-    scraper.setTelegramFetchEnabled(false);
-    assert.equal(saved.length, 1, 'no redundant persistence write');
+    assert.equal(await scraper.setTelegramFetchEnabled(false), true);
+    assert.equal(saved.length, 2, 'explicit re-set rewrites so a failed save can be retried');
   }
 
   // ── Ingestion: raw text capped, dedup does not sweep SQLite ──

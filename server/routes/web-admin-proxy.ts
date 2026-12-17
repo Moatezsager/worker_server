@@ -1,4 +1,6 @@
 import type { Request, Response } from "express";
+import { rates } from "../state";
+import { findSuspiciousManualPrices, suspiciousManualPricesMessage } from "../utils/price-sanity";
 
 /**
  * Visitor-data sections live in Web (messages, analytics, Push, broadcast log).
@@ -79,6 +81,38 @@ export async function webAdminProxyHandler(req: Request, res: Response): Promise
     return;
   }
 
+  // Paste/extraction saves pass through here to Web. A price far from the
+  // stored one (likely typo) needs the admin's explicit confirmation
+  // before anything is forwarded. The panel/app call that confirmation
+  // confirmSuspicious; Web's own >25% guard calls it confirmLargeChange.
+  // Translate it across — dropping it here left a confirmed legitimate
+  // jump stuck on Web's 409 with no way through.
+  let forwardBody = req.body || {};
+  const confirmed = forwardBody.confirmSuspicious === true ||
+    forwardBody.confirmLargeChange === true;
+  const guardedPath =
+    (req.method === "POST" && (path === "rates" || path === "manual-extract")) ||
+    (req.method === "PUT" && /^records\/(parallel|official)\//.test(path));
+  if (guardedPath && ('confirmSuspicious' in forwardBody || 'confirmLargeChange' in forwardBody)) {
+    forwardBody = { ...forwardBody };
+    delete forwardBody.confirmSuspicious;
+    if (confirmed) forwardBody.confirmLargeChange = true;
+    else delete forwardBody.confirmLargeChange;
+  }
+  if (req.method === "POST" && path === "rates" &&
+      forwardBody.updates && typeof forwardBody.updates === "object" &&
+      !Array.isArray(forwardBody.updates)) {
+    const suspicious = findSuspiciousManualPrices(
+      Object.entries(forwardBody.updates).map(([code, proposed]) =>
+        ({ code, proposed: Number(proposed) })),
+      rates.parallel);
+    if (suspicious.length && !confirmed) {
+      res.status(409).json({ success: false, requiresConfirmation: true,
+        suspicious, error: suspiciousManualPricesMessage(suspicious) });
+      return;
+    }
+  }
+
   const webUrl = (process.env.WEB_SERVER_URL || "").trim().replace(/\/+$/, "");
   const secret = (process.env.WORKER_INTERNAL_SECRET || "").trim();
   if (!webUrl || !secret) {
@@ -114,7 +148,7 @@ export async function webAdminProxyHandler(req: Request, res: Response): Promise
         "x-worker-secret": secret,
         "User-Agent": "Dollar-Price-Worker/1.0",
       },
-      body: req.method === "GET" || req.method === "DELETE" ? undefined : JSON.stringify(req.body || {}),
+      body: req.method === "GET" || req.method === "DELETE" ? undefined : JSON.stringify(forwardBody),
       // Never follow a redirect with the internal secret attached.
       redirect: "error",
       signal: AbortSignal.timeout(webAdminProxyTimeoutMs(path)),
@@ -124,10 +158,25 @@ export async function webAdminProxyHandler(req: Request, res: Response): Promise
       res.status(502).json({ success: false, error: "رد موقع الزوار أكبر من الحد المسموح." });
       return;
     }
+    // Web names its 409 needsConfirmation; the panel and app prompt on
+    // requiresConfirmation. Normalize so a jump only Web's guard saw
+    // (stale Worker prices) still reaches the admin as a confirm prompt
+    // instead of a dead-end error.
+    let responseText = text;
+    if (upstream.status === 409) {
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && parsed.needsConfirmation === true) {
+          parsed.requiresConfirmation = true;
+          if (!parsed.error && parsed.message) parsed.error = parsed.message;
+          responseText = JSON.stringify(parsed);
+        }
+      } catch { /* non-JSON 409 passes through untouched */ }
+    }
     res.status(upstream.status);
     res.setHeader("Content-Type", upstream.headers.get("content-type") || "application/json; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
-    res.send(text);
+    res.send(responseText);
   } catch {
     res.status(502).json({ success: false, error: "تعذر الوصول إلى موقع الزوار حالياً. أعد المحاولة بعد قليل." });
   }

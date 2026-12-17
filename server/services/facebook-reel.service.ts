@@ -6,6 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { supabase } from '../db';
 import { createHash } from 'node:crypto';
+import { isStaleForDailyPost } from '../utils/price-sanity';
 
 const ids = ['USD', 'USD_CHECKS', 'EUR'];
 const labels = { USD: 'دولار كاش', USD_CHECKS: 'دولار صكوك', EUR: 'يورو', GOLD_SCRAP_18: 'ذهب كسر 18' };
@@ -94,6 +95,11 @@ export async function readReelSnapshot() {
   if (!Number.isFinite(recorded) || recorded > +generatedAt) throw new Error('لا توجد لقطة أسعار صالحة.');
   const ambiguousChecks = ambiguousReelChecks(data);
   const quotes = latestReelQuotes(data, ambiguousChecks);
+  // Daily-post freshness: a quote unchanged for over a week leaves the
+  // Reel (it stays on the site/data). Gold entered a day or two ago stays.
+  for (const [id, quote] of quotes) {
+    if (isStaleForDailyPost(quote.at, +generatedAt)) quotes.delete(id);
+  }
   const eligible = Object.entries(labels).flatMap(([id, label]) => {
     const quote = quotes.get(id);
     return quote ? [{ id, label, price: quote.value.toFixed(2) }] : [];

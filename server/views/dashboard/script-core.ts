@@ -68,4 +68,33 @@ export const SCRIPT_CORE = `    function escapeHtml(value) {
     let toastTimer = null;
 
     const NAMES = ${JSON.stringify(DASHBOARD_NAMES)};
+
+    // Typo guard, mirroring server/utils/price-sanity.ts thresholds:
+    // 2% dollar-linked, 2.5% metals, 3% other currencies. The server
+    // re-checks and answers 409 until confirmSuspicious is sent.
+    function suspiciousManualPrices(updates) {
+      const parallel = (currentRates && currentRates.parallel) || {};
+      const tight = ['USD', 'USD_CHECKS', 'USD_JBANK', 'USD_BCD', 'USD_NCB', 'USD_AB', 'USD_WB', 'USD_TR', 'USD_AE', 'USD_CN', 'EUR', 'GBP'];
+      const found = [];
+      for (const code of Object.keys(updates || {})) {
+        const id = code.toUpperCase() === 'GOLD' ? 'GOLD_SCRAP_18' : code.toUpperCase();
+        const current = Number(parallel[id] ?? parallel[id.toLowerCase()]);
+        const proposed = Number(updates[code]);
+        if (!Number.isFinite(current) || current <= 0 || !Number.isFinite(proposed) || proposed <= 0) continue;
+        const threshold = tight.includes(id) ? 2 : (id.startsWith('GOLD') || id.startsWith('SILVER')) ? 2.5 : 3;
+        const change = Math.abs(proposed - current) / current * 100;
+        if (change > threshold) found.push({ code: id, name: NAMES[id.toLowerCase()] || id, current, proposed, change, threshold });
+      }
+      return found;
+    }
+    // Returns true when there is nothing suspicious or the admin confirms
+    // the listed jumps explicitly; false means do not save.
+    function confirmSuspiciousManualPrices(updates) {
+      const found = suspiciousManualPrices(updates);
+      if (!found.length) return true;
+      const lines = found.map(item => item.name + ': الحالي ' + item.current + ' ← الجديد ' + item.proposed +
+        ' (تغير ' + item.change.toFixed(2) + '٪، حد التنبيه ' + item.threshold + '٪)');
+      return confirm('تنبيه: سعر شاذ مقارنة بالحالي، قد يكون خطأ مطبعياً. لم يُحفظ شيء بعد.\\n' +
+        lines.join('\\n') + '\\nإن كان السعر صحيحاً اضغط موافق للحفظ.');
+    }
 `;
