@@ -161,12 +161,14 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
       [1, 7, 30].forEach(d => document.getElementById('vis-days-' + d).classList.toggle('active', d === days));
       loadVisitorAnalytics().then(() => { if (visitorDays === days) visitorsError(''); }).catch(e => visitorsError(e.message));
     }
-    function visBreakdown(title, values, names) {
+    function visBreakdown(title, values, names, opts) {
       // Percentages are shares of this classification's own total, not
       // silently of all pageviews: if classification is incomplete the
       // denominator differs from the views KPI and must be visible.
       // Synonym keys (direct/Direct) merge under one label; the tail
       // collapses into one "بقية التصنيفات" row.
+      const options = opts || {};
+      const limit = visIsCount(options.limit) && Number(options.limit) > 0 ? Number(options.limit) : 8;
       const merged = new Map();
       Object.entries(values).forEach(([name, value]) => {
         if (!visIsCount(value) || Number(value) <= 0) return;
@@ -175,12 +177,15 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
       });
       const all = [...merged.entries()].sort((a, b) => b[1] - a[1]);
       const total = all.reduce((sum, [, v]) => sum + v, 0);
-      if (!all.length) return '<div class="vis-break"><h4>' + title + '</h4><div class="vis-empty">لا قيم مصنفة مسجلة في هذه الفترة.</div></div>';
-      const entries = all.slice(0, 8);
-      const rest = all.slice(8).reduce((sum, [, v]) => sum + v, 0);
+      const note = options.note ? '<div class="vis-empty" style="margin-bottom:6px;">' + escapeHtml(options.note) + '</div>' : '';
+      if (!all.length) return '<div class="vis-break"><h4>' + title + '</h4>' + note +
+        '<div class="vis-empty">' + escapeHtml(options.empty || 'لا قيم مصنفة مسجلة في هذه الفترة.') + '</div></div>';
+      const entries = all.slice(0, limit);
+      const rest = all.slice(limit).reduce((sum, [, v]) => sum + v, 0);
       if (rest > 0) entries.push(['بقية التصنيفات', rest]);
       return '<div class="vis-break"><h4>' + title + '</h4>' +
-        '<div class="vis-empty" style="margin-bottom:6px;">النسب من مجموع هذا التصنيف في الفترة: ' + visCount(total) + '</div>' +
+        '<div class="vis-empty" style="margin-bottom:6px;">' +
+        escapeHtml(options.denominator || 'النسب من مجموع هذا التصنيف في الفترة') + ': ' + visCount(total) + '</div>' + note +
         entries.map(([label, count]) => {
           const pct = count / total * 100;
           return '<div class="vis-break-row"><div class="vis-break-head"><span dir="auto" title="' + escapeHtml(label) + '">' + escapeHtml(label) +
@@ -188,6 +193,188 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
             '<div class="vis-break-track" role="img" aria-label="' + escapeHtml(label) + ' ' + visPctText(count, total) + '">' +
             '<div class="vis-break-fill" style="width:' + pct + '%"></div></div></div>';
         }).join('') + '</div>';
+    }
+    // ─── Expanded tracking display (newer Dollar analytics fields) ───
+    // Every new field is optional: an older Web server simply omits it
+    // and its section/card is skipped — never rendered as invented zeros.
+    // A present field with the wrong type/range is a broken reply and
+    // rejects the whole analytics payload, like the existing fields.
+    const VIS_PAGE_NAMES = { '/': 'الرئيسة', '/gold': 'الذهب', '/charts': 'الرسوم والتحليل',
+      '/converter': 'المحول', '/more': 'المزيد', '/api': 'بوابة المطورين', '/contact': 'اتصل بنا',
+      '/about': 'عن المنصة', '/privacy': 'الخصوصية', '/terms': 'شروط الاستخدام' };
+    const VIS_ACTION_NAMES = { search: 'بحث', share: 'مشاركة', converter_use: 'استخدام المحول',
+      'link:telegram': 'رابط تلغرام', 'link:facebook': 'رابط فيسبوك' };
+    const VIS_WEEKDAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    const VIS_WEEKDAY_SHORT = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+    const visOptCount = value => value === undefined || value === null || visIsCount(value);
+    const visOptNum = (value, max) => value === undefined || value === null ||
+      (visIsNum(value) && Number(value) >= 0 && (max === undefined || Number(value) <= max));
+    const visOptIndex = (value, max) => value === undefined || value === null ||
+      (visIsCount(value) && Number(value) <= max);
+    const visCountMap = value => visIsObject(value) && Object.values(value).every(v => visIsCount(v));
+    const visOptCountMap = value => value === undefined || value === null || visCountMap(value);
+    // Hourly/weekday buckets are a complete fixed-size distribution in
+    // the contract (24 hours / 7 days, each once); anything else is broken.
+    const visBucketList = (value, key, size) => value === undefined || value === null ||
+      (Array.isArray(value) && value.length === size &&
+        value.every(b => visIsObject(b) && visIsCount(b[key]) && Number(b[key]) < size &&
+          visIsCount(b.pageviews) && visIsCount(b.visitors)) &&
+        new Set(value.map(b => Number(b[key]))).size === size);
+    function visItemName(code) {
+      // NAMES (Arabic dashboard names) is injected by script-core; the
+      // configured terms are the fallback for codes it does not know.
+      const extra = { usd_cn: 'دولار حوالات الصين', gold_scrap_24: 'ذهب كسر 24' };
+      const lower = String(code).toLowerCase();
+      if (typeof NAMES !== 'undefined' && NAMES[lower]) return NAMES[lower];
+      if (extra[lower]) return extra[lower];
+      if (typeof currentTerms !== 'undefined' && Array.isArray(currentTerms)) {
+        const term = currentTerms.find(t => t && String(t.id).toLowerCase() === lower);
+        if (term && visText(term.name)) return visText(term.name);
+      }
+      return String(code);
+    }
+    const visHourLabel = hour => {
+      const h = Number(hour);
+      const period = h === 0 ? 'منتصف الليل' : h < 5 ? 'فجراً' : h < 12 ? 'صباحاً'
+        : h === 12 ? 'ظهراً' : h < 17 ? 'عصراً' : h < 20 ? 'مساءً' : 'ليلاً';
+      const twelve = h % 12 === 0 ? 12 : h % 12;
+      return visCount(twelve) + ' ' + period + ' (' + visCount(h) + ':00)';
+    };
+    const visMinutesText = value => {
+      const minutes = Number(value);
+      if (minutes < 1) return 'أقل من دقيقة';
+      if (minutes < 60) return visNum(minutes) + ' دقيقة';
+      const hours = Math.floor(minutes / 60), rest = Math.round(minutes % 60);
+      return visCount(hours) + ' ساعة' + (rest > 0 ? ' و' + visCount(rest) + ' دقيقة' : '');
+    };
+    function visBucketChart(title, buckets, key, labelOf, shortLabelOf, peakValue, note) {
+      const sorted = [...buckets].sort((a, b) => Number(a[key]) - Number(b[key]));
+      const any = sorted.some(b => Number(b.pageviews) > 0 || Number(b.visitors) > 0);
+      const head = '<div class="vis-break"><h4>' + title + '</h4>' +
+        (note ? '<div class="vis-empty" style="margin-bottom:2px;">' + escapeHtml(note) + '</div>' : '');
+      if (!any) return head + '<div class="vis-empty">لا مشاهدات مسجلة في هذه الفترة بعد.</div></div>';
+      const max = Math.max(1, ...sorted.map(b => Math.max(Number(b.pageviews), Number(b.visitors))));
+      const bar = value => value > 0 ? Math.max(2, Math.round(value / max * 96)) : 0;
+      return head +
+        '<div class="vis-legend"><span><i style="background:#38bdf8;"></i>المشاهدات</span>' +
+        '<span><i style="background:#f59e0b;"></i>معرّفات الزوار</span>' +
+        (peakValue !== null && peakValue !== undefined
+          ? '<span><i style="background:#34d399;"></i>الذروة: ' + escapeHtml(labelOf(peakValue)) + '</span>' : '') + '</div>' +
+        '<div class="vis-hours' + (sorted.length <= 7 ? ' vis-week' : '') + '" role="img" aria-label="' + escapeHtml(title) + '">' +
+        sorted.map(b => {
+          const index = Number(b[key]);
+          const peak = peakValue !== null && peakValue !== undefined && index === Number(peakValue);
+          return '<div class="vis-hour' + (peak ? ' peak' : '') + '" title="' + escapeHtml(labelOf(index)) + ': ' +
+            visCount(b.pageviews) + ' مشاهدة، ' + visCount(b.visitors) + ' معرّف زائر">' +
+            '<div class="vis-hour-bars">' +
+            '<div class="vis-hour-bar views" style="height:' + bar(Number(b.pageviews)) + 'px"></div>' +
+            '<div class="vis-hour-bar visitors" style="height:' + bar(Number(b.visitors)) + 'px"></div></div>' +
+            '<div class="vis-hour-label">' + escapeHtml(shortLabelOf(index)) + '</div></div>';
+        }).join('') + '</div></div>';
+    }
+    function visExpandedHtml(data) {
+      const s = data.summary;
+      // Most-viewed first: tab sections and pages, Arabic names, bars,
+      // shares of the written denominator (classified pageviews only).
+      let html = visBreakdown('أكثر شيء مشاهدة — الأقسام والصفحات', data.pages, VIS_PAGE_NAMES, {
+        limit: 10,
+        denominator: 'النسب من مجموع مشاهدات الأقسام والصفحات المصنفة في الفترة',
+        note: 'فتح قسم من التبويبات (الرئيسة، الذهب، الرسوم والتحليل، المحول، المزيد) يُحسب مشاهدة لذلك القسم.',
+        empty: 'لا مشاهدات أقسام أو صفحات مسجلة في هذه الفترة بعد.',
+      });
+      const inter = visIsObject(data.interactions) ? data.interactions : null;
+      if (inter && (inter.items !== undefined || inter.actions !== undefined)) {
+        const itemNames = {};
+        if (visIsObject(inter.items)) Object.keys(inter.items).forEach(code => { itemNames[code] = visItemName(code); });
+        html += '<div class="vis-break-grid">' +
+          (inter.items !== undefined ? visBreakdown('أكثر الأصناف فتحاً للتفاصيل', inter.items || {}, itemNames, {
+            limit: 10,
+            denominator: 'النسب من مجموع مرات فتح تفاصيل الأصناف في الفترة',
+            note: 'يُحسب فتح الصنف مرة واحدة لكل جلسة وصنف كل 30 ثانية كحد أقصى، وهو حدث تفاعل منفصل عن مشاهدات الصفحات فلا يُجمع معها.',
+            empty: 'لا فتح لتفاصيل الأصناف مسجل في هذه الفترة بعد.',
+          }) : '') +
+          (inter.actions !== undefined ? visBreakdown('التفاعلات', inter.actions || {}, VIS_ACTION_NAMES, {
+            denominator: 'النسب من مجموع التفاعلات المصنفة أدناه في الفترة',
+            note: 'أحداث تفاعل منفصلة عن مشاهدات الصفحات فلا تُجمع معها.' +
+              (visIsCount(inter.total) ? ' إجمالي أحداث التفاعل كما أرسله الخادم: ' + visCount(inter.total) + '.' : ''),
+            empty: 'لا تفاعلات مسجلة في هذه الفترة بعد.',
+          }) : '') + '</div>';
+      } else if (inter && visIsCount(inter.total)) {
+        html += '<div class="vis-break"><h4>التفاعلات</h4><div class="vis-empty">إجمالي أحداث التفاعل كما أرسله الخادم: ' +
+          visCount(inter.total) + ' (أحداث منفصلة عن مشاهدات الصفحات).</div></div>';
+      }
+      if (Array.isArray(data.hourly)) {
+        html += visBucketChart('ساعات الذروة — المشاهدات حسب الساعة', data.hourly, 'hour',
+          h => 'الساعة ' + visHourLabel(h), h => h % 3 === 0 ? visCount(h) : '',
+          visIsCount(s.peakHour) ? Number(s.peakHour) : null,
+          'بتوقيت طرابلس؛ الرقم أسفل العمود هو الساعة بنظام 24 ساعة.');
+      }
+      const weekChart = Array.isArray(data.weekdays)
+        ? visBucketChart('أيام الأسبوع', data.weekdays, 'day',
+            d => VIS_WEEKDAY_NAMES[d], d => VIS_WEEKDAY_SHORT[d],
+            visIsCount(s.peakWeekday) ? Number(s.peakWeekday) : null,
+            'مجموع الفترة كلها لكل يوم، بتوقيت طرابلس.')
+        : '';
+      const entry = data.entryPages !== undefined && data.entryPages !== null
+        ? visBreakdown('صفحات الدخول — أين تبدأ الجلسة', data.entryPages, VIS_PAGE_NAMES, {
+            limit: 10,
+            denominator: 'النسب من مجموع الجلسات ذات صفحة دخول مصنفة في الفترة',
+            note: 'أول قسم أو صفحة شُوهدت في الجلسة؛ يبيّن من أين يدخل الزوار فعلاً.',
+            empty: 'لا صفحات دخول مسجلة في هذه الفترة بعد.',
+          })
+        : '';
+      if (weekChart || entry) html += '<div class="vis-break-grid">' + weekChart + entry + '</div>';
+      // Session/visitor summary cards: only fields the server actually
+      // sent; null means "not computable yet" and says so, not zero.
+      const card = (label, value, sub) => '<div class="vis-kpi"><div class="vis-kpi-label">' + label + '</div>' +
+        '<div class="vis-kpi-value">' + value + '</div><div class="vis-kpi-sub">' + sub + '</div></div>';
+      const cards = [];
+      if (s.avgPagesPerSession !== undefined) cards.push(card('صفحات لكل جلسة',
+        s.avgPagesPerSession === null ? 'غير متاحة' : visNum(s.avgPagesPerSession),
+        'متوسط مشاهدات الأقسام والصفحات في الجلسة الواحدة'));
+      if (s.singlePageSessionPct !== undefined) cards.push(card('جلسات صفحة واحدة',
+        s.singlePageSessionPct === null ? 'غير متاحة' : visNum(s.singlePageSessionPct) + '٪',
+        'نسبة الجلسات التي لم تتجاوز مشاهدة واحدة من كل الجلسات'));
+      if (s.medianSessionMinutes !== undefined) cards.push(card('مدة الجلسة الوسيطة',
+        s.medianSessionMinutes === null ? 'غير متاحة' : visMinutesText(s.medianSessionMinutes),
+        s.medianSessionMinutes === null
+          ? 'لا جلسات متعددة المشاهدات بعد لحساب مدة وسيطة'
+          : 'نصف الجلسات متعددة المشاهدات أقصر من هذه المدة ونصفها أطول'));
+      if (s.newVisitors !== undefined) {
+        const returning = visIsCount(s.newVisitors) && visIsCount(s.totalVisitors) &&
+          Number(s.newVisitors) <= Number(s.totalVisitors)
+          ? Number(s.totalVisitors) - Number(s.newVisitors) : null;
+        cards.push(card('زوار جدد مقابل عائدين',
+          s.newVisitors === null ? 'غير متاحة' : visCount(s.newVisitors) + ' جدد',
+          'جدد = لم يظهروا في الفترة السابقة المماثلة' +
+            (returning !== null ? '؛ ظهر فيها أيضاً (عائدون): ' + visCount(returning) +
+              ' من أصل ' + visCount(s.totalVisitors) + ' معرّف زائر' : '')));
+      }
+      if (s.peakHour !== undefined) cards.push(card('ساعة الذروة',
+        s.peakHour === null ? 'غير متاحة' : visHourLabel(s.peakHour),
+        s.peakHour === null ? 'لا مشاهدات كافية لتحديد ساعة ذروة' : 'أكثر ساعة مشاهدات، بتوقيت طرابلس'));
+      if (s.peakWeekday !== undefined) cards.push(card('يوم الذروة',
+        s.peakWeekday === null ? 'غير متاح' : VIS_WEEKDAY_NAMES[Number(s.peakWeekday)],
+        s.peakWeekday === null ? 'لا مشاهدات كافية لتحديد يوم ذروة' : 'أكثر أيام الأسبوع مشاهدات في الفترة'));
+      if (cards.length) {
+        html += '<div><h4 class="vis-expanded-title">ملخص الجلسات والزوار</h4>' +
+          '<div class="vis-kpi-grid" style="margin-bottom:0;">' + cards.join('') + '</div></div>';
+      }
+      if (visIsObject(data.definitions)) {
+        const labels = { totalPageviews: 'مشاهدات الصفحات', totalVisitors: 'معرّفات الزوار', sessions: 'الجلسات',
+          returningVisitors: 'زوار بأكثر من جلسة', avgPagesPerSession: 'صفحات لكل جلسة',
+          singlePageSessionPct: 'جلسات صفحة واحدة', medianSessionMinutes: 'مدة الجلسة الوسيطة',
+          newVisitors: 'الزوار الجدد', peakHour: 'ساعة الذروة', peakWeekday: 'يوم الذروة',
+          pages: 'الأقسام والصفحات', interactions: 'التفاعلات', hourly: 'التوزيع بالساعة',
+          weekdays: 'التوزيع بأيام الأسبوع', entryPages: 'صفحات الدخول', trend: 'الحركة اليومية' };
+        const entries = Object.entries(data.definitions).filter(([, v]) => typeof v === 'string' && v.trim());
+        if (entries.length) {
+          html += '<details class="vis-defs"><summary>كيف تُقرأ هذه الأرقام</summary><dl>' +
+            entries.map(([key, text]) => '<div><dt>' + escapeHtml(labels[key] || key) + '</dt><dd>' +
+              escapeHtml(text) + '</dd></div>').join('') + '</dl></details>';
+        }
+      }
+      return html;
     }
     let visitorAnalyticsSeq = 0;
     async function loadVisitorAnalytics() {
@@ -215,7 +402,25 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
           breakdowns.every(key => visIsObject(data[key]) &&
             Object.values(data[key]).every(v => visIsCount(v))) &&
           !(visIsCount(data.summary.returningVisitors) && visIsCount(data.summary.totalVisitors) &&
-            Number(data.summary.returningVisitors) > Number(data.summary.totalVisitors)));
+            Number(data.summary.returningVisitors) > Number(data.summary.totalVisitors)) &&
+          // Expanded fields are optional (older server omits them), but
+          // a present one must have the contract type/range: a peak hour
+          // of 24 or a 23-bucket day is a broken reply, not a display.
+          visOptNum(data.summary.avgPagesPerSession) &&
+          visOptNum(data.summary.singlePageSessionPct, 100) &&
+          visOptNum(data.summary.medianSessionMinutes) &&
+          visOptCount(data.summary.newVisitors) &&
+          visOptIndex(data.summary.peakHour, 23) &&
+          visOptIndex(data.summary.peakWeekday, 6) &&
+          !(visIsCount(data.summary.newVisitors) && visIsCount(data.summary.totalVisitors) &&
+            Number(data.summary.newVisitors) > Number(data.summary.totalVisitors)) &&
+          (data.interactions === undefined || data.interactions === null ||
+            (visIsObject(data.interactions) && visOptCount(data.interactions.total) &&
+              visOptCountMap(data.interactions.items) && visOptCountMap(data.interactions.actions))) &&
+          visBucketList(data.hourly, 'hour', 24) &&
+          visBucketList(data.weekdays, 'day', 7) &&
+          visOptCountMap(data.entryPages) &&
+          (data.definitions === undefined || data.definitions === null || visIsObject(data.definitions)));
         const s = data.summary;
         const incomplete = data.source === 'local' || data.truncated === true;
         const set = (id, value) => { document.getElementById(id).textContent = value; };
@@ -242,10 +447,21 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
           warn.push('مجموع مشاهدات الرسم اليومي (' + visCount(trendViews) + ') لا يساوي مشاهدات الفترة (' +
             visCount(s.totalPageviews) + ')؛ أحد الرقمين غير مكتمل فلا يُجمعان ولا يُقارنان كأنهما شيء واحد.');
         }
+        // Only pageview classifications compare against totalPageviews.
+        // Interactions are separate events and entry pages count
+        // sessions, so neither is ever summed against pageviews.
         if (visIsCount(s.totalPageviews) && breakdowns.some(key =>
             Object.values(data[key]).reduce((sum, v) => sum + Number(v), 0) !== Number(s.totalPageviews))) {
           warn.push('مجموع قيم بعض التصنيفات لا يساوي مشاهدات الفترة؛ نسب كل تصنيف محسوبة من مجموع قيمه المصنفة فقط كما هو مكتوب فوقه.');
         }
+        [['hourly', 'التوزيع بالساعة'], ['weekdays', 'التوزيع بأيام الأسبوع']].forEach(([key, label]) => {
+          if (!Array.isArray(data[key]) || !visIsCount(s.totalPageviews)) return;
+          const sum = data[key].reduce((total, b) => total + Number(b.pageviews), 0);
+          if (sum !== Number(s.totalPageviews)) {
+            warn.push('مجموع مشاهدات ' + label + ' (' + visCount(sum) + ') لا يساوي مشاهدات الفترة (' +
+              visCount(s.totalPageviews) + ')؛ أحد الرقمين غير مكتمل فلا يُقارنان كأنهما شيء واحد.');
+          }
+        });
         const fetchedAt = new Date().toLocaleTimeString('ar-LY', { timeZone: 'Africa/Tripoli', hour: '2-digit', minute: '2-digit' });
         document.getElementById('visitors-analytics-warn').innerHTML =
           warn.map(w => '<div class="vis-warn">' + escapeHtml(w) + '</div>').join('') +
@@ -269,10 +485,12 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
                 '<div class="vis-trend-bar visitors" style="height:' + bar(visitors) + 'px"></div></div>' +
                 '<div class="vis-trend-label">' + escapeHtml(label) + '</div></div>';
             }).join('') + '</div>';
-        const pageNames = { '/': 'الأسعار (الرئيسية)', '/api': 'بوابة المطورين', '/contact': 'اتصل بنا', '/about': 'عن المنصة', '/privacy': 'الخصوصية', '/terms': 'شروط الاستخدام' };
         const deviceNames = { Mobile: 'هاتف', mobile: 'هاتف', Tablet: 'جهاز لوحي', tablet: 'جهاز لوحي', Desktop: 'كمبيوتر', desktop: 'كمبيوتر', Bot: 'أداة آلية', bot: 'أداة آلية', Other: 'جهاز آخر', other: 'جهاز آخر', Unknown: 'غير محدد', unknown: 'غير محدد' };
+        // Expanded display first (most-viewed sections at its head);
+        // pages moved there, so the grid below keeps the remaining
+        // pageview classifications only.
+        document.getElementById('visitors-expanded').innerHTML = visExpandedHtml(data);
         document.getElementById('visitors-breakdowns').innerHTML =
-          visBreakdown('أكثر الصفحات زيارة', data.pages, pageNames) +
           visBreakdown('مصادر الزيارة', data.sources, { direct: 'دخول مباشر', Direct: 'دخول مباشر', DIRECT: 'دخول مباشر', unknown: 'غير محدد', Unknown: 'غير محدد' }) +
           visBreakdown('أنواع الأجهزة', data.deviceTypes, deviceNames) +
           visBreakdown('المتصفحات', data.browsers, { unknown: 'غير محدد', Unknown: 'غير محدد', other: 'أخرى', Other: 'أخرى' }) +
@@ -405,7 +623,7 @@ export const SCRIPT_VISITORS = `    // ─── Visitors tab: Web data through 
       const toggleBtn = document.getElementById('vis-tracking-toggle');
       toggleBtn.textContent = visitorTrackingEnabled === null ? 'حالة التتبع غير معروفة — حدّث'
         : visitorTrackingEnabled ? 'إيقاف تتبع الزوار' : 'تفعيل تتبع الزوار';
-      const pageNames = { '/': 'الرئيسية', '/api': 'المطورون', '/contact': 'تواصل', '/about': 'حول', '/privacy': 'الخصوصية', '/terms': 'الشروط' };
+      const pageNames = { '/': 'الرئيسة', '/gold': 'الذهب', '/charts': 'الرسوم والتحليل', '/converter': 'المحول', '/more': 'المزيد', '/api': 'المطورون', '/contact': 'تواصل', '/about': 'حول', '/privacy': 'الخصوصية', '/terms': 'الشروط' };
       const searchText = d => {
         const loc = visLocation(d.latest);
         const parts = [loc.place, loc.accuracy, d.online ? 'متصل الآن' : 'غير متصل',

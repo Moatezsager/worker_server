@@ -40,6 +40,8 @@ function makePanel() {
     console, setInterval: () => 0, clearInterval() {}, setTimeout, clearTimeout,
     document: { getElementById: el, visibilityState: 'visible', createElement: () => ({}) },
     confirm: () => true,
+    // NAMES is injected by script-core in the real dashboard.
+    NAMES: { usd: 'الدولار الأمريكي (كاش)', eur: 'اليورو الأوروبي', usd_checks: 'دولار الصكوك (طرابلس)', gold_scrap_18: 'ذهب كسر 18' },
     currentTerms: [], currentRates: null,
     escapeHtml: v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     jsArg: v => JSON.stringify(String(v)),
@@ -264,6 +266,110 @@ async function main() {
     assert.match(ctx.el('visitors-trend-title').textContent, /لا تُجمع عبر الأيام/);
   }
 
-  console.log('PASS visitors-panel: shares, labels, invalid replies, races, stale refresh, toggle, missing values');
+  { // Expanded tracking contract: sections first, items, interactions,
+    // peak charts, entry pages, session cards, definitions. Interaction
+    // totals never compare against pageviews.
+    const ctx = makePanel();
+    const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, pageviews: 20, visitors: 8 }));
+    hourly[14] = { hour: 14, pageviews: 540, visitors: 200 }; // sum = 23*20+540 = 1000
+    const weekdays = [300, 150, 130, 120, 110, 90, 100].map((pageviews, day) => ({ day, pageviews, visitors: 50 }));
+    ctx.setHandler(async () => ({
+      summary: { totalPageviews: 1000, totalVisitors: 400, sessions: 550, returningVisitors: 120,
+        pageviewGrowth: 5, visitorGrowth: 3, avgPagesPerSession: 1.8, singlePageSessionPct: 42.5,
+        medianSessionMinutes: 3.4, newVisitors: 260, peakHour: 14, peakWeekday: 0 },
+      trend: [{ date: '2026-12-16', pageviews: 1000, visitors: 400 }],
+      pages: { '/': 600, '/gold': 150, '/charts': 100, '/converter': 80, '/more': 40,
+        '/api': 10, '/contact': 8, '/about': 6, '/privacy': 3, '/terms': 3 },
+      sources: { direct: 1000 }, deviceTypes: { mobile: 1000 }, browsers: { Chrome: 1000 }, os: { Android: 1000 },
+      interactions: { total: 9999, items: { USD: 300, EUR: 120, USD_CHECKS: 90, GOLD_SCRAP_18: 45, USD_CN: 20 },
+        actions: { search: 80, share: 35, converter_use: 140, 'link:telegram': 60, 'link:facebook': 25 } },
+      hourly, weekdays,
+      entryPages: { '/': 500, '/gold': 30, '/charts': 12, '/more': 8 },
+      definitions: { avgPagesPerSession: 'متوسط المشاهدات في الجلسة.', peakHour: 'أكثر ساعة مشاهدات.',
+        evil: '<img src=x onerror=alert(1)>' },
+      trackingEnabled: true, days: 7,
+    }));
+    await ctx.panel.loadVisitorAnalytics();
+    const out = ctx.el('visitors-expanded').innerHTML;
+    const order = ['أكثر شيء مشاهدة', 'أكثر الأصناف فتحاً', 'التفاعلات', 'ساعات الذروة', 'أيام الأسبوع',
+      'صفحات الدخول', 'ملخص الجلسات والزوار', 'كيف تُقرأ هذه الأرقام'].map(t => out.indexOf(t));
+    assert.ok(order.every(i => i >= 0), 'all expanded sections render: ' + order.join(','));
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), 'sections in the agreed order');
+    for (const name of ['الرئيسة', 'الذهب', 'الرسوم والتحليل', 'المحول', 'المزيد', 'بوابة المطورين']) {
+      assert.ok(out.includes(name), 'Arabic section name ' + name);
+    }
+    assert.match(out, /النسب من مجموع مشاهدات الأقسام والصفحات المصنفة/, 'written denominator');
+    assert.match(out, /٦٠٪|60٪/, 'home share of classified pageviews');
+    assert.ok(out.includes('الدولار الأمريكي (كاش)'), 'item Arabic name from NAMES');
+    assert.ok(out.includes('دولار حوالات الصين'), 'item name beyond NAMES map');
+    assert.match(out, /مرة واحدة لكل جلسة وصنف كل 30 ثانية/, 'interaction cap stated');
+    assert.ok(out.includes('استخدام المحول') && out.includes('رابط تلغرام') && out.includes('رابط فيسبوك'), 'action names');
+    assert.equal((out.match(/vis-hour-bar views/g) || []).length, 31, '24 hour bars + 7 weekday bars');
+    assert.match(out, /بتوقيت طرابلس/, 'hour chart timezone stated');
+    assert.ok(out.includes('vis-hour peak'), 'peak bucket highlighted');
+    assert.match(out, /أول قسم أو صفحة شُوهدت في الجلسة/, 'entry page definition');
+    assert.match(out, /صفحات لكل جلسة/);
+    assert.match(out, /جلسات صفحة واحدة/);
+    assert.match(out, /مدة الجلسة الوسيطة/);
+    assert.match(out, /٢٦٠ جدد|260 جدد/, 'new visitors card');
+    assert.match(out, /عائدون\): ١٤٠|عائدون\): 140/, 'returning derived from total minus new');
+    assert.match(out, /ساعة الذروة/);
+    assert.match(out, /\(١٤:٠٠\)|\(14:00\)/, 'peak hour value');
+    assert.match(out, /يوم الذروة/);
+    assert.ok(out.includes('الأحد'), 'peak weekday name');
+    assert.ok(!out.includes('<img src=x'), 'definitions escaped');
+    assert.ok(out.includes('&lt;img'), 'definition text shown escaped');
+    assert.ok(!ctx.el('visitors-analytics-warn').innerHTML.includes('لا يساوي'),
+      'interactions/entry totals are not compared against pageviews');
+    assert.ok(!ctx.el('visitors-breakdowns').innerHTML.includes('أكثر الصفحات زيارة'),
+      'pages moved into the expanded display, not duplicated');
+  }
+
+  { // Older server without the new fields: most-viewed still renders
+    // from pages, nothing else appears and no zeros are invented.
+    const ctx = makePanel();
+    ctx.setHandler(async () => analytics(10));
+    await ctx.panel.loadVisitorAnalytics();
+    const out = ctx.el('visitors-expanded').innerHTML;
+    assert.ok(out.includes('أكثر شيء مشاهدة') && out.includes('الرئيسة'), 'old pages still shown');
+    for (const absent of ['أكثر الأصناف', 'ساعات الذروة', 'أيام الأسبوع', 'صفحات الدخول',
+      'ملخص الجلسات', 'كيف تُقرأ', 'غير متاحة']) {
+      assert.ok(!out.includes(absent), 'absent field renders nothing: ' + absent);
+    }
+  }
+
+  { // Null summary fields say "not computable yet", never zero; broken
+    // new fields reject the reply like the existing contract guards.
+    const ctx = makePanel();
+    const base = analytics(10);
+    ctx.setHandler(async () => ({ ...base, summary: { ...base.summary, avgPagesPerSession: null,
+      singlePageSessionPct: null, medianSessionMinutes: null, newVisitors: null, peakHour: null, peakWeekday: null } }));
+    await ctx.panel.loadVisitorAnalytics();
+    const out = ctx.el('visitors-expanded').innerHTML;
+    assert.match(out, /مدة الجلسة الوسيطة<\/div><div class="vis-kpi-value">غير متاحة/, 'null median is unavailable');
+    assert.match(out, /لا جلسات متعددة المشاهدات بعد/, 'null median explained');
+    assert.match(out, /ساعة الذروة<\/div><div class="vis-kpi-value">غير متاحة/, 'null peak hour is unavailable');
+    const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, pageviews: 0, visitors: 0 }));
+    const broken = [
+      { hourly: hourly.slice(0, 23) },
+      { hourly: [...hourly.slice(0, 23), { hour: 0, pageviews: 0, visitors: 0 }] },
+      { weekdays: [{ day: 0, pageviews: 0, visitors: 0 }] },
+      { interactions: { total: 1, items: { USD: 1.5 }, actions: {} } },
+      { interactions: { total: -1, items: {}, actions: {} } },
+      { entryPages: { '/': 'many' } },
+      { summary: { ...base.summary, peakHour: 24 } },
+      { summary: { ...base.summary, peakWeekday: 7 } },
+      { summary: { ...base.summary, singlePageSessionPct: 101 } },
+      { summary: { ...base.summary, newVisitors: 99 } },
+      { summary: { ...base.summary, medianSessionMinutes: -2 } },
+    ];
+    for (const extra of broken) {
+      ctx.setHandler(async () => ({ ...analytics(10), ...extra }));
+      await assert.rejects(ctx.panel.loadVisitorAnalytics(), /رد غير صالح/,
+        'broken expanded field rejected: ' + JSON.stringify(Object.keys(extra)));
+    }
+  }
+
+  console.log('PASS visitors-panel: shares, labels, invalid replies, races, stale refresh, toggle, missing values, expanded tracking');
 }
 main().catch(error => { console.error(error); process.exit(1); });

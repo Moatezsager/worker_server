@@ -842,6 +842,7 @@ ${DASHBOARD_CSS}
         </div>
         <div id="visitors-analytics-warn" aria-live="polite"></div>
         <p style="color:#94a3b8; font-size:11.5px; margin:8px 0 0;">الزوار والجلسات تُحسب بمعرّفات المتصفح/الجهاز لا بأشخاص مؤكدين؛ قد يتعدد المعرّف للشخص الواحد عند تغيير الجهاز أو المتصفح أو مسح بياناته. أحداث التثبيت ليست عدد الأجهزة المثبتة حالياً.</p>
+        <div id="visitors-expanded" class="vis-expanded" aria-label="إحصائيات التتبع الموسعة"></div>
         <h4 id="visitors-trend-title" style="color:#e2e8f0; font-size:13px; margin:12px 0 2px;">الحركة اليومية</h4>
         <div class="vis-legend"><span><i style="background:#38bdf8;"></i>المشاهدات</span><span><i style="background:#f59e0b;"></i>معرّفات زوار اليوم</span></div>
         <div id="visitors-trend" class="vis-trend-wrap"><div class="vis-empty">جارٍ التحميل…</div></div>

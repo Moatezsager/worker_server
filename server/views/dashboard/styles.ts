@@ -395,6 +395,34 @@ export const DASHBOARD_CSS = `    /* ─── DESIGN TOKENS & STANDALONE TERMIN
     .vis-break-head strong { font-variant-numeric: tabular-nums; color: #f1f5f9; flex: 0 0 auto; }
     .vis-break-track { height: 7px; border-radius: 999px; background: rgba(148,163,184,.16); margin-top: 4px; overflow: hidden; }
     .vis-break-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0284c7, #38bdf8); }
+    /* Expanded tracking: most-viewed, items/interactions, peak charts,
+       entry pages, session cards, definitions. */
+    .vis-expanded { display: grid; gap: 16px; margin-top: 14px; }
+    .vis-expanded:empty { display: none; }
+    .vis-expanded .vis-break-grid { margin-top: 0; }
+    .vis-expanded-title { color: #e2e8f0; font-size: 13px; margin: 0 0 8px; }
+    .vis-hours { display: flex; align-items: flex-end; gap: 2px; height: 124px; padding-top: 10px; }
+    .vis-hour { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center;
+      gap: 4px; height: 100%; justify-content: flex-end; }
+    .vis-hour-bars { display: flex; align-items: flex-end; gap: 1px; height: 96px; }
+    .vis-hour-bar { width: 4px; border-radius: 3px 3px 0 0; }
+    .vis-hour-bar.views { background: #38bdf8; }
+    .vis-hour-bar.visitors { background: #f59e0b; }
+    .vis-hour.peak .vis-hour-bar.views { background: #34d399; }
+    .vis-hour-label { color: #94a3b8; font-size: 9.5px; font-variant-numeric: tabular-nums;
+      white-space: nowrap; min-height: 12px; }
+    .vis-hour.peak .vis-hour-label { color: #6ee7b7; font-weight: 800; }
+    .vis-week .vis-hour-bar { width: 13px; }
+    .vis-week .vis-hour-label { font-size: 11px; }
+    @media (min-width: 720px) { .vis-hour-bar { width: 7px; } .vis-week .vis-hour-bar { width: 16px; } }
+    .vis-defs { border: 1px solid var(--border-strong); border-radius: 12px; padding: 10px 12px; }
+    .vis-defs summary { cursor: pointer; color: #38bdf8; font-size: 13px; font-weight: 700;
+      min-height: 32px; display: flex; align-items: center; }
+    .vis-defs summary:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+    .vis-defs dl { display: grid; gap: 8px 16px; margin: 8px 0 2px; font-size: 12px; }
+    @media (min-width: 720px) { .vis-defs dl { grid-template-columns: 1fr 1fr; } }
+    .vis-defs dt { color: #e2e8f0; font-weight: 700; }
+    .vis-defs dd { color: #94a3b8; margin: 1px 0 0; line-height: 1.7; }
     .vis-warn { color: #fbbf24; font-size: 12px; margin-top: 8px; }
     .vis-sys-strip { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
     .vis-sys-strip span { border: 1px solid var(--border-strong); border-radius: 999px; padding: 4px 10px;
