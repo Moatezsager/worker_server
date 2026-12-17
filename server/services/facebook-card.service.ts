@@ -110,17 +110,21 @@ function percentText(item: CardItem): { text: string; color: string } {
 }
 
 function socialFooter(y: number, right: number) {
-  const fbX = right - 26;
-  const fb = '<circle cx="' + fbX + '" cy="' + y + '" r="26" fill="' + green + '"/>' +
-    cardText(fbX, y + 14, 36, 'f', paper, 'middle', 700) +
-    cardText(fbX - 44, y + 11, 28, 'facebook.com/libyaindex', green, 'end', 700);
-  const tgX = margin + 26;
-  const tg = '<circle cx="' + tgX + '" cy="' + y + '" r="26" fill="' + green + '"/>' +
-    '<path d="M' + (tgX - 13) + ' ' + (y + 1) + 'L' + (tgX + 15) + ' ' + (y - 12) +
-    'L' + (tgX + 7) + ' ' + (y + 14) + 'L' + (tgX + 1) + ' ' + (y + 5) +
-    'L' + (tgX - 6) + ' ' + (y + 11) + 'L' + (tgX - 4) + ' ' + (y + 2) + 'Z" fill="' + paper + '"/>' +
-    cardText(margin + 66, y + 11, 28, '@libya_index_dollar', green, 'start', 700);
-  const centre = cardText(cardWidth / 2, y + 10, 27, 'أسعار السوق الموازي — طرابلس', muted, 'middle');
+  // Latin handles inside an Arabic card must be bidi-isolated, otherwise
+  // some font engines move the @ or slash to the wrong end of the handle.
+  // Links are sized to stay readable in Facebook's phone thumbnail.
+  const isolate = (value: string) => '\u2066' + value + '\u2069';
+  const fbX = right - 30;
+  const fb = '<circle cx="' + fbX + '" cy="' + y + '" r="30" fill="' + green + '"/>' +
+    cardText(fbX, y + 16, 42, 'f', paper, 'middle', 700) +
+    cardText(fbX - 50, y + 13, 34, isolate('facebook.com/libyaindex'), green, 'end', 700);
+  const tgX = margin + 30;
+  const tg = '<circle cx="' + tgX + '" cy="' + y + '" r="30" fill="' + green + '"/>' +
+    '<path d="M' + (tgX - 15) + ' ' + (y + 1) + 'L' + (tgX + 17) + ' ' + (y - 14) +
+    'L' + (tgX + 8) + ' ' + (y + 16) + 'L' + (tgX + 1) + ' ' + (y + 6) +
+    'L' + (tgX - 7) + ' ' + (y + 13) + 'L' + (tgX - 5) + ' ' + (y + 2) + 'Z" fill="' + paper + '"/>' +
+    cardText(margin + 76, y + 13, 34, isolate('@libya_index_dollar'), green, 'start', 700);
+  const centre = cardText(cardWidth / 2, y + 11, 25, 'أسعار السوق الموازي — طرابلس', muted, 'middle');
   return fb + tg + centre;
 }
 
@@ -193,13 +197,13 @@ function buildMarketCardSvg(sections: CardSection[], dateDisplay: string, timeDi
   }
   y += 40;
   const footerLine = y;
-  const height = footerLine + 118;
+  const height = footerLine + 130;
   return '<svg xmlns="http://www.w3.org/2000/svg" width="' + cardWidth + '" height="' + height +
     '" viewBox="0 0 ' + cardWidth + ' ' + height + '" data-layout="' + (dense ? 'two-columns' : 'one-column') + '">' +
     '<rect width="' + cardWidth + '" height="' + height + '" fill="' + paper + '"/>' +
     '<g font-family="' + editorialFontFamily + ', Cairo, sans-serif">' + body +
     '<path d="M' + margin + ' ' + footerLine + 'H' + right + '" stroke="' + divider + '" stroke-width="2.5"/>' +
-    socialFooter(footerLine + 62, right) +
+    socialFooter(footerLine + 68, right) +
     '</g></svg>';
 }
 
