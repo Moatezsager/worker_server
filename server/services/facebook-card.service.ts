@@ -91,9 +91,9 @@ const outputWidth = 1920;
 const margin = 110;
 const green = '#0B3D2E';
 const paper = '#F4F5F1';
-const gold = '#B6A343';
-const muted = '#7A877F';
-const divider = '#D9DDD5';
+const gold = '#8A6D1F';
+const muted = '#5F6F66';
+const divider = '#C7CFC4';
 const originalRevisionOrder = ['USD', 'USD_CHECKS', 'EUR', 'GBP', 'TND', 'EGP', 'TRY', 'AED',
   'GOLD_SCRAP_18', 'GOLD_SCRAP_21', 'GOLD_CAST_18', 'SILVER_CAST_1000'];
 const quoteClock = new Intl.DateTimeFormat('en-GB', {
@@ -127,16 +127,16 @@ function socialFooter(y: number, right: number) {
   // Links are sized to stay readable in Facebook's phone thumbnail.
   const isolate = (value: string) => '\u2066' + value + '\u2069';
   const fbX = right - 30;
-  const fb = '<circle cx="' + fbX + '" cy="' + y + '" r="30" fill="' + green + '"/>' +
+  const fb = '<circle cx="' + fbX + '" cy="' + y + '" r="32" fill="' + green + '"/>' +
     cardText(fbX, y + 16, 42, 'f', paper, 'middle', 700) +
-    cardText(fbX - 50, y + 13, 34, isolate('facebook.com/libyaindex'), green, 'end', 700);
+    cardText(fbX - 54, y + 14, 36, isolate('facebook.com/libyaindex'), green, 'end', 700);
   const tgX = margin + 30;
-  const tg = '<circle cx="' + tgX + '" cy="' + y + '" r="30" fill="' + green + '"/>' +
+  const tg = '<circle cx="' + tgX + '" cy="' + y + '" r="32" fill="' + green + '"/>' +
     '<path d="M' + (tgX - 15) + ' ' + (y + 1) + 'L' + (tgX + 17) + ' ' + (y - 14) +
     'L' + (tgX + 8) + ' ' + (y + 16) + 'L' + (tgX + 1) + ' ' + (y + 6) +
     'L' + (tgX - 7) + ' ' + (y + 13) + 'L' + (tgX - 5) + ' ' + (y + 2) + 'Z" fill="' + paper + '"/>' +
-    cardText(margin + 76, y + 13, 34, isolate('@libya_index_dollar'), green, 'start', 700);
-  const centre = cardText(cardWidth / 2, y + 11, 25, 'أسعار السوق الموازي — طرابلس', muted, 'middle');
+    cardText(margin + 80, y + 14, 36, isolate('@libya_index_dollar'), green, 'start', 700);
+  const centre = cardText(cardWidth / 2, y + 12, 28, 'أسعار السوق الموازي — طرابلس', muted, 'middle');
   return fb + tg + centre;
 }
 
@@ -153,29 +153,29 @@ function buildMarketCardSvg(sections: CardSection[], dateDisplay: string, timeDi
   const right = cardWidth - margin;
   const colGap = 72;
   const colWidth = (contentWidth - colGap * (columns - 1)) / columns;
-  const rowHeight = single ? 344 : dense ? 108 : total <= 5 ? 156 : 134;
-  const priceSize = single ? 190 : dense ? 46 : total <= 5 ? 66 : 58;
-  const labelSize = single ? 62 : dense ? 34 : total <= 5 ? 48 : 44;
+  const rowHeight = single ? 420 : dense ? 114 : total <= 5 ? 142 : 128;
+  const priceSize = single ? 200 : dense ? 50 : total <= 5 ? 72 : 62;
+  const labelSize = single ? 66 : dense ? 36 : total <= 5 ? 50 : 46;
 
   const logo = brandLogoDataUri();
-  let y = 118;
+  let y = 132;
   let body = (logo
-    ? '<image href="' + logo + '" x="' + (right - 320) + '" y="18" width="320" height="163" preserveAspectRatio="xMidYMid meet"/>'
+    ? '<image href="' + logo + '" x="' + (right - 360) + '" y="28" width="360" height="184" preserveAspectRatio="xMidYMid meet"/>'
     : cardText(right, y, 52, 'مؤشر الدينار', green, 'end', 700) +
       '<circle cx="' + (right - 318) + '" cy="' + (y - 20) + '" r="11" fill="' + gold + '"/>') +
-    cardText(margin, y - 8, 34, dateDisplay, muted, 'start') +
-    cardText(margin, y + 34, 27, timeDisplay, muted, 'start');
-  y += 70;
+    cardText(margin, y - 14, 36, dateDisplay, muted, 'start') +
+    cardText(margin, y + 30, 30, timeDisplay, muted, 'start');
+  y += 84;
   body += '<path d="M' + margin + ' ' + y + 'H' + right + '" stroke="' + divider + '" stroke-width="2.5"/>';
-  y += 118;
+  y += 104;
   const goldOnly = sections.length === 1 && sections[0].title.startsWith('الذهب');
-  body += cardText(right, y, 92, goldOnly ? 'الذهب اليوم' : 'أسعار اليوم', green, 'end', 700);
-  y += 58;
+  body += cardText(right, y, 84, goldOnly ? 'الذهب اليوم' : 'أسعار اليوم', green, 'end', 700);
+  y += 50;
 
   for (const section of sections) {
-    y += dense ? 44 : 56;
-    body += cardText(right, y, dense ? 32 : 38, section.title, gold, 'end', 700);
-    y += dense ? 26 : 34;
+    y += dense ? 42 : 50;
+    body += cardText(right, y, dense ? 34 : 40, section.title, gold, 'end', 700);
+    y += dense ? 24 : 30;
     body += '<path d="M' + margin + ' ' + y + 'H' + right + '" stroke="' + divider + '" stroke-width="2.5"/>';
     const rows = Math.ceil(section.items.length / columns);
     section.items.forEach((item, index) => {
@@ -187,37 +187,37 @@ function buildMarketCardSvg(sections: CardSection[], dateDisplay: string, timeDi
       const pct = percentText(item);
       const unit = /_(?:LIRA|MUJARA)_/.test(item.id) ? 'د.ل للقطعة' : section.unit;
       body += '<g data-quote="' + item.id + '">' +
-        cardText(colRight, top + (single ? 150 : dense ? 52 : 66), labelSize, item.label, green, 'end', single ? 700 : 400) +
+        cardText(colRight, top + (single ? 176 : dense ? 54 : 62), labelSize, item.label, green, 'end', single ? 700 : 400) +
         (item.changedAt
-          ? cardText(colRight, top + (single ? 202 : dense ? 86 : 104), dense ? 21 : 24,
+          ? cardText(colRight, top + (single ? 232 : dense ? 90 : 100), dense ? 24 : 27,
               'آخر تغير ' + quoteClock.format(new Date(item.changedAt)), muted, 'end')
           : '') +
-        cardText(colLeft, top + (single ? 196 : dense ? 56 : 70), priceSize,
+        cardText(colLeft, top + (single ? 226 : dense ? 58 : 66), priceSize,
           /^(?:GOLD|SILVER)_/.test(item.id) && Number.isInteger(item.price)
             ? String(item.price) : item.price.toFixed(item.decimals),
           green, 'start', 800, 'Alexandria, Cairo, sans-serif') +
-        cardText(colLeft, top + (single ? 252 : dense ? 88 : 108), dense ? 23 : 27, pct.text, pct.color, 'start', 700) +
-        (single ? cardText(colLeft, top + 296, 27, unit, muted, 'start') : '') +
+        cardText(colLeft, top + (single ? 288 : dense ? 92 : 104), dense ? 26 : 30, pct.text, pct.color, 'start', 700) +
+        (single ? cardText(colLeft, top + 336, 30, unit, muted, 'start') : '') +
         '</g>' +
         '<path d="M' + colLeft + ' ' + (top + rowHeight) + 'H' + colRight + '" stroke="' + divider + '" stroke-width="2"/>';
     });
-    y += rows * rowHeight + (dense ? 18 : 26);
+    y += rows * rowHeight + (dense ? 16 : 22);
   }
 
   if (officialUsd !== null) {
     y += 34;
-    body += cardText(right, y, 29, 'الدولار الرسمي  ·  ' + officialUsd.toFixed(4) + ' د.ل', muted, 'end');
+    body += cardText(right, y, 32, 'الدولار الرسمي  ·  ' + officialUsd.toFixed(4) + ' د.ل', muted, 'end');
     y += 22;
   }
   y += 40;
   const footerLine = y;
-  const height = footerLine + 130;
+  const height = footerLine + 138;
   return '<svg xmlns="http://www.w3.org/2000/svg" width="' + cardWidth + '" height="' + height +
     '" viewBox="0 0 ' + cardWidth + ' ' + height + '" data-layout="' + (dense ? 'two-columns' : 'one-column') + '">' +
     '<rect width="' + cardWidth + '" height="' + height + '" fill="' + paper + '"/>' +
     '<g font-family="' + editorialFontFamily + ', Cairo, sans-serif">' + body +
     '<path d="M' + margin + ' ' + footerLine + 'H' + right + '" stroke="' + divider + '" stroke-width="2.5"/>' +
-    socialFooter(footerLine + 68, right) +
+    socialFooter(footerLine + 70, right) +
     '</g></svg>';
 }
 

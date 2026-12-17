@@ -46,9 +46,9 @@ async function main() {
   assert(svg.includes('data-layout="two-columns"'), 'Sixteen fresh quotes compress into two columns');
   assert(svg.includes('fill="#F4F5F1"'), 'Chosen light paper background');
   assert(svg.includes('أسعار اليوم') && svg.includes('العملات') && svg.includes('الحوالات') && svg.includes('الذهب والمعادن'));
-  assert(svg.includes('<image href="data:image/png;base64,') && svg.includes('width="320" height="163"'), 'Owner logo sits in the card header without stretching');
+  assert(svg.includes('<image href="data:image/png;base64,') && svg.includes('width="360" height="184"'), 'Owner logo sits in the card header without stretching');
   assert(svg.includes('\u2066@libya_index_dollar\u2069') && svg.includes('\u2066facebook.com/libyaindex\u2069') && !svg.includes('t.me/lydollar'), 'Footer carries drawn social icons with bidi-isolated owner addresses');
-  assert(svg.includes('font-size="34"'), 'Footer links stay readable in a phone thumbnail');
+  assert(svg.includes('font-size="36"'), 'Footer links stay readable in a phone thumbnail');
   for (const label of ['دينار تونسي', 'درهم إماراتي', 'ريال سعودي', 'مسبوك فضة', 'ذهب مسبوك 18',
     'حوالات تركيا', 'حوالات دبي', 'حوالات الصين']) {
     assert(svg.includes(label), `${label} must not be silently clipped from the image`);
