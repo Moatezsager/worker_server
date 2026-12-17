@@ -4,6 +4,7 @@ services:
     env: node
     plan: free
     healthCheckPath: /health
+    autoDeploy: true
     buildCommand: npm ci
     # 384MB old-space cap stays below Render's ~512MB container limit,
     # leaving headroom for native modules (better-sqlite3, Resvg) and the
