@@ -14,7 +14,7 @@ async function loadService() {
     config: 'export const appConfig = {};',
     db: 'export const supabase = null;',
     state: 'export const rates = {};',
-    social: 'export const getBroadcastQueueStatus = () => ({ items: [] });',
+    social: 'export const getBroadcastQueueStatus = () => ({ items: [] }); export const markWeeklyEditionDelivered = async () => true;',
     scraper: 'export const getTelegramFetchWindow = () => ({ active: true, openedAt: 0 }); export const isTelegramFetchEnabled = true; export const sourceHealth = { telegram: {}, whatsapp: {} };',
     dbservice: 'export const pipelineStatus = {};',
     logger: 'export const addLog = () => {}; export const sanitizeErrorMessage = e => String(e && e.message || e);',

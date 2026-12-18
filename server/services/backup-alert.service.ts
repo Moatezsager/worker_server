@@ -3,7 +3,9 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { appConfig } from '../config';
 import { supabase } from '../db';
 import { rates } from '../state';
-import { getBroadcastQueueStatus } from './social.service';
+import { getBroadcastQueueStatus, markWeeklyEditionDelivered } from './social.service';
+import { FACEBOOK_API_VERSION } from './facebook-api-version';
+import { EARLY_HARVEST_FB_POST_ID, EARLY_HARVEST_FULL_TEXT, EARLY_HARVEST_TELEGRAM_HTML, EARLY_HARVEST_WEEK } from './weekly-harvest-early';
 import { getTelegramFetchWindow, isTelegramFetchEnabled, sourceHealth } from './scraper.service';
 import { pipelineStatus } from './db.service';
 import { addLog, sanitizeErrorMessage } from '../utils/logger';
@@ -509,6 +511,7 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
 
   async function checkHealthOnce(): Promise<{ issues: MonitorIssue[]; alerted: number; recovered: string[] }> {
     await loadState();
+    await publishEarlyWeeklyHarvestOnce();
     await sendRichTableSampleOnce();
     const now = deps.now();
     let supabaseOk = !!deps.client;
@@ -599,6 +602,67 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
   // One owner-requested rich-table sample to the admin chat (same target as
   // the daily backup). A durable checkpoint guarantees a single send across
   // restarts; the public channel and publishing logic are untouched.
+  // Owner-approved early weekly harvest (Fri 2026-12-18 ~23:00 Tripoli
+  // instead of Sat 00:00): the Facebook photo post already exists, so this
+  // edits its description to carry the full analysis, sends the Telegram
+  // rich harvest (table + analysis) to the channel, then marks the edition
+  // delivered in the broadcast checkpoint so the midnight scheduler does
+  // not post a duplicate. Durable marker = exactly once across restarts;
+  // any failure retries on the next health check and the marker is only
+  // written after every step confirms.
+  let earlyHarvestAttempted = false;
+  async function publishEarlyWeeklyHarvestOnce(): Promise<void> {
+    if (earlyHarvestAttempted || !deps.client) return;
+    earlyHarvestAttempted = true;
+    const KEY = 'worker_weekly_harvest_early_2026_12_19';
+    try {
+      const { data: done } = await deps.client.from('server_config').select('value')
+        .eq('key', KEY).maybeSingle().abortSignal(AbortSignal.timeout(8000));
+      if (done?.value) return;
+      const { token } = botTarget();
+      const channel = String(deps.config.telegramPostChannel || '').trim().replace(/^@/, '');
+      const fbToken = String((deps.config as any).facebookAccessToken || '').trim();
+      const pageId = String(deps.config.facebookPageId || '').trim();
+      if (!token || !channel || !fbToken || !pageId) { earlyHarvestAttempted = false; return; }
+      // 1) Facebook: full analysis inside the post description itself.
+      const fbRes = await deps.fetchImpl(
+        `https://graph.facebook.com/${FACEBOOK_API_VERSION}/${pageId}_${EARLY_HARVEST_FB_POST_ID}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: `Bearer ${fbToken}` },
+          body: new URLSearchParams({ message: EARLY_HARVEST_FULL_TEXT }).toString(),
+          signal: AbortSignal.timeout(30000)
+        });
+      const fbData: any = await fbRes.json().catch(() => null);
+      if (!fbRes.ok || fbData?.error) throw new Error(fbData?.error?.message || `Facebook edit HTTP ${fbRes.status}`);
+      // 2) Telegram channel: rich harvest table + full analysis.
+      const tgRes = await deps.fetchImpl(`https://api.telegram.org/bot${token}/sendRichMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: `@${channel}`, rich_message: { html: EARLY_HARVEST_TELEGRAM_HTML, is_rtl: true } }),
+        signal: AbortSignal.timeout(30000)
+      });
+      const tgData: any = await tgRes.json().catch(() => null);
+      if (!tgData?.ok) throw new Error(tgData?.description || `Telegram HTTP ${tgRes.status}`);
+      // 3) Checkpoint: midnight scheduler must see this edition delivered.
+      if (!await markWeeklyEditionDelivered(EARLY_HARVEST_WEEK)) throw new Error('تعذر تعليم الحصاد منشوراً في نقطة الحفظ');
+      await deps.client.from('server_config').upsert({
+        key: KEY,
+        value: JSON.stringify({
+          publishedAt: new Date(deps.now()).toISOString(),
+          facebookPostId: EARLY_HARVEST_FB_POST_ID,
+          telegramMessageId: tgData.result?.message_id || null,
+          week: EARLY_HARVEST_WEEK
+        }),
+        updated_at: new Date(deps.now()).toISOString()
+      }).abortSignal(AbortSignal.timeout(8000));
+      deps.log('success', 'حصاد الأسبوع', 'نُشر الحصاد مبكراً: وصف فيسبوك بالتحليل كاملاً وجدول تلغرام الغني، وعُلّمت النسخة منشورة حتى لا يكررها مجدول منتصف الليل.');
+    } catch (error: any) {
+      earlyHarvestAttempted = false;
+      deps.log('warn', 'حصاد الأسبوع', `تعذر النشر المبكر للحصاد: ${sanitizeErrorMessage(error)}`);
+    }
+  }
+
   let richSampleAttempted = false;
   async function sendRichTableSampleOnce(): Promise<void> {
     if (richSampleAttempted || !deps.client) return;

@@ -1326,6 +1326,27 @@ export async function queueWeeklyReport(message: string, date: string, imageBase
   return processWeeklyBroadcastQueue();
 }
 
+/**
+ * Record a weekly edition the owner published early by hand (Facebook photo
+ * post + Telegram rich message) as delivered on both platforms, so the
+ * Saturday 00:00 scheduler queues the same week and immediately sees both
+ * delivered flags instead of posting a duplicate. Future weeks reset
+ * normally because queueWeeklyReport replaces state when the date changes.
+ */
+export async function markWeeklyEditionDelivered(date: string): Promise<boolean> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  if (!await ensurePublishingOwnership()) return false;
+  weeklyDelivery = {
+    date,
+    message: 'نُشر مبكراً بطلب المالك (فيسبوك + تلغرام)',
+    delivered: { telegram: true, facebook: true },
+    attempts: {}, retryAt: {}, lastError: ''
+  };
+  persistBroadcastQueue();
+  await flushBroadcastQueueState();
+  return !queueCheckpointStatus.lastError;
+}
+
 // The harvest image (up to 7MB base64) is only needed until both platforms
 // confirm delivery. Clearing it earlier would break restart recovery and the
 // ambiguous-send protection, so it is dropped solely in the confirmed
