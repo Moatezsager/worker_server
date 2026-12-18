@@ -1443,7 +1443,7 @@ test('Weekly scheduling waits until the complete Friday closes in Tripoli', asyn
     './tasks.scheduler': { registerKnownJobs() {}, runJobSafely: async (_id, _label, work) => { try { return await work(); } catch { return null; } } }
   });
   cron.initCronSchedulers(); cron.initCronSchedulers();
-  assert.equal(scheduled.length, 3); assert.equal(scheduled[0].expression, '5 0 * * 6');
+  assert.equal(scheduled.length, 3); assert.equal(scheduled[0].expression, '0 12 * * 6');
   assert.equal(scheduled[2].expression, '0 9 * * *');
   assert.equal(scheduled[2].options.timezone, 'Africa/Tripoli');
   await scheduled[2].work(); assert.equal(openings, 1);
@@ -1496,8 +1496,8 @@ test('Weekly image and caption use the durable per-platform queue without replay
   assert.equal(env.counts.telegram, 1); assert.equal(env.counts.facebook, 2);
 });
 
-test('Weekly images send at 00:05 Tripoli despite price switches, quiet hours, cooldown and hourly limits', async () => {
-  const f = fixture(); f.advance(Date.parse('2026-10-09T22:04:00Z') - f.now());
+test('Weekly images send at 12:00 Tripoli despite price switches, quiet hours, cooldown and hourly limits', async () => {
+  const f = fixture(); f.advance(Date.parse('2026-10-10T09:59:00Z') - f.now());
   Object.assign(f.config, { telegramAutoPost: false, facebookAutoPost: false, quietHoursEnabled: true, quietHoursStart: '00:00', quietHoursEnd: '08:30', hourlyPostLimit: 1 });
   let comments = 0;
   const env = socialFixture(f, { onComment: () => comments++, dbService: { ensureWebRatesReady: async () => { throw Error('Weekly image must not wait for live-price synchronization'); } },
