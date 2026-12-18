@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { build } = require('esbuild');
-const { loadBackup } = require('../scripts/restore-backup.cjs');
+const { loadBackup, apply: applyRestore } = require('../scripts/restore-backup.cjs');
 
 const SECRET = '123456789:AAFakeSecretTokenValueForTestsOnly123';
 const SESSION = 'FAKE_TELEGRAM_SESSION_STRING_VALUE';
@@ -94,7 +94,7 @@ async function main() {
   const payload = svc.buildBackupPayload({
     createdAt: new Date(now).toISOString(), tables,
     appConfig: {
-      channels: ['@chan'], telegramBotToken: SECRET, telegramAdminChatId: '999',
+      channels: ['@chan'], telegramBotToken: SECRET, telegramAdminChatId: '987654321',
       facebookAccessToken: 'FB_SECRET', adminPassword: 'hunter2', telegramAutoPost: true,
       terms: [{ code: 'USD', apiHash: 'HASH_SECRET' }]
     },
@@ -108,7 +108,7 @@ async function main() {
   });
   const encoded = svc.encodeBackup(payload);
   const text = zlib.gunzipSync(encoded).toString('utf8');
-  for (const planted of [SECRET, SESSION, 'FB_SECRET', 'hunter2', 'HASH_SECRET', '999']) {
+  for (const planted of [SECRET, SESSION, 'FB_SECRET', 'hunter2', 'HASH_SECRET', '987654321']) {
     assert.ok(!text.includes(planted), 'secret leaked into backup: ' + planted);
   }
   assert.deepEqual(Object.keys(payload.tables).sort(), svc.BACKUP_TABLES.map(s => s.table).sort());
@@ -262,6 +262,33 @@ async function main() {
     assert.equal(big.ok, true);
     assert.equal(big.counts.parallel_rates, Math.min(rows, 3000));
     assert.equal(captions[0].includes('تحذير'), expectWarning, 'truncation warning surfaces in the caption');
+  }
+
+  // 8) currency_terms is not read from Supabase (missing in production;
+  // terms live in app_config), and a full restore apply against a fake
+  // PostgREST server writes every table without touching it.
+  assert.ok(!svc.BACKUP_TABLES.some(s => s.table === 'currency_terms'),
+    'currency_terms must not be read from Supabase: false daily warning');
+  assert.deepEqual(payload.appConfig.terms, [{ code: 'USD' }], 'terms survive via app_config, scrubbed');
+  const requests = [];
+  const realFetch = global.fetch;
+  process.env.SUPABASE_URL = 'https://fake.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'fake-service-key';
+  global.fetch = async (url, options = {}) => {
+    requests.push({ url: String(url), method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
+    const body = String(url).includes('app_config?select') ? [{ config: { telegramBotToken: 'KEEP_ME' } }] : null;
+    return { ok: true, status: 200, text: async () => (body ? JSON.stringify(body) : '') };
+  };
+  try {
+    const legacy = { ...payload, tables: { ...payload.tables, currency_terms: [{ id: 'USD' }] } };
+    await applyRestore(legacy);
+  } finally { global.fetch = realFetch; delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SERVICE_ROLE_KEY; }
+  assert.ok(!requests.some(r => r.url.includes('currency_terms')), 'restore never writes the missing table');
+  const configWrite = requests.find(r => r.url.includes('app_config?on_conflict'));
+  assert.equal(configWrite.body[0].config.telegramBotToken, 'KEEP_ME', 'existing secrets preserved on restore');
+  assert.deepEqual(configWrite.body[0].config.terms, [{ code: 'USD' }], 'terms restored through app_config');
+  for (const table of ['server_config', 'broadcast_state', 'rate_history_daily', 'official_rates', 'parallel_rates', 'metal_rates', 'price_changes_log']) {
+    assert.ok(requests.some(r => r.method === 'POST' && r.url.includes('/' + table)), 'restore writes ' + table);
   }
 
   console.log(`backup-alert: PASS (fake backup ${result.size} bytes, monitor 96 checks/day)`);

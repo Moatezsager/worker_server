@@ -76,7 +76,11 @@ export const BACKUP_TABLES: BackupTableSpec[] = [
   { table: 'metal_rates', select: 'rates,last_changed,recorded_at', sinceDays: 35, dateColumn: 'recorded_at', limit: 3000, optional: true },
   { table: 'rate_history_daily', select: 'source_table,local_date,mean_rates,low_rates,high_rates,last_rates,weekly_close_rates,observations,first_at,last_at', limit: 1000, optional: true },
   { table: 'price_changes_log', select: 'id,currency_code,currency_name,old_price,new_price,source,created_at', sinceDays: 35, dateColumn: 'created_at', limit: 2000, optional: true },
-  { table: 'currency_terms', select: 'id,name,regex,min,max,is_inverse,flag,is_active', limit: 200, optional: true },
+  // currency_terms is deliberately absent: it does not exist in production
+  // Supabase (verified 2026-12-16) and lives only in Worker SQLite. The
+  // authoritative extraction terms are app_config.config.terms, already
+  // backed up via SAFE_CONFIG_KEYS, so reading the missing table only
+  // produced a false daily warning.
   { table: 'broadcast_state', select: 'term_id,last_price,last_broadcast_time', limit: 200, optional: true }
 ];
 

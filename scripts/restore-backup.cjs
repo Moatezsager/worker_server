@@ -88,7 +88,10 @@ async function apply(payload) {
     await insertBatches(base, key, 'server_config',
       payload.serverConfig.map(row => ({ key: row.key, value: row.value, updated_at: new Date().toISOString() })), 'key');
   }
-  await insertBatches(base, key, 'currency_terms', payload.tables.currency_terms || [], 'id');
+  // Extraction terms restore through app_config.config.terms above.
+  // currency_terms does not exist in production Supabase (Worker SQLite
+  // only), so legacy backups carrying that table are ignored here rather
+  // than failing the whole restore on a missing table.
   await insertBatches(base, key, 'broadcast_state', payload.tables.broadcast_state || [], 'term_id');
   await insertBatches(base, key, 'rate_history_daily', payload.tables.rate_history_daily || [], 'source_table,local_date');
   for (const table of ['official_rates', 'parallel_rates', 'metal_rates', 'price_changes_log']) {
@@ -115,4 +118,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exit(1); });
-module.exports = { loadBackup, findSecrets };
+module.exports = { loadBackup, findSecrets, apply };

@@ -214,7 +214,7 @@ async function main() {
     };
     const base = {
       format: 'lyd-index-backup', version: 1, createdAt: '2026-12-17T01:15:00Z',
-      tables, appConfig: { channels: ['@dummy'], telegramAutoPost: true },
+      tables, appConfig: { channels: ['@dummy'], telegramAutoPost: true, terms: [{ id: 'USD', name: 'Dollar' }] },
       serverConfig: [
         { key: 'telegram_fetch_enabled', value: 'false' },
         { key: 'telegram_manual_hold', value: 'true' }
@@ -268,8 +268,11 @@ async function main() {
         [['telegram_fetch_enabled', 'false'], ['telegram_manual_hold', 'true']],
         'manual Telegram stop restored');
       for (const [table, rows] of Object.entries(tables)) {
+        if (table === 'currency_terms') continue; // missing in production; terms restore via app_config
         assert.deepEqual(byTable[table][0].body, rows, `rows restored into ${table}`);
       }
+      assert.equal(byTable.currency_terms, undefined, 'legacy currency_terms ignored, never written');
+      assert.deepEqual(merged.terms, [{ id: 'USD', name: 'Dollar' }], 'terms restored through app_config');
 
       // Tampered and secret-bearing backups are refused before any write.
       const tampered = path.join(dir, 'tampered.json.gz');
