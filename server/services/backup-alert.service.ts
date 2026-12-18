@@ -614,7 +614,9 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
   async function publishEarlyWeeklyHarvestOnce(): Promise<void> {
     if (earlyHarvestAttempted || !deps.client) return;
     earlyHarvestAttempted = true;
-    const KEY = 'worker_weekly_harvest_early_2026_12_19';
+    // v2: owner reported the harvest never appeared in the channel despite
+    // the v1 attempt, so force one verified re-send under a fresh marker.
+    const KEY = 'worker_weekly_harvest_early_2026_12_19_v2';
     try {
       const { data: done } = await deps.client.from('server_config').select('value')
         .eq('key', KEY).maybeSingle().abortSignal(AbortSignal.timeout(8000));
@@ -622,7 +624,11 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
       try { prior = done?.value ? JSON.parse(done.value) : null; } catch { prior = null; }
       if (prior?.telegramMessageId) return;
       const { token } = botTarget();
-      const channel = String(deps.config.telegramPostChannel || '').trim().replace(/^@/, '');
+      // Same normalization as the main broadcast path: the saved setting
+      // may be a full t.me link, which is not a valid Bot API chat_id.
+      let channel = String(deps.config.telegramPostChannel || '').trim();
+      if (channel.includes('t.me/')) channel = channel.split('t.me/')[1].split('/')[0].split('?')[0];
+      channel = channel.replace(/^@/, '').trim();
       const fbToken = String((deps.config as any).facebookAccessToken || '').trim();
       const pageId = String(deps.config.facebookPageId || '').trim();
       if (!token || !channel || !fbToken || !pageId) { earlyHarvestAttempted = false; return; }
@@ -637,8 +643,34 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
         body: JSON.stringify({ chat_id: `@${channel}`, rich_message: { html: EARLY_HARVEST_TELEGRAM_HTML, is_rtl: true } }),
         signal: AbortSignal.timeout(30000)
       });
-      const tgData: any = await tgRes.json().catch(() => null);
-      if (!tgData?.ok) throw new Error(tgData?.description || `Telegram HTTP ${tgRes.status}`);
+      let tgData: any = await tgRes.json().catch(() => null);
+      if (!tgData?.ok) {
+        // Safe fallback: plain-text harvest in <=4096-char chunks via the
+        // same bot/channel, so the analysis still reaches the channel.
+        const richError = tgData?.description || `Telegram HTTP ${tgRes.status}`;
+        const chunks: string[] = [];
+        let rest = EARLY_HARVEST_FULL_TEXT;
+        while (rest.length > 4000) {
+          let cut = rest.lastIndexOf('\n\n', 4000);
+          if (cut < 1000) cut = 4000;
+          chunks.push(rest.slice(0, cut));
+          rest = rest.slice(cut).trimStart();
+        }
+        if (rest) chunks.push(rest);
+        let lastId: any = null;
+        for (const chunk of chunks) {
+          const res = await deps.fetchImpl(`https://api.telegram.org/bot${token}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: `@${channel}`, text: chunk, link_preview_options: { is_disabled: true } }),
+            signal: AbortSignal.timeout(30000)
+          });
+          const data: any = await res.json().catch(() => null);
+          if (!data?.ok) throw new Error(`rich: ${richError} | fallback: ${data?.description || `Telegram HTTP ${res.status}`} | channel @${channel}`);
+          lastId = data.result?.message_id || lastId;
+        }
+        tgData = { ok: true, result: { message_id: lastId }, fallbackFrom: richError };
+      }
       // 3) Checkpoint: midnight scheduler must see this edition delivered.
       if (!await markWeeklyEditionDelivered(EARLY_HARVEST_WEEK)) throw new Error('تعذر تعليم الحصاد منشوراً في نقطة الحفظ');
       await deps.client.from('server_config').upsert({
@@ -651,10 +683,12 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
         }),
         updated_at: new Date(deps.now()).toISOString()
       }).abortSignal(AbortSignal.timeout(8000));
-      deps.log('success', 'حصاد الأسبوع', 'نُشر الحصاد مبكراً: وصف فيسبوك بالتحليل كاملاً وجدول تلغرام الغني، وعُلّمت النسخة منشورة حتى لا يكررها مجدول منتصف الليل.');
+      deps.log('success', 'حصاد الأسبوع', `نُشر الحصاد على تلغرام @${channel} (رسالة ${tgData.result?.message_id || '?'})${tgData.fallbackFrom ? ` بسقوط نصي بعد فشل الغني: ${tgData.fallbackFrom}` : ' جدولاً غنياً'}، وعُلّمت النسخة منشورة حتى لا يكررها مجدول منتصف الليل.`);
+      await sendText(`✅ حصاد الأسبوع وصل قناة تلغرام @${channel} (رسالة ${tgData.result?.message_id || '?'})${tgData.fallbackFrom ? ' بنص عادي بعد تعذر الجدول الغني' : ' جدولاً غنياً مع التحليل'}.`).catch(() => false);
     } catch (error: any) {
       earlyHarvestAttempted = false;
       deps.log('warn', 'حصاد الأسبوع', `تعذر النشر المبكر للحصاد: ${sanitizeErrorMessage(error)}`);
+      await sendText(`⚠️ تعذر نشر حصاد الأسبوع على تلغرام: ${sanitizeErrorMessage(error)}`).catch(() => false);
     }
   }
 
