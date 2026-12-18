@@ -234,7 +234,7 @@ ${DASHBOARD_CSS}
       <dl class="pipeline-strip" id="pipeline-status"></dl>
       <p id="pipeline-error" role="status" style="color:#fda4af; font-size:13px; overflow-wrap:anywhere;"></p>
       <p id="weekly-report-status" role="status" style="color:#cbd5e1; font-size:13px; overflow-wrap:anywhere;"></p>
-      <p style="color:#cbd5e1; font-size:13px;">الحصاد الأسبوعي: السبت 12:00 ظهراً بتوقيت طرابلس. صورة عالية الدقة وملخص بلا روابط على فيسبوك وتيليجرام، مستقل عن تفعيل وحدود نشر الأسعار وساعات الهدوء.</p>
+      <p style="color:#cbd5e1; font-size:13px;">الحصاد الأسبوعي: السبت 00:00 بتوقيت طرابلس. صورة عالية الدقة وملخص بلا روابط على فيسبوك وتيليجرام، مستقل عن تفعيل وحدود نشر الأسعار وساعات الهدوء.</p>
       <details style="margin-bottom:18px;">
         <summary style="cursor:pointer; padding:12px 0; min-height:44px;">أسعار تحتاج مراجعة <span id="rejected-count">0</span></summary>
         <div id="rejected-rates"></div>
@@ -1130,7 +1130,7 @@ ${DASHBOARD_CSS}
           <section aria-labelledby="facebook-schedule-heading" style="border-bottom:1px solid #334155; padding-bottom:14px; margin-bottom:14px;">
             <h3 id="facebook-schedule-heading" style="font-size:14px; margin:0 0 8px; color:#e2e8f0;">نشرات فيسبوك · توقيت طرابلس</h3>
             <p style="font-size:12px; color:#a7f3d0; line-height:1.8;">الجمعة: منشور واحد فقط من الساعة 16:00. إذا لم تتوفر أسعار محدّثة اليوم، ننتظر أول تحديث مؤهل حتى نهاية الجمعة. المواعيد الثلاثة أدناه لبقية الأيام.</p>
-            <p style="font-size:12px; color:#cbd5e1; line-height:1.8;">النشرة الرسمية صباح الأحد إلى الخميس مع تيليجرام. بقية المواعيد تنشر صورة حركة الكاش والصكوك واليورو وملخص العملات والمعادن التي ثبت تغيرها اليوم فقط؛ الأسعار القديمة أو مجهولة التاريخ لا تظهر. الروابط في أول تعليق، ولا نكرر الأسعار دون تغيير. الحصاد الأسبوعي منفصل: السبت 12:00 ظهراً بتوقيت طرابلس، دون روابط أو انتظار هذه المواعيد.</p>
+            <p style="font-size:12px; color:#cbd5e1; line-height:1.8;">النشرة الرسمية صباح الأحد إلى الخميس مع تيليجرام. بقية المواعيد تنشر صورة حركة الكاش والصكوك واليورو وملخص العملات والمعادن التي ثبت تغيرها اليوم فقط؛ الأسعار القديمة أو مجهولة التاريخ لا تظهر. الروابط في أول تعليق، ولا نكرر الأسعار دون تغيير. الحصاد الأسبوعي منفصل: السبت 00:00 بتوقيت طرابلس، دون روابط أو انتظار هذه المواعيد.</p>
             <div style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;">
               <label class="form-label" style="font-size:12px;" for="setting-facebook-time-0">النشرة الأولى<input type="time" dir="ltr" id="setting-facebook-time-0" class="form-input font-num" value="14:00" oninput="this.dataset.dirty='true'"></label>
               <label class="form-label" style="font-size:12px;" for="setting-facebook-time-1">النشرة الثانية<input type="time" dir="ltr" id="setting-facebook-time-1" class="form-input font-num" value="18:00" oninput="this.dataset.dirty='true'"></label>

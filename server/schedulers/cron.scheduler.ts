@@ -22,7 +22,7 @@ export function initCronSchedulers() {
   console.log("[Cron] Registering scheduled recurring tasks...");
 
   // The completed weekly edition has its own delivery time, independent of price-post limits.
-  const weeklyTask = cron.schedule('0 12 * * 6', async () => {
+  const weeklyTask = cron.schedule('0 0 * * 6', async () => {
     // Registry entry only (no manual trigger: this publishes). The retry
     // loop is unchanged; the wrapper just records status/error honestly.
     await runJobSafely('weekly_harvest', 'حصاد الأسبوع', async () => {

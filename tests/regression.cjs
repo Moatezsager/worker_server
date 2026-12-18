@@ -1443,7 +1443,7 @@ test('Weekly scheduling waits until the complete Friday closes in Tripoli', asyn
     './tasks.scheduler': { registerKnownJobs() {}, runJobSafely: async (_id, _label, work) => { try { return await work(); } catch { return null; } } }
   });
   cron.initCronSchedulers(); cron.initCronSchedulers();
-  assert.equal(scheduled.length, 3); assert.equal(scheduled[0].expression, '0 12 * * 6');
+  assert.equal(scheduled.length, 3); assert.equal(scheduled[0].expression, '0 0 * * 6');
   assert.equal(scheduled[2].expression, '0 9 * * *');
   assert.equal(scheduled[2].options.timezone, 'Africa/Tripoli');
   await scheduled[2].work(); assert.equal(openings, 1);
@@ -1496,8 +1496,8 @@ test('Weekly image and caption use the durable per-platform queue without replay
   assert.equal(env.counts.telegram, 1); assert.equal(env.counts.facebook, 2);
 });
 
-test('Weekly images send at 12:00 Tripoli despite price switches, quiet hours, cooldown and hourly limits', async () => {
-  const f = fixture(); f.advance(Date.parse('2026-10-10T09:59:00Z') - f.now());
+test('Weekly images send at 00:00 Tripoli despite price switches, quiet hours, cooldown and hourly limits', async () => {
+  const f = fixture(); f.advance(Date.parse('2026-10-09T21:59:00Z') - f.now());
   Object.assign(f.config, { telegramAutoPost: false, facebookAutoPost: false, quietHoursEnabled: true, quietHoursStart: '00:00', quietHoursEnd: '08:30', hourlyPostLimit: 1 });
   let comments = 0;
   const env = socialFixture(f, { onComment: () => comments++, dbService: { ensureWebRatesReady: async () => { throw Error('Weekly image must not wait for live-price synchronization'); } },
@@ -1739,7 +1739,7 @@ test('Friday ambiguous uploads are not retried and preparation cannot run into S
 test('Delayed weekly Facebook reports wait through Friday without blocking Telegram', async () => {
   const f = fixture(); f.advance(4 * 86400000 + 4 * 3600000);
   const env = socialFixture(f); env.failFB(false);
-  await env.social.queueWeeklyReport('Delayed weekly report', '2026-10-09', weeklyPng);
+  await env.social.queueWeeklyReport('Delayed weekly report', '2026-10-10', weeklyPng);
   assert.equal(env.counts.facebook, 0, 'Friday is reserved for one fresh market post');
   assert.equal(env.counts.telegram, 1);
   f.advance(8 * 3600000);

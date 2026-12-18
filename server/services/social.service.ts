@@ -1352,8 +1352,7 @@ export async function processWeeklyBroadcastQueue(): Promise<boolean> {
   weeklySending = true;
   try {
     if (!await ensurePublishingOwnership()) return false;
-    // Saturday 12:00 Africa/Tripoli: week date (Friday) midnight + 1 day + 12 hours.
-    const dueAt = Date.parse(`${weeklyDelivery.date}T00:00:00+02:00`) + 86400000 + 12 * 3600000;
+    const dueAt = Date.parse(`${weeklyDelivery.date}T00:00:00+02:00`) + 86400000;
     if (!Number.isFinite(dueAt) || Date.now() < dueAt || Date.now() >= dueAt + 7 * 86400000) return false;
     const pending = required.filter(platform => !(platform === 'facebook' && getLibyaTimeInfo().dayIndex === 5) && !weeklyDelivery.delivered[platform] &&
       (weeklyDelivery.attempts[platform] || 0) <= MAX_RETRY_ATTEMPTS && (weeklyDelivery.retryAt[platform] || 0) <= Date.now());
