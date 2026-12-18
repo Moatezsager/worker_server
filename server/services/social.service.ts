@@ -13,6 +13,7 @@ import { addLog, sanitizeErrorMessage } from '../utils/logger';
 import { delay, getPublicAppUrl, getLibyaTimeInfo, getTelegramShareUrl, getFacebookPostTimes, facebookPostText } from '../utils/helpers';
 import { ensureAccountLease, ownsAccountLease, getAccountLeaseGeneration } from './accountLease.service';
 import { filterStaleDailyPostUpdates } from '../utils/price-sanity';
+import { buildRichPriceTableHtml, sendRichTelegramMessage, RichTableSection } from './rich-telegram';
 
 interface FacebookApiResponse {
   error?: {
@@ -317,7 +318,8 @@ export async function broadcastToSocialMedia(
   target: 'all' | 'telegram' | 'facebook' = 'all',
   isManual: boolean = false,
   market?: 'parallel' | 'official' | 'both',
-  scheduledFacebook = false
+  scheduledFacebook = false,
+  richHtml?: string | null
 ) {
   const sentTargets: ('telegram' | 'facebook')[] = [];
   if (!await ensurePublishingOwnership()) throw new Error('النشر متوقف في هذه النسخة بانتظار استلام ملكية Worker أو استعادة حالة الطابور.');
@@ -351,7 +353,7 @@ export async function broadcastToSocialMedia(
         lastSuccessTime: telegramBroadcastStatus.lastSuccessTime
       };
       if (isTest && target === 'telegram') throw new Error("لا توجد قناة تيليجرام محددة للنشر.");
-    } else if (!manager) {
+    } else if (!manager && !richHtml) {
       console.error("[Telegram Broadcast] Failed: Telegram credentials not initialized or missing");
       telegramBroadcastStatus = {
         status: 'error',
@@ -381,8 +383,21 @@ export async function broadcastToSocialMedia(
         () => `<a href="${safeShareUrl}">tinyurl.com/2j7667u2</a>`
       );
 
-      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      // Owner-approved rich table post (2026-12-18): try the Bot API rich
+      // message first; any failure falls back to the legacy GramJS text
+      // post below so publication never stalls.
+      if (richHtml && !isTest) {
+        const botToken = process.env.TELEGRAM_BOT_TOKEN || appConfig.telegramBotToken || '';
+        if (botToken && !publishingStopped && ownsAccountLease()) {
+          success = await sendRichTelegramMessage(botToken, `@${tgChannel}`, richHtml);
+          if (success) console.log(`[Telegram Broadcast] Rich table sent to ${tgChannel}`);
+          else console.warn('[Telegram Broadcast] Rich table failed; falling back to legacy text post.');
+        }
+      }
+
+      for (let attempt = 1; !success && attempt <= maxRetries; attempt++) {
         try {
+          if (!manager) throw new Error('بيانات أو جلسة تيليجرام غير مفعلة');
           if (publishingStopped || !ownsAccountLease()) throw new Error('توقفت ملكية النشر أثناء الإرسال.');
           success = await manager.sendMessage(tgChannel, tgMessage, { linkPreview: true, parseMode: 'html' as const });
           if (success) {
@@ -736,7 +751,25 @@ export async function broadcastOfficialRates(
           (officialDelivery.attempts[platform] || 0) > MAX_RETRY_ATTEMPTS ||
           (officialDelivery.retryAt[platform] || 0) > Date.now())) continue;
       try {
-        await broadcastToSocialMedia(message, isTest, platform, isManual || isTest, 'official');
+        const richHtml = platform === 'telegram'
+          ? buildRichPriceTableHtml({
+              title: 'نشرة مصرف ليبيا المركزي الرسمية',
+              subtitle: `الأسعار الرسمية · ${getLibyaTimeInfo().dateStr} بتوقيت طرابلس`,
+              sections: [{
+                rows: Object.keys(OFFICIAL_CURRENCIES_INFO)
+                  .filter(code => Number.isFinite(prices[code]) && prices[code] > 0)
+                  .sort((a, b) => OFFICIAL_CURRENCIES_INFO[a].rank - OFFICIAL_CURRENCIES_INFO[b].rank)
+                  .map(code => ({
+                    name: OFFICIAL_CURRENCIES_INFO[code].name,
+                    value: prices[code],
+                    decimals: 4,
+                    change: null
+                  }))
+              }],
+              footerNote: 'المصدر: مصرف ليبيا المركزي'
+            })
+          : null;
+        await broadcastToSocialMedia(message, isTest, platform, isManual || isTest, 'official', false, richHtml);
         if (!isTest) officialDelivery.delivered[platform] = true;
         addBroadcastLog({ platform, currency_ids: currencyIds,
           status: 'success', attempts: 1, is_test: isTest ? 1 : isManual ? 2 : 0 });
@@ -1919,6 +1952,45 @@ function isRemittanceUpdate(u: BroadcastUpdateItem): boolean {
   return id === 'USD_TR' || id === 'USD_AE' || id === 'USD_CN' || (u.name || '').includes('حوال');
 }
 
+/**
+ * Rich-table HTML for a parallel price post, built from the exact same
+ * sanitized/eligible update list as the legacy text post (same items, same
+ * display order, same currency/remittance/metal sections), so adopting the
+ * table changes presentation only, never which prices publish.
+ */
+export function buildRichBroadcastHtml(
+  updates: BroadcastUpdateItem[],
+  customHeaderTitle?: string
+): string | null {
+  const sorted = [...updates].sort((a, b) => getBroadcastDisplayRank(a) - getBroadcastDisplayRank(b));
+  const toRow = (u: BroadcastUpdateItem) => {
+    const metal = isMetalUpdate(u);
+    const name = u.id === 'USD' ? 'الدولار كاش'
+      : u.id === 'USD_CHECKS' ? 'الدولار صكوك'
+      : u.name;
+    return {
+      name,
+      value: u.newVal,
+      decimals: metal ? 0 : u.id === 'EGP' ? 4 : 2,
+      change: Number.isFinite(u.oldVal) && u.oldVal > 0 ? u.newVal - u.oldVal : null
+    };
+  };
+  const sections: RichTableSection[] = [
+    { label: 'العملات الأجنبية', rows: sorted.filter(u => !isMetalUpdate(u) && !isRemittanceUpdate(u)).map(toRow) },
+    { label: 'الحوالات', rows: sorted.filter(isRemittanceUpdate).map(toRow) },
+    { label: 'الذهب والمعادن', rows: sorted.filter(isMetalUpdate).map(toRow) }
+  ];
+  const libya = getLibyaTimeInfo();
+  const time = `${String(libya.hour).padStart(2, '0')}:${String(libya.minute).padStart(2, '0')}`;
+  const title = (customHeaderTitle || '').replace(/^[\\s📊✨⚡📌💹📢🔔💻📲]+|[\\s📊✨⚡📌💹📢🔔💻📲]+$/gu, '').replace(/\\*/g, '').trim()
+    || 'مؤشر الدينار — السوق الموازي';
+  return buildRichPriceTableHtml({
+    title,
+    subtitle: `أسعار السوق الموازي الآن · ${libya.dateStr} · ${time} بتوقيت طرابلس`,
+    sections
+  });
+}
+
 function getHeadlineAssetName(u: BroadcastUpdateItem): string {
   const id = (u.id || '').toUpperCase();
   if (id === 'USD') return 'الدولار';
@@ -2262,7 +2334,9 @@ export async function executeBroadcast(
   const start = Date.now();
   try {
     if (!isTest && !await ensureWebRatesReady('parallel')) throw new Error(getWebRatesSyncError('parallel'));
-    const result = await broadcastToSocialMedia(formatSmartBroadcastMessage(updates, customHeaderTitle), isTest, target, isManual, 'parallel');
+    const result = await broadcastToSocialMedia(
+      formatSmartBroadcastMessage(updates, customHeaderTitle), isTest, target, isManual, 'parallel',
+      false, target === 'facebook' ? null : buildRichBroadcastHtml(updates, customHeaderTitle));
     if (!result.sentTargets.length) return false;
     if (!isTest) recordBroadcast(updates);
     for (const platform of result.sentTargets) addBroadcastLog({

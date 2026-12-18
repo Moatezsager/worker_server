@@ -263,7 +263,7 @@ export function decideAlerts(state: BackupAlertState, issues: MonitorIssue[], no
 // message (Rich HTML <table bordered striped compact>, is_rtl for Arabic).
 // This builder is pure so tests can verify the payload without sending.
 
-export const RICH_TABLE_SAMPLE_KEY = 'worker_rich_table_sample_v1';
+export const RICH_TABLE_SAMPLE_KEY = 'worker_rich_table_sample_v2';
 
 const RICH_SAMPLE_ITEMS: Array<{ id: string; name: string; decimals: number }> = [
   { id: 'USD', name: 'الدولار كاش', decimals: 2 },
@@ -293,13 +293,13 @@ export function buildRichTableSampleHtml(ratesLike: any, now: number): string | 
   const local = getLibyaTimeInfo(new Date(now));
   const time = `${String(local.hour).padStart(2, '0')}:${String(local.minute).padStart(2, '0')}`;
   return [
-    '<h2>📊 عينة جدول — مؤشر الدينار</h2>',
+    '<h2>📊 مؤشر الدينار — السوق الموازي</h2>',
     `<p>أسعار السوق الموازي الآن · ${local.dateStr} · ${time} بتوقيت طرابلس</p>`,
     '<table bordered striped compact>',
     '<tr><th>العملة</th><th>السعر</th><th>التغير</th></tr>',
     ...rows,
     '</table>',
-    '<p>هذه عينة تجريبية وصلتك في محادثة الإدارة فقط، ولم تُنشر في القناة.</p>',
+    '<p>هذه الصيغة النهائية المعتمدة لمنشورات القناة، وصلتك في محادثة الإدارة للمراجعة.</p>',
     '<footer><a href="https://tinyurl.com/2j7667u2">الموقع</a> · <a href="https://t.me/libya_index_dollar">قناة تلغرام</a></footer>'
   ].join('');
 }
