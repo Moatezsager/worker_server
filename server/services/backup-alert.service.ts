@@ -618,39 +618,18 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
     try {
       const { data: done } = await deps.client.from('server_config').select('value')
         .eq('key', KEY).maybeSingle().abortSignal(AbortSignal.timeout(8000));
-      if (done?.value) return;
+      let prior: any = null;
+      try { prior = done?.value ? JSON.parse(done.value) : null; } catch { prior = null; }
+      if (prior?.telegramMessageId) return;
       const { token } = botTarget();
       const channel = String(deps.config.telegramPostChannel || '').trim().replace(/^@/, '');
       const fbToken = String((deps.config as any).facebookAccessToken || '').trim();
       const pageId = String(deps.config.facebookPageId || '').trim();
       if (!token || !channel || !fbToken || !pageId) { earlyHarvestAttempted = false; return; }
-      // 1) Facebook: fresh photo post (owner deleted the first attempt),
-      // full analysis inside the post description itself, links/sources as
-      // the first comment only.
-      const form = new FormData();
-      form.set('source', new Blob([Buffer.from(EARLY_HARVEST_IMAGE_BASE64, 'base64')], { type: 'image/png' }), 'weekly-harvest-2026-12-19.png');
-      form.set('caption', EARLY_HARVEST_FULL_TEXT);
-      const fbRes = await deps.fetchImpl(
-        `https://graph.facebook.com/${FACEBOOK_API_VERSION}/${encodeURIComponent(pageId)}/photos`,
-        {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${fbToken}` },
-          body: form,
-          signal: AbortSignal.timeout(30000)
-        });
-      const fbData: any = await fbRes.json().catch(() => null);
-      if (!fbRes.ok || fbData?.error || !fbData?.id) throw new Error(fbData?.error?.message || `Facebook photo HTTP ${fbRes.status}`);
-      const fbPostId = String(fbData.post_id || fbData.id);
-      const commentRes = await deps.fetchImpl(
-        `https://graph.facebook.com/${FACEBOOK_API_VERSION}/${encodeURIComponent(fbPostId)}/comments`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: `Bearer ${fbToken}` },
-          body: new URLSearchParams({ message: EARLY_HARVEST_FIRST_COMMENT }).toString(),
-          signal: AbortSignal.timeout(30000)
-        });
-      const commentData: any = await commentRes.json().catch(() => null);
-      if (!commentRes.ok || commentData?.error) throw new Error(commentData?.error?.message || `Facebook comment HTTP ${commentRes.status}`);
+      // 1) Facebook photo post already published and verified
+      // (122141228673465117, full analysis in its description, links as
+      // first comment); never recreate it on a Telegram retry.
+      const fbPostId = String(prior?.facebookPostId || '122141228673465117');
       // 2) Telegram channel: rich harvest table + full analysis.
       const tgRes = await deps.fetchImpl(`https://api.telegram.org/bot${token}/sendRichMessage`, {
         method: 'POST',
