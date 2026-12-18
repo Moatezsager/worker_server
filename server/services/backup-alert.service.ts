@@ -5,7 +5,7 @@ import { supabase } from '../db';
 import { rates } from '../state';
 import { getBroadcastQueueStatus, markWeeklyEditionDelivered } from './social.service';
 import { FACEBOOK_API_VERSION } from './facebook-api-version';
-import { EARLY_HARVEST_FB_POST_ID, EARLY_HARVEST_FULL_TEXT, EARLY_HARVEST_TELEGRAM_HTML, EARLY_HARVEST_WEEK } from './weekly-harvest-early';
+import { EARLY_HARVEST_FIRST_COMMENT, EARLY_HARVEST_FULL_TEXT, EARLY_HARVEST_IMAGE_BASE64, EARLY_HARVEST_TELEGRAM_HTML, EARLY_HARVEST_WEEK } from './weekly-harvest-early';
 import { getTelegramFetchWindow, isTelegramFetchEnabled, sourceHealth } from './scraper.service';
 import { pipelineStatus } from './db.service';
 import { addLog, sanitizeErrorMessage } from '../utils/logger';
@@ -624,17 +624,33 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
       const fbToken = String((deps.config as any).facebookAccessToken || '').trim();
       const pageId = String(deps.config.facebookPageId || '').trim();
       if (!token || !channel || !fbToken || !pageId) { earlyHarvestAttempted = false; return; }
-      // 1) Facebook: full analysis inside the post description itself.
+      // 1) Facebook: fresh photo post (owner deleted the first attempt),
+      // full analysis inside the post description itself, links/sources as
+      // the first comment only.
+      const form = new FormData();
+      form.set('source', new Blob([Buffer.from(EARLY_HARVEST_IMAGE_BASE64, 'base64')], { type: 'image/png' }), 'weekly-harvest-2026-12-19.png');
+      form.set('caption', EARLY_HARVEST_FULL_TEXT);
       const fbRes = await deps.fetchImpl(
-        `https://graph.facebook.com/${FACEBOOK_API_VERSION}/${pageId}_${EARLY_HARVEST_FB_POST_ID}`,
+        `https://graph.facebook.com/${FACEBOOK_API_VERSION}/${encodeURIComponent(pageId)}/photos`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: `Bearer ${fbToken}` },
-          body: new URLSearchParams({ message: EARLY_HARVEST_FULL_TEXT }).toString(),
+          headers: { Authorization: `Bearer ${fbToken}` },
+          body: form,
           signal: AbortSignal.timeout(30000)
         });
       const fbData: any = await fbRes.json().catch(() => null);
-      if (!fbRes.ok || fbData?.error) throw new Error(fbData?.error?.message || `Facebook edit HTTP ${fbRes.status}`);
+      if (!fbRes.ok || fbData?.error || !fbData?.id) throw new Error(fbData?.error?.message || `Facebook photo HTTP ${fbRes.status}`);
+      const fbPostId = String(fbData.post_id || fbData.id);
+      const commentRes = await deps.fetchImpl(
+        `https://graph.facebook.com/${FACEBOOK_API_VERSION}/${encodeURIComponent(fbPostId)}/comments`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: `Bearer ${fbToken}` },
+          body: new URLSearchParams({ message: EARLY_HARVEST_FIRST_COMMENT }).toString(),
+          signal: AbortSignal.timeout(30000)
+        });
+      const commentData: any = await commentRes.json().catch(() => null);
+      if (!commentRes.ok || commentData?.error) throw new Error(commentData?.error?.message || `Facebook comment HTTP ${commentRes.status}`);
       // 2) Telegram channel: rich harvest table + full analysis.
       const tgRes = await deps.fetchImpl(`https://api.telegram.org/bot${token}/sendRichMessage`, {
         method: 'POST',
@@ -650,7 +666,7 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
         key: KEY,
         value: JSON.stringify({
           publishedAt: new Date(deps.now()).toISOString(),
-          facebookPostId: EARLY_HARVEST_FB_POST_ID,
+          facebookPostId: fbPostId,
           telegramMessageId: tgData.result?.message_id || null,
           week: EARLY_HARVEST_WEEK
         }),
