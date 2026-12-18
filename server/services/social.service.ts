@@ -13,7 +13,7 @@ import { addLog, sanitizeErrorMessage } from '../utils/logger';
 import { delay, getPublicAppUrl, getLibyaTimeInfo, getTelegramShareUrl, getFacebookPostTimes, facebookPostText } from '../utils/helpers';
 import { ensureAccountLease, ownsAccountLease, getAccountLeaseGeneration } from './accountLease.service';
 import { filterStaleDailyPostUpdates } from '../utils/price-sanity';
-import { buildRichPriceTableHtml, sendRichTelegramMessage, RichTableSection } from './rich-telegram';
+import { buildRichPriceTableHtml, buildDynamicRichHeadline, sendRichTelegramMessage, RichTableSection } from './rich-telegram';
 
 interface FacebookApiResponse {
   error?: {
@@ -1982,11 +1982,16 @@ export function buildRichBroadcastHtml(
   ];
   const libya = getLibyaTimeInfo();
   const time = `${String(libya.hour).padStart(2, '0')}:${String(libya.minute).padStart(2, '0')}`;
-  const title = (customHeaderTitle || '').replace(/^[\\s📊✨⚡📌💹📢🔔💻📲]+|[\\s📊✨⚡📌💹📢🔔💻📲]+$/gu, '').replace(/\\*/g, '').trim()
-    || 'مؤشر الدينار — السوق الموازي';
+  const customTitle = (customHeaderTitle || '').replace(/^[\\s📊✨⚡📌💹📢🔔💻📲]+|[\\s📊✨⚡📌💹📢🔔💻📲]+$/gu, '').replace(/\\*/g, '').trim();
+  // Owner-requested dynamic headline: follows the actual market state
+  // (cash move, spread, gold, remittances) with rotating phrasings.
+  const headline = buildDynamicRichHeadline(
+    sorted.map(u => ({ id: u.id || '', name: u.name, oldVal: u.oldVal, newVal: u.newVal })),
+    libya.hour * 60 + libya.minute
+  );
   return buildRichPriceTableHtml({
-    title,
-    subtitle: `أسعار السوق الموازي الآن · ${libya.dateStr} · ${time} بتوقيت طرابلس`,
+    title: customTitle || headline.title,
+    subtitle: `${headline.detail} · ${libya.dateStr} · ${time} بتوقيت طرابلس`,
     sections
   });
 }

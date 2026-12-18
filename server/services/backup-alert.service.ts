@@ -8,7 +8,7 @@ import { getTelegramFetchWindow, isTelegramFetchEnabled, sourceHealth } from './
 import { pipelineStatus } from './db.service';
 import { addLog, sanitizeErrorMessage } from '../utils/logger';
 import { getLibyaTimeInfo } from '../utils/helpers';
-import { buildRichPriceTableHtml } from './rich-telegram';
+import { buildRichPriceTableHtml, buildDynamicRichHeadline } from './rich-telegram';
 
 /**
  * Daily off-site backup + health alerts for the free tiers.
@@ -264,7 +264,7 @@ export function decideAlerts(state: BackupAlertState, issues: MonitorIssue[], no
 // message (Rich HTML <table bordered striped compact>, is_rtl for Arabic).
 // This builder is pure so tests can verify the payload without sending.
 
-export const RICH_TABLE_SAMPLE_KEY = 'worker_rich_table_sample_v3_full';
+export const RICH_TABLE_SAMPLE_KEY = 'worker_rich_table_sample_v4_dynamic_title';
 
 // Every publishable parallel item (bank-check variants stay excluded, as in
 // sanitizeBroadcastUpdates), grouped exactly like the channel post sections.
@@ -309,9 +309,16 @@ export function buildRichTableSampleHtml(ratesLike: any, now: number): string | 
   const previous = ratesLike?.previousParallel || {};
   const local = getLibyaTimeInfo(new Date(now));
   const time = `${String(local.hour).padStart(2, '0')}:${String(local.minute).padStart(2, '0')}`;
+  const headlineItems = RICH_SAMPLE_SECTIONS.flatMap(section => section.items.map(item => ({
+    id: item.id,
+    name: item.name,
+    oldVal: Number(previous[item.id]),
+    newVal: Number(parallel[item.id])
+  })));
+  const headline = buildDynamicRichHeadline(headlineItems, local.hour * 60 + local.minute);
   return buildRichPriceTableHtml({
-    title: 'مؤشر الدينار — السوق الموازي',
-    subtitle: `كل الأسعار الآن · ${local.dateStr} · ${time} بتوقيت طرابلس`,
+    title: headline.title,
+    subtitle: `${headline.detail} · كل الأسعار الآن · ${local.dateStr} · ${time} بتوقيت طرابلس`,
     sections: RICH_SAMPLE_SECTIONS.map(section => ({
       label: section.label,
       rows: section.items.map(item => {
@@ -325,7 +332,7 @@ export function buildRichTableSampleHtml(ratesLike: any, now: number): string | 
         };
       })
     })),
-    footerNote: 'عينة جدول كامل بكل العملات والمعادن، وصلتك في محادثة الإدارة للمراجعة قبل اعتمادها في القناة.'
+    footerNote: 'عينة العنوان المتغير حسب حالة السوق، وصلتك في محادثة الإدارة، ومنشورات القناة صارت بنفس الأسلوب.'
   });
 }
 

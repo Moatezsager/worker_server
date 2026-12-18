@@ -9,7 +9,30 @@ const { build } = require('esbuild');
   });
   const mod = { exports: {} };
   new Function('module', 'exports', result.outputFiles[0].text)(mod, mod.exports);
-  const { buildRichPriceTableHtml, sendRichTelegramMessage } = mod.exports;
+  const { buildRichPriceTableHtml, buildDynamicRichHeadline, sendRichTelegramMessage } = mod.exports;
+
+  // Dynamic headline: one case per market state, thresholds documented in code.
+  const H = (items, seed = 0) => buildDynamicRichHeadline(items, seed);
+  const cash = (oldVal, newVal) => ({ id: 'USD', name: 'الدولار كاش', oldVal, newVal });
+  const checks = (oldVal, newVal) => ({ id: 'USD_CHECKS', name: 'الدولار صكوك', oldVal, newVal });
+  assert.equal(H([cash(11.40, 11.52)]).state, 'cash-up-strong');
+  assert.ok(H([cash(11.40, 11.52)]).title.includes('12'), 'strong up shows qirsh');
+  assert.equal(H([cash(11.52, 11.45)]).state, 'cash-down-clear');
+  assert.equal(H([cash(11.46, 11.49)]).state, 'cash-up-light');
+  assert.equal(H([cash(11.49, 11.46)]).state, 'cash-down-light');
+  assert.equal(H([cash(11.46, 11.46), checks(11.80, 11.73)]).state, 'spread-narrowed');
+  assert.equal(H([cash(11.46, 11.46), checks(11.70, 11.78)]).state, 'spread-widened');
+  assert.ok(H([cash(11.46, 11.46), checks(11.80, 11.73)]).detail.includes('27 قرشاً'), 'spread detail number');
+  assert.equal(H([cash(11.46, 11.47), { id: 'GOLD_SCRAP_21', name: 'ذهب كسر 21', oldVal: 1180, newVal: 1201 }]).state, 'gold-up');
+  assert.equal(H([cash(11.46, 11.47), { id: 'GOLD_SCRAP_18', name: 'ذهب كسر 18', oldVal: 1030, newVal: 1012 }]).state, 'gold-down');
+  assert.equal(H([cash(11.46, 11.46), { id: 'USD_TR', name: 'حوالات تركيا', oldVal: 11.60, newVal: 11.68 }]).state, 'remittance-up');
+  assert.equal(H([cash(11.46, 11.46), { id: 'EUR', oldVal: 12.30, newVal: 12.36 }, { id: 'GBP', oldVal: 14.55, newVal: 14.48 }]).state, 'mixed');
+  assert.equal(H([cash(11.46, 11.46)]).state, 'calm');
+  // Rotation: same state, different seeds -> different phrasing.
+  const titles = new Set([0, 1, 2].map(s => H([cash(11.40, 11.52)], s).title));
+  assert.equal(titles.size, 3, 'phrasings rotate');
+  // No advice/hype words.
+  for (const t of titles) assert.ok(!/اشري|بيع|فرصة|مضمون/.test(t), 'no advice in headline');
 
   const html = buildRichPriceTableHtml({
     title: 'مؤشر الدينار — السوق الموازي',
