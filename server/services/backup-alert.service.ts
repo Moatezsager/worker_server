@@ -8,6 +8,7 @@ import { getTelegramFetchWindow, isTelegramFetchEnabled, sourceHealth } from './
 import { pipelineStatus } from './db.service';
 import { addLog, sanitizeErrorMessage } from '../utils/logger';
 import { getLibyaTimeInfo } from '../utils/helpers';
+import { buildRichPriceTableHtml } from './rich-telegram';
 
 /**
  * Daily off-site backup + health alerts for the free tiers.
@@ -263,45 +264,69 @@ export function decideAlerts(state: BackupAlertState, issues: MonitorIssue[], no
 // message (Rich HTML <table bordered striped compact>, is_rtl for Arabic).
 // This builder is pure so tests can verify the payload without sending.
 
-export const RICH_TABLE_SAMPLE_KEY = 'worker_rich_table_sample_v2';
+export const RICH_TABLE_SAMPLE_KEY = 'worker_rich_table_sample_v3_full';
 
-const RICH_SAMPLE_ITEMS: Array<{ id: string; name: string; decimals: number }> = [
-  { id: 'USD', name: 'الدولار كاش', decimals: 2 },
-  { id: 'USD_CHECKS', name: 'الدولار صكوك', decimals: 2 },
-  { id: 'EUR', name: 'اليورو', decimals: 2 },
-  { id: 'GBP', name: 'الجنيه الإسترليني', decimals: 2 },
-  { id: 'GOLD_SCRAP_21', name: 'ذهب كسر 21', decimals: 0 },
-  { id: 'GOLD_SCRAP_18', name: 'ذهب كسر 18', decimals: 0 },
+// Every publishable parallel item (bank-check variants stay excluded, as in
+// sanitizeBroadcastUpdates), grouped exactly like the channel post sections.
+const RICH_SAMPLE_SECTIONS: Array<{ label: string; items: Array<{ id: string; name: string; decimals: number }> }> = [
+  { label: 'العملات الأجنبية', items: [
+    { id: 'USD', name: 'الدولار كاش', decimals: 2 },
+    { id: 'USD_CHECKS', name: 'الدولار صكوك', decimals: 2 },
+    { id: 'EUR', name: 'اليورو', decimals: 2 },
+    { id: 'GBP', name: 'الجنيه الإسترليني', decimals: 2 },
+    { id: 'TND', name: 'الدينار التونسي', decimals: 2 },
+    { id: 'EGP', name: 'الجنيه المصري', decimals: 4 },
+    { id: 'TRY', name: 'الليرة التركية', decimals: 2 },
+    { id: 'JOD', name: 'الدينار الأردني', decimals: 2 },
+    { id: 'AED', name: 'الدرهم الإماراتي', decimals: 2 },
+    { id: 'SAR', name: 'الريال السعودي', decimals: 2 },
+    { id: 'QAR', name: 'الريال القطري', decimals: 2 },
+    { id: 'KWD', name: 'الدينار الكويتي', decimals: 2 },
+    { id: 'BHD', name: 'الدينار البحريني', decimals: 2 },
+    { id: 'CNY', name: 'اليوان الصيني', decimals: 2 },
+  ]},
+  { label: 'الحوالات', items: [
+    { id: 'USD_TR', name: 'حوالات تركيا', decimals: 2 },
+    { id: 'USD_AE', name: 'حوالات دبي', decimals: 2 },
+    { id: 'USD_CN', name: 'حوالات الصين', decimals: 2 },
+  ]},
+  { label: 'الذهب والمعادن', items: [
+    { id: 'GOLD_EXT_21', name: 'ذهب خارجي 21', decimals: 0 },
+    { id: 'GOLD_EXT_18', name: 'ذهب خارجي 18', decimals: 0 },
+    { id: 'GOLD_SCRAP_21', name: 'ذهب كسر 21', decimals: 0 },
+    { id: 'GOLD_SCRAP_18', name: 'ذهب كسر 18', decimals: 0 },
+    { id: 'GOLD_CAST_24', name: 'ذهب مسبوك 24', decimals: 0 },
+    { id: 'GOLD_CAST_18', name: 'ذهب مسبوك 18', decimals: 0 },
+    { id: 'GOLD_LIRA_8G', name: 'ليرة ذهب 8 جرام', decimals: 0 },
+    { id: 'GOLD_LIRA_14G', name: 'ليرة ذهب 14 جرام', decimals: 0 },
+    { id: 'GOLD_MUJARA_14G', name: 'مجارة ذهب 14', decimals: 0 },
+    { id: 'SILVER_CAST_1000', name: 'مسبوك فضة', decimals: 0 },
+  ]},
 ];
 
 export function buildRichTableSampleHtml(ratesLike: any, now: number): string | null {
   const parallel = ratesLike?.parallel || {};
   const previous = ratesLike?.previousParallel || {};
-  const rows: string[] = [];
-  for (const item of RICH_SAMPLE_ITEMS) {
-    const value = Number(parallel[item.id]);
-    if (!Number.isFinite(value) || value <= 0) continue;
-    const prev = Number(previous[item.id]);
-    let change = '—';
-    if (Number.isFinite(prev) && prev > 0 && prev !== value) {
-      const diff = value - prev;
-      change = `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(item.decimals)}`;
-    }
-    rows.push(`<tr><td>${item.name}</td><td align="center"><b>${value.toFixed(item.decimals)}</b></td><td align="center">${change}</td></tr>`);
-  }
-  if (!rows.length) return null;
   const local = getLibyaTimeInfo(new Date(now));
   const time = `${String(local.hour).padStart(2, '0')}:${String(local.minute).padStart(2, '0')}`;
-  return [
-    '<h2>📊 مؤشر الدينار — السوق الموازي</h2>',
-    `<p>أسعار السوق الموازي الآن · ${local.dateStr} · ${time} بتوقيت طرابلس</p>`,
-    '<table bordered striped compact>',
-    '<tr><th>العملة</th><th>السعر</th><th>التغير</th></tr>',
-    ...rows,
-    '</table>',
-    '<p>هذه الصيغة النهائية المعتمدة لمنشورات القناة، وصلتك في محادثة الإدارة للمراجعة.</p>',
-    '<footer><a href="https://tinyurl.com/2j7667u2">الموقع</a> · <a href="https://t.me/libya_index_dollar">قناة تلغرام</a></footer>'
-  ].join('');
+  return buildRichPriceTableHtml({
+    title: 'مؤشر الدينار — السوق الموازي',
+    subtitle: `كل الأسعار الآن · ${local.dateStr} · ${time} بتوقيت طرابلس`,
+    sections: RICH_SAMPLE_SECTIONS.map(section => ({
+      label: section.label,
+      rows: section.items.map(item => {
+        const value = Number(parallel[item.id]);
+        const prev = Number(previous[item.id]);
+        return {
+          name: item.name,
+          value,
+          decimals: item.decimals,
+          change: Number.isFinite(prev) && prev > 0 ? value - prev : null
+        };
+      })
+    })),
+    footerNote: 'عينة جدول كامل بكل العملات والمعادن، وصلتك في محادثة الإدارة للمراجعة قبل اعتمادها في القناة.'
+  });
 }
 
 // ─── Service ────────────────────────────────────────────────────────────────
