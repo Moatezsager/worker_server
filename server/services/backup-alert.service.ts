@@ -258,6 +258,52 @@ export function decideAlerts(state: BackupAlertState, issues: MonitorIssue[], no
   return { send, recovered, state: next };
 }
 
+// ─── Rich table sample (owner-requested, admin chat only) ──────────────────
+// Telegram Bot API 10.1+ sendRichMessage renders a real table inside the
+// message (Rich HTML <table bordered striped compact>, is_rtl for Arabic).
+// This builder is pure so tests can verify the payload without sending.
+
+export const RICH_TABLE_SAMPLE_KEY = 'worker_rich_table_sample_v1';
+
+const RICH_SAMPLE_ITEMS: Array<{ id: string; name: string; decimals: number }> = [
+  { id: 'USD', name: 'الدولار كاش', decimals: 2 },
+  { id: 'USD_CHECKS', name: 'الدولار صكوك', decimals: 2 },
+  { id: 'EUR', name: 'اليورو', decimals: 2 },
+  { id: 'GBP', name: 'الجنيه الإسترليني', decimals: 2 },
+  { id: 'GOLD_SCRAP_21', name: 'ذهب كسر 21', decimals: 0 },
+  { id: 'GOLD_SCRAP_18', name: 'ذهب كسر 18', decimals: 0 },
+];
+
+export function buildRichTableSampleHtml(ratesLike: any, now: number): string | null {
+  const parallel = ratesLike?.parallel || {};
+  const previous = ratesLike?.previousParallel || {};
+  const rows: string[] = [];
+  for (const item of RICH_SAMPLE_ITEMS) {
+    const value = Number(parallel[item.id]);
+    if (!Number.isFinite(value) || value <= 0) continue;
+    const prev = Number(previous[item.id]);
+    let change = '—';
+    if (Number.isFinite(prev) && prev > 0 && prev !== value) {
+      const diff = value - prev;
+      change = `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(item.decimals)}`;
+    }
+    rows.push(`<tr><td>${item.name}</td><td align="center"><b>${value.toFixed(item.decimals)}</b></td><td align="center">${change}</td></tr>`);
+  }
+  if (!rows.length) return null;
+  const local = getLibyaTimeInfo(new Date(now));
+  const time = `${String(local.hour).padStart(2, '0')}:${String(local.minute).padStart(2, '0')}`;
+  return [
+    '<h2>📊 عينة جدول — مؤشر الدينار</h2>',
+    `<p>أسعار السوق الموازي الآن · ${local.dateStr} · ${time} بتوقيت طرابلس</p>`,
+    '<table bordered striped compact>',
+    '<tr><th>العملة</th><th>السعر</th><th>التغير</th></tr>',
+    ...rows,
+    '</table>',
+    '<p>هذه عينة تجريبية وصلتك في محادثة الإدارة فقط، ولم تُنشر في القناة.</p>',
+    '<footer><a href="https://tinyurl.com/2j7667u2">الموقع</a> · <a href="https://t.me/libya_index_dollar">قناة تلغرام</a></footer>'
+  ].join('');
+}
+
 // ─── Service ────────────────────────────────────────────────────────────────
 
 export interface BackupAlertDeps {
@@ -431,6 +477,7 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
 
   async function checkHealthOnce(): Promise<{ issues: MonitorIssue[]; alerted: number; recovered: string[] }> {
     await loadState();
+    await sendRichTableSampleOnce();
     const now = deps.now();
     let supabaseOk = !!deps.client;
     let supabaseError = deps.client ? '' : 'قاعدة البيانات غير مضبوطة في Worker';
@@ -515,6 +562,45 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
       await runBackup('daily');
     }
     return { issues, alerted, recovered: decision.recovered };
+  }
+
+  // One owner-requested rich-table sample to the admin chat (same target as
+  // the daily backup). A durable checkpoint guarantees a single send across
+  // restarts; the public channel and publishing logic are untouched.
+  let richSampleAttempted = false;
+  async function sendRichTableSampleOnce(): Promise<void> {
+    if (richSampleAttempted || !deps.client) return;
+    richSampleAttempted = true;
+    try {
+      const { data: done } = await deps.client.from('server_config').select('value')
+        .eq('key', RICH_TABLE_SAMPLE_KEY).maybeSingle().abortSignal(AbortSignal.timeout(8000));
+      if (done?.value) return;
+      const html = buildRichTableSampleHtml(rates, deps.now());
+      if (!html) { richSampleAttempted = false; return; } // prices not loaded yet; retry next check
+      const { token, chatId } = botTarget();
+      if (!token || !chatId) { richSampleAttempted = false; return; }
+      const res = await deps.fetchImpl(`https://api.telegram.org/bot${token}/sendRichMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: chatId, rich_message: { html, is_rtl: true } }),
+        signal: AbortSignal.timeout(30000)
+      });
+      const data: any = await res.json().catch(() => null);
+      if (!data?.ok) {
+        richSampleAttempted = false;
+        deps.log('warn', 'عينة الجدول', `تعذر إرسال عينة جدول تلغرام: ${sanitizeErrorMessage(data?.description || `HTTP ${res.status}`)}`);
+        return;
+      }
+      await deps.client.from('server_config').upsert({
+        key: RICH_TABLE_SAMPLE_KEY,
+        value: JSON.stringify({ sentAt: new Date(deps.now()).toISOString(), messageId: data.result?.message_id || null }),
+        updated_at: new Date(deps.now()).toISOString()
+      }).abortSignal(AbortSignal.timeout(8000));
+      deps.log('success', 'عينة الجدول', 'أُرسلت عينة جدول الأسعار الغني إلى محادثة الإدارة في تلغرام.');
+    } catch (error: any) {
+      richSampleAttempted = false;
+      deps.log('warn', 'عينة الجدول', `تعذر إرسال عينة جدول تلغرام: ${sanitizeErrorMessage(error)}`);
+    }
   }
 
   async function sendTestAlert(): Promise<boolean> {

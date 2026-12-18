@@ -291,6 +291,18 @@ async function main() {
     assert.ok(requests.some(r => r.method === 'POST' && r.url.includes('/' + table)), 'restore writes ' + table);
   }
 
+  // Rich table sample: real table markup, live values, change arrows, and
+  // missing items omitted rather than invented.
+  const richHtml = svc.buildRichTableSampleHtml({
+    parallel: { USD: 11.46, USD_CHECKS: 11.73, EUR: 12.35, GOLD_SCRAP_21: 1201 },
+    previousParallel: { USD: 11.47, USD_CHECKS: 11.73, EUR: 12.30 }
+  }, now);
+  assert.ok(richHtml.includes('<table bordered striped compact>'), 'rich sample is a real Telegram table');
+  assert.ok(richHtml.includes('الدولار كاش') && richHtml.includes('<b>11.46</b>'), 'cash row with live value');
+  assert.ok(richHtml.includes('▼ 0.01') && richHtml.includes('▲ 0.05'), 'change arrows from previous values');
+  assert.ok(!richHtml.includes('الإسترليني'), 'missing items omitted, never invented');
+  assert.equal(svc.buildRichTableSampleHtml({ parallel: {} }, now), null, 'no prices, no sample');
+
   console.log(`backup-alert: PASS (fake backup ${result.size} bytes, monitor 96 checks/day)`);
 }
 
