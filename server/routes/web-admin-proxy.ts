@@ -41,6 +41,18 @@ const ALLOWLIST: Array<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^telegram\/bot-config$/ },
   { method: "GET", pattern: /^api-stats$/ },
   { method: "POST", pattern: /^api-config$/ },
+  // Developer API administration in Web: per-client keys, IP bans and
+  // abuse alerts. Key material crosses once, on creation, to the
+  // authenticated dashboard only; nothing else under api-* is proxied.
+  { method: "GET", pattern: /^api-keys$/ },
+  { method: "POST", pattern: /^api-keys$/ },
+  { method: "POST", pattern: /^api-keys\/[A-Za-z0-9-]{1,64}\/revoke$/ },
+  { method: "GET", pattern: /^api-bans$/ },
+  { method: "POST", pattern: /^api-bans$/ },
+  { method: "POST", pattern: /^api-bans\/unban$/ },
+  { method: "GET", pattern: /^api-alerts$/ },
+  { method: "POST", pattern: /^api-alerts\/config$/ },
+  { method: "POST", pattern: /^api-alerts\/ack$/ },
   // Overview, central bank, Web report and advanced tools.
   { method: "GET", pattern: /^stats$/ },
   { method: "POST", pattern: /^refresh$/ },

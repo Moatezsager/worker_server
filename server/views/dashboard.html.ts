@@ -1040,6 +1040,50 @@ ${DASHBOARD_CSS}
         <button class="btn btn-primary btn-sm" onclick="saveApiConfig()">حفظ سياسة الوصول</button>
       </div>
       <div id="visitors-api-requests" style="margin-bottom:18px;"></div>
+      <div style="background:#f8fafc; color:#0f172a; border:1px solid #e2e8f0; border-radius:12px; padding:14px; margin-bottom:18px;">
+        <div style="font-weight:700; font-size:14px; margin-bottom:4px;">مفاتيح العملاء والحظر والتنبيهات</div>
+        <p style="color:#475569; font-size:11.5px; margin:0 0 12px;">مفتاح لكل عميل بصلاحيات وحصة وانتهاء، يظهر مرة واحدة عند الإنشاء فقط. الحظر والتنبيهات من موقع الزوار مباشرة.</p>
+        <div id="api-admin-error" style="display:none; background:#fef3c7; color:#92400e; border:1px solid #fde68a; border-radius:8px; padding:8px 10px; font-size:12px; margin-bottom:12px;"></div>
+
+        <div style="font-weight:700; font-size:13px; margin:6px 0;">المفاتيح</div>
+        <div id="api-keys-list" style="font-size:12.5px; margin-bottom:10px;">جاري التحميل…</div>
+        <div id="api-key-once" style="display:none; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; padding:10px; margin-bottom:10px;">
+          <div style="font-size:12px; color:#065f46; margin-bottom:6px;">المفتاح الجديد — انسخه الآن، لن يظهر مرة أخرى:</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input type="text" id="api-key-once-value" readonly dir="ltr" style="flex:1; min-width:220px; background:#fff; color:#0f172a; border:1px solid #a7f3d0; border-radius:8px; padding:8px; font-family:monospace; font-size:12px;">
+            <button class="btn btn-primary btn-sm" onclick="copyApiKeyOnce()">نسخ</button>
+            <button class="btn btn-secondary btn-sm" onclick="dismissApiKeyOnce()">إخفاء</button>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin-bottom:6px;">
+          <label style="font-size:12px;">اسم العميل<br><input type="text" id="api-key-name" maxlength="80" placeholder="مثال: تطبيق فلان" style="background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:8px;"></label>
+          <label style="font-size:12px;">حصة بالدقيقة<br><input type="number" id="api-key-quota" min="1" max="10000" step="1" value="60" style="width:110px; background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:8px;"></label>
+          <label style="font-size:12px;">ينتهي في (اختياري)<br><input type="date" id="api-key-expires" style="background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:8px;"></label>
+        </div>
+        <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; margin-bottom:8px;">
+          <label><input type="checkbox" class="api-key-scope" value="rates:read" checked> الأسعار الحالية</label>
+          <label><input type="checkbox" class="api-key-scope" value="history:read"> السجل التاريخي</label>
+          <label><input type="checkbox" class="api-key-scope" value="official:read"> الأسعار الرسمية</label>
+          <label>صلاحيات إضافية <input type="text" id="api-key-scopes-extra" dir="ltr" placeholder="scope1, scope2" style="background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:6px 8px; font-size:12px;"></label>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="createApiKey()">إنشاء مفتاح</button>
+
+        <div style="font-weight:700; font-size:13px; margin:18px 0 6px;">العناوين المحظورة</div>
+        <div id="api-bans-list" style="font-size:12.5px; margin-bottom:10px;">جاري التحميل…</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:end;">
+          <label style="font-size:12px;">العنوان IP<br><input type="text" id="api-ban-ip" dir="ltr" placeholder="203.0.113.7" style="background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:8px;"></label>
+          <label style="font-size:12px;">السبب<br><input type="text" id="api-ban-reason" maxlength="200" placeholder="مسح ثغرات" style="background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:8px;"></label>
+          <label style="font-size:12px;">المدة بالساعات<br><input type="number" id="api-ban-hours" min="1" max="8760" step="1" value="24" style="width:110px; background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:8px;"></label>
+          <button class="btn btn-danger btn-sm" onclick="banApiIp()">حظر</button>
+        </div>
+
+        <div style="font-weight:700; font-size:13px; margin:18px 0 6px;">تنبيهات الإساءة</div>
+        <div id="api-alerts-list" style="font-size:12.5px; margin-bottom:10px;">جاري التحميل…</div>
+        <div id="api-alerts-config" style="font-size:12.5px;"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+          <button class="btn btn-secondary btn-sm" onclick="loadApiAdmin()">تحديث المفاتيح والحظر والتنبيهات</button>
+        </div>
+      </div>
       </section>
       <section class="vis-card">
 <div class="section-kicker" style="color:#38bdf8;">تقرير Web</div>

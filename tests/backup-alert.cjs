@@ -158,6 +158,25 @@ async function main() {
   decision = svc.decideAlerts(decision.state, [], now + svc.REMINDER_MS + 3);
   assert.deepEqual(decision.recovered, [], 'recovery sent once only');
 
+  // 3b) Developer API alerts: parse, dedupe, hourly aggregate cooldown.
+  const parsed = svc.parseApiAlertsPayload({ alerts: [
+    { id: 'a1', title: 'مسح', ip: '203.0.113.7' },
+    { id: 'a2', type: 'auth_fail', acknowledgedAt: '2026-12-19T00:00:00Z' },
+    { title: 'بلا معرف' }, 'junk'
+  ] });
+  assert.deepEqual(parsed.map(a => a.id), ['a1'], 'acked/id-less alerts are skipped');
+  assert.equal(svc.parseApiAlertsPayload({ nope: true }), null);
+  assert.deepEqual(svc.parseApiAlertsPayload([{ id: 7, message: 'm' }]).map(a => a.id), ['7']);
+  let selection = svc.selectNewApiAlerts(parsed, [], now, 0);
+  assert.equal(selection.send.length, 1);
+  selection = svc.selectNewApiAlerts(parsed, ['a1'], now, 0);
+  assert.equal(selection.send.length, 0, 'seen alerts never repeat');
+  selection = svc.selectNewApiAlerts(parsed, [], now, now - 30 * 60000);
+  assert.deepEqual(selection, { send: [], held: true }, 'cooldown holds alerts unseen for aggregation');
+  selection = svc.selectNewApiAlerts(parsed, [], now, now - svc.API_ALERT_COOLDOWN_MS - 1);
+  assert.equal(selection.send.length, 1, 'held alerts go out after the cooldown');
+  assert.equal(svc.mergeSeenApiAlertIds(Array.from({ length: 250 }, (_, i) => 'x' + i), parsed).length, 200);
+
   // 4) Full backup run against fakes: document sent, no real network.
   const sent = [];
   const rows = { __config: { channels: ['@chan'], telegramBotToken: SECRET }, __serverConfig: [{ key: 'cbl_fetch_enabled', value: 'true' }], __fullParallel: true };

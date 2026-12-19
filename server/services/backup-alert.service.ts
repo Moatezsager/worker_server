@@ -160,12 +160,65 @@ export interface BackupAlertState {
   peerLastCheckAt: number;
   peerOk: boolean | null;
   issues: Record<string, IssueState>;
+  apiAlertSeenIds?: string[];
+  apiAlertLastSentAt?: number;
 }
 
 const emptyState = (): BackupAlertState => ({
   lastCheckAt: 0, lastPriceAt: 0, lastBackupAt: 0, lastBackupDate: '',
-  lastBackupSize: 0, lastBackupError: '', peerFailures: 0, peerLastCheckAt: 0, peerOk: null, issues: {}
+  lastBackupSize: 0, lastBackupError: '', peerFailures: 0, peerLastCheckAt: 0, peerOk: null, issues: {},
+  apiAlertSeenIds: [], apiAlertLastSentAt: 0
 });
+
+// ─── Developer API abuse alerts (Web api-alerts, read in the health pass) ──
+
+export interface ApiAlertItem { id: string; title: string; detail: string; ip: string; createdAt: string }
+
+export const API_ALERT_COOLDOWN_MS = 60 * 60 * 1000;
+const API_ALERT_SEEN_CAP = 200;
+
+export function parseApiAlertsPayload(data: any): ApiAlertItem[] | null {
+  const list = Array.isArray(data) ? data
+    : Array.isArray(data?.alerts) ? data.alerts
+    : Array.isArray(data?.items) ? data.items
+    : Array.isArray(data?.data) ? data.data
+    : null;
+  if (!list) return null;
+  const items: ApiAlertItem[] = [];
+  for (const raw of list.slice(0, 100)) {
+    if (!raw || typeof raw !== 'object') continue;
+    if (raw.acknowledgedAt || raw.ackAt || raw.acknowledged) continue;
+    const id = String(raw.id ?? '').trim();
+    if (!id) continue;
+    items.push({
+      id,
+      title: String(raw.title || raw.message || raw.type || raw.kind || 'تنبيه API').slice(0, 200),
+      detail: String(raw.detail || '').slice(0, 300),
+      ip: String(raw.ip || '').slice(0, 64),
+      createdAt: String(raw.createdAt || raw.created_at || '').slice(0, 40)
+    });
+  }
+  return items;
+}
+
+/**
+ * New unacknowledged alerts not yet reported to the admin, aggregated into
+ * at most one Telegram message per cooldown window. Held alerts stay unseen
+ * so the next health pass after the cooldown reports them together.
+ */
+export function selectNewApiAlerts(
+  alerts: ApiAlertItem[], seenIds: string[], now: number, lastSentAt: number
+): { send: ApiAlertItem[]; held: boolean } {
+  const seen = new Set(seenIds || []);
+  const fresh = alerts.filter(alert => !seen.has(alert.id));
+  if (!fresh.length) return { send: [], held: false };
+  if (lastSentAt && now - lastSentAt < API_ALERT_COOLDOWN_MS) return { send: [], held: true };
+  return { send: fresh, held: false };
+}
+
+export function mergeSeenApiAlertIds(seenIds: string[], sent: ApiAlertItem[]): string[] {
+  return [...(seenIds || []), ...sent.map(alert => alert.id)].slice(-API_ALERT_SEEN_CAP);
+}
 
 export interface MonitorSnapshot {
   now: number;
@@ -351,6 +404,7 @@ export interface BackupAlertDeps {
   telegramLastValidAt?: () => number;
   queueStatus: () => any;
   peerUrl?: () => string;
+  internalSecret?: () => string;
   log: (level: string, category: string, message: string, details?: any) => void;
 }
 
@@ -561,6 +615,50 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
         };
       }
     }
+    // Developer API abuse alerts ride the same 15-minute pass: one small
+    // authenticated read of Web api-alerts, aggregated into at most one
+    // admin Telegram message per hour. A missing route (Web not deployed
+    // yet) or any failure is silent here; the panel shows the real error.
+    let apiAlertsChanged = false;
+    const internalSecret = (deps.internalSecret ? deps.internalSecret() : '').trim();
+    if (peerBase && internalSecret) {
+      try {
+        const res = await deps.fetchImpl(`${peerBase}/api/internal/admin/api-alerts`, {
+          headers: {
+            'x-worker-secret': internalSecret,
+            'User-Agent': 'Dollar-Price-Worker/1.0'
+          },
+          signal: AbortSignal.timeout(8000), redirect: 'error',
+        });
+        if (res.ok) {
+          const alerts = parseApiAlertsPayload(await res.json().catch(() => null));
+          if (alerts) {
+            const selection = selectNewApiAlerts(alerts, state.apiAlertSeenIds || [], now, state.apiAlertLastSentAt || 0);
+            if (selection.send.length) {
+              const lines = selection.send.slice(0, 10).map(alert =>
+                `• ${alert.title}${alert.ip ? ` (${alert.ip})` : ''}${alert.detail && alert.detail !== alert.title ? ` — ${alert.detail}` : ''}`);
+              if (selection.send.length > 10) lines.push(`• و${selection.send.length - 10} تنبيهات أخرى في اللوحة.`);
+              const sent = await sendText([
+                '🛡️ تنبيهات API جديدة — مؤشر الدينار',
+                `${selection.send.length} تنبيه إساءة غير مؤكد:`,
+                ...lines,
+                'راجعها وأكّدها من قسم API في لوحة Worker.'
+              ].join('\n'));
+              if (sent) {
+                state = {
+                  ...state,
+                  apiAlertSeenIds: mergeSeenApiAlertIds(state.apiAlertSeenIds || [], selection.send),
+                  apiAlertLastSentAt: now
+                };
+                apiAlertsChanged = true;
+                deps.log('warn', 'تنبيهات API', `أُرسل تنبيه مجمع عن ${selection.send.length} تنبيه API جديد.`);
+              }
+              // Send failure: ids stay unseen, retried next health pass.
+            }
+          }
+        }
+      } catch { /* silent: peer health issue above already covers outages */ }
+    }
     const lastPriceAt = Math.max(latestPriceAt, deps.lastActivityAt() || 0);
     const issues = evaluateMonitor({
       now, marketActive: window.active, marketOpenedAt: window.openedAt,
@@ -589,7 +687,7 @@ export function createBackupAlertService(deps: BackupAlertDeps) {
       await sendText(`✅ تعافى مؤشر الدينار\nزالت المشكلة: ${decision.recovered.join('، ')}\nالوقت: ${new Date(now).toISOString()}`);
       deps.log('success', 'مراقب الصحة', `زالت مشكلة: ${decision.recovered.join('، ')}`);
     }
-    if (decision.send.length || decision.recovered.length || peerBase) await persistState();
+    if (decision.send.length || decision.recovered.length || peerBase || apiAlertsChanged) await persistState();
 
     // Daily backup at/after 03:15 Tripoli, once per local date.
     const local = getLibyaTimeInfo(new Date(now));
@@ -768,5 +866,6 @@ export const backupAlertService = createBackupAlertService({
   telegramLastValidAt: () => sourceHealth.telegram.lastValidAt || 0,
   queueStatus: getBroadcastQueueStatus,
   peerUrl: () => process.env.WEB_SERVER_URL || '',
+  internalSecret: () => process.env.WORKER_INTERNAL_SECRET || '',
   log: addLog
 });
