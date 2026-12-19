@@ -213,10 +213,12 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         : '<div style="color:#64748b; font-size:12px;">لا طلبات API بعد.</div>';
     }
     async function saveApiConfig() {
+      const minutes = Number(document.getElementById('api-window-minutes').value);
+      const maxRequests = Number(document.getElementById('api-max-requests').value);
       const body = {
         enabled: document.getElementById('api-enabled').checked,
-        rateLimitWindowMs: Number(document.getElementById('api-window-minutes').value) * 60000,
-        rateLimitMaxRequests: Number(document.getElementById('api-max-requests').value),
+        rateLimitWindowMs: (Number.isInteger(minutes) && minutes >= 1 && minutes <= 60 ? minutes : 1) * 60000,
+        rateLimitMaxRequests: Number.isInteger(maxRequests) && maxRequests >= 1 && maxRequests <= 5 ? maxRequests : 5,
       };
       if (!confirm('حفظ سياسة وصول API وتطبيقها؟')) return;
       try {

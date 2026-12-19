@@ -57,8 +57,8 @@ function fixture() {
           sendTestAlert: async () => true,
           checkHealth: async () => ({ issues: [], alerted: 0, recovered: [] })
         } };
-        if (['crypto', 'path', 'fs', 'os', 'util', 'events', 'stream', 'buffer', 'url', 'zlib',
-             'node:crypto', 'node:path', 'node:fs', 'node:os', 'node:util', 'node:events',
+        if (['crypto', 'net', 'path', 'fs', 'os', 'util', 'events', 'stream', 'buffer', 'url', 'zlib',
+             'node:crypto', 'node:net', 'node:path', 'node:fs', 'node:os', 'node:util', 'node:events',
              'node:stream', 'node:buffer', 'node:url', 'node:zlib'].includes(name)) return require(name);
         if (name.startsWith('./') || name.startsWith('../')) {
           const resolved = path.resolve(path.dirname(filename), name);

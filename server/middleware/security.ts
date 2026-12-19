@@ -1,5 +1,6 @@
 import express from "express";
 import crypto from "crypto";
+import { BlockList, isIP } from "net";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { appConfig } from "../config";
@@ -44,6 +45,47 @@ function banIp(ip: string, until: number) {
   apiStats.bannedIPsCount = bannedIPs.size;
 }
 
+// Same visitor-IP rules as Dollar/Web: Render ingress + Cloudflare edge.
+// Without this, req.ip can be the rotating edge address, so bans, login
+// lockout and rate limits key on a shared edge IP instead of the visitor.
+const privateRanges = new BlockList();
+for (const [address, prefix] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
+  ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.168.0.0', 16],
+  ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3]] as const) privateRanges.addSubnet(address, prefix, 'ipv4');
+privateRanges.addSubnet('2001:db8::', 32, 'ipv6');
+const globalV6 = new BlockList(); globalV6.addSubnet('2000::', 3, 'ipv6');
+
+export function visitorIp(headers: Record<string, unknown> = {}, remote: string = ''): string {
+  const clean = (value: unknown): string => {
+    if (typeof value !== 'string') return '';
+    const ip = value.trim().replace(/^::ffff:(?=\d+\.)/i, '');
+    return isIP(ip) ? ip : '';
+  };
+  const isPrivate = (ip: string): boolean => {
+    const version = isIP(ip);
+    if (!version) return false;
+    return version === 4 ? privateRanges.check(ip, 'ipv4')
+      : !globalV6.check(ip, 'ipv6') || privateRanges.check(ip, 'ipv6');
+  };
+  const peer = clean(remote);
+  const edgeHeader = clean(headers['cf-connecting-ip']) || clean(headers['true-client-ip']);
+  const forwarded = typeof headers['x-forwarded-for'] === 'string' ? headers['x-forwarded-for'] : '';
+  const chain = forwarded.split(',').slice(-10).map(clean).filter(Boolean);
+  const publics = chain.filter(ip => !isPrivate(ip));
+  const chainVisitor = publics.length >= 2 ? publics[publics.length - 2] : publics[0] || '';
+  if (peer && isPrivate(peer)) return edgeHeader || chainVisitor || chain[chain.length - 1] || peer;
+  return peer;
+}
+
+export const clientIpMiddleware = (req: express.Request, _res: express.Response, next: express.NextFunction) => {
+  const ip = visitorIp(req.headers, req.socket?.remoteAddress);
+  if (ip) {
+    Object.defineProperty(req, 'ip', { value: ip, configurable: true });
+    Object.defineProperty(req, 'ips', { value: [ip], configurable: true });
+  }
+  next();
+};
+
 export const ipBanMiddleware = (req: express.Request, res: express.Response, next: express.NextFunction) => {
   const ip = req.ip || req.socket.remoteAddress;
   if (ip && bannedIPs.has(ip)) {
@@ -59,7 +101,7 @@ export const ipBanMiddleware = (req: express.Request, res: express.Response, nex
   next();
 };
 
-export const suspiciousRoutes = ['/.env', '/wp-admin', '/wp-login.php', '/config.php', '/phpmyadmin'];
+export const suspiciousRoutes = ['/.env', '/.git/', '/.aws/', '/wp-admin', '/wp-login.php', '/config.php', '/phpmyadmin'];
 export const suspiciousActivityMiddleware = (req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (suspiciousRoutes.some(route => req.path.toLowerCase().includes(route))) {
     const ip = req.ip || req.socket.remoteAddress;

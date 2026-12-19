@@ -31,6 +31,7 @@ import { db } from "./db";
 
 // Middlewares
 import {
+  clientIpMiddleware,
   ipBanMiddleware,
   suspiciousActivityMiddleware,
   userAgentMiddleware,
@@ -187,9 +188,10 @@ export function createWorkerApp() {
     }
     next(err);
   });
-  app.set('trust proxy', 1);
+  app.set('trust proxy', 2);
 
   // Security Middlewares
+  app.use(clientIpMiddleware);
   app.use(ipBanMiddleware);
   app.use(suspiciousActivityMiddleware);
   app.use(userAgentMiddleware);

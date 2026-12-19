@@ -172,7 +172,7 @@ async function main() {
     '../middleware/auth': adminAuth, '../utils/logger': f.logger
   }).default;
   const pass = (req, res, next) => next();
-  const securityFixture = Object.fromEntries(['ipBanMiddleware', 'suspiciousActivityMiddleware', 'userAgentMiddleware',
+  const securityFixture = Object.fromEntries(['clientIpMiddleware', 'ipBanMiddleware', 'suspiciousActivityMiddleware', 'userAgentMiddleware',
     'timeoutMiddleware', 'helmetMiddleware', 'permissionsPolicyMiddleware', 'apiLimiter'].map(key => [key, pass]));
   const workerDependencies = {
     dotenv: { config() {} }, fs: {}, http: {}, express, compression: () => pass,
@@ -420,7 +420,7 @@ async function main() {
     let calls = 0, active = 0, maxActive = 0, broadcasts = 0, alwaysFail = false, release, syncGate;
     const retryTimers = [], waiting = new Promise(resolve => { release = resolve; });
     const pass = (_req, _res, next) => next(), empty = () => express.Router();
-    const security = Object.fromEntries(['ipBanMiddleware', 'suspiciousActivityMiddleware', 'userAgentMiddleware',
+    const security = Object.fromEntries(['clientIpMiddleware', 'ipBanMiddleware', 'suspiciousActivityMiddleware', 'userAgentMiddleware',
       'timeoutMiddleware', 'helmetMiddleware', 'permissionsPolicyMiddleware', 'apiLimiter', 'publicApiLimiter', 'developerApiHeaders'].map(key => [key, pass]));
     const developerApi = w.load(path.join(webRoot, 'shared/developerApi.ts'));
     const webSecurity = w.load(path.join(webRoot, 'server/middleware/security.ts'), {

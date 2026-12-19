@@ -86,7 +86,7 @@ async function main() {
   if (!process.env.WEB_PROJECT_PATH) return;
   const root = path.resolve(process.env.WEB_PROJECT_PATH), f = fixture();
   const pass = (_req, _res, next) => next(), empty = () => express.Router();
-  const security = Object.fromEntries(['ipBanMiddleware', 'suspiciousActivityMiddleware', 'userAgentMiddleware',
+  const security = Object.fromEntries(['clientIpMiddleware', 'ipBanMiddleware', 'suspiciousActivityMiddleware', 'userAgentMiddleware',
     'timeoutMiddleware', 'helmetMiddleware', 'permissionsPolicyMiddleware', 'apiLimiter', 'publicApiLimiter', 'developerApiHeaders'].map(key => [key, pass]));
   let htmlReads = 0;
   let parallelRow, releaseReload, databaseReads = 0;
