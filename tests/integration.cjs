@@ -13,7 +13,7 @@ async function main() {
     '../services/maintenance.service': { monitorMemory() {}, cleanupUserLogs() {} },
     '../services/db.service': { cleanupOldData() {}, logErrorArabic: async () => {}, saveWorkerStateToSupabase: async () => { jobStateWrites++; } },
     '../services/scraper.service': source, '../state': { rates: f.rates },
-    '../services/social.service': {}, '../../telegramClient': {},
+    '../services/social.service': { broadcastRateChanges: async (updates, _test, _target, manual) => queuedManual.push({ updates, manual }) }, '../../telegramClient': {},
     '../services/whatsapp.service': {}, '../utils/logger': f.logger
   }, { setTimeout, clearTimeout });
   let release, executions = 0;
@@ -231,12 +231,13 @@ async function main() {
     './scraper.service': {}, './db.service': {}
   });
   waSources.whatsappManager.rememberChats([{ id: 'found@newsletter', name: 'Found Channel' }]);
+  const queuedManual = [];
   const dashboard = f.load('server/routes/dashboard.routes.ts', {
     express, '../state': { rates: f.rates }, '../config': { appConfig: f.config, saveConfigToSupabase: async () => { settingsWrites++; return !configSaveFails; } },
     '../db': { db: noopDb }, '../utils/version': { serverStartTime: new f.Clock() },
     '../schedulers/tasks.scheduler': scheduler, '../services/scraper.service': source,
     '../services/db.service': db, '../services/maintenance.service': {}, '../services/ai.service': {},
-    '../services/social.service': {}, '../../telegramClient': { initializeTelegram: async () => null }, '../services/whatsapp.service': waSources,
+    '../services/social.service': { broadcastRateChanges: async (updates, _test, _target, manual) => queuedManual.push({ updates, manual }) }, '../../telegramClient': { initializeTelegram: async () => null }, '../services/whatsapp.service': waSources,
     '../services/facebook-card.service': {},
     '../services/telegramAuth.service': {},
     '../services/telegramSession.service': { getTelegramCredentials: () => ({ apiId: 123, apiHash: 'fixture' }),
@@ -311,6 +312,7 @@ async function main() {
     const response = await adminPost('update-rate', { code: 'USD', rate: 9.8 });
     assert.equal(response.status, 200); assert.equal((await response.json()).success, true);
     assert.equal(f.rates.parallel.USD, 9.8);
+    assert.equal(queuedManual.length, 1); assert.equal(queuedManual[0].manual, false, 'manual save merges into automatic queue');
     assert.equal((await adminPost('update-rate', { code: 'UNKNOWN', rate: 9.8 })).status, 400);
     assert.equal((await fetch(adminHttp.url + '/api/dashboard/logs')).status, 401);
     const logsRes = await fetch(adminHttp.url + '/api/dashboard/logs?source=persisted', { headers: { Authorization: 'Bearer ' + token } });

@@ -43,6 +43,7 @@ import { getRecentIngestedRecords } from "../services/ingestion.service";
 import { loginLimiter } from "../middleware/security";
 import { webAdminProxyHandler } from "./web-admin-proxy";
 import { findSuspiciousManualPrices, suspiciousManualPricesMessage } from "../utils/price-sanity";
+import { normalizeQuietHours } from "../utils/helpers";
 import { backupAlertService } from "../services/backup-alert.service";
 import { createDeviceToken, listDevices, parseDeviceToken, revokeDevice, verifyDeviceToken } from "../services/device-token.service";
 import { getBroadcastLogPage, getBroadcastLogSummary } from "../services/broadcastLog.service";
@@ -382,8 +383,8 @@ dashboardRouter.get(["/", "/dashboard", "/admin"], (req: Request, res: Response)
       smartConsolidatedPost: appConfig.smartConsolidatedPost ?? true,
       hourlyPostLimit: appConfig.hourlyPostLimit ?? 4,
       quietHoursEnabled: !!appConfig.quietHoursEnabled,
-      quietHoursStart: appConfig.quietHoursStart || "01:00",
-      quietHoursEnd: appConfig.quietHoursEnd || "08:30",
+      quietHoursStart: normalizeQuietHours(appConfig.quietHoursStart, appConfig.quietHoursEnd).start,
+      quietHoursEnd: normalizeQuietHours(appConfig.quietHoursStart, appConfig.quietHoursEnd).end,
       telegramAutoPost: !!appConfig.telegramAutoPost,
       facebookAutoPost: !!appConfig.facebookAutoPost
     },
@@ -473,8 +474,8 @@ dashboardRouter.get("/api/dashboard/stats", (req: Request, res: Response) => {
       smartConsolidatedPost: appConfig.smartConsolidatedPost ?? true,
       hourlyPostLimit: appConfig.hourlyPostLimit ?? 4,
       quietHoursEnabled: !!appConfig.quietHoursEnabled,
-      quietHoursStart: appConfig.quietHoursStart || "01:00",
-      quietHoursEnd: appConfig.quietHoursEnd || "08:30",
+      quietHoursStart: normalizeQuietHours(appConfig.quietHoursStart, appConfig.quietHoursEnd).start,
+      quietHoursEnd: normalizeQuietHours(appConfig.quietHoursStart, appConfig.quietHoursEnd).end,
       telegramAutoPost: !!appConfig.telegramAutoPost,
       facebookAutoPost: !!appConfig.facebookAutoPost
     },
@@ -791,8 +792,10 @@ dashboardRouter.post("/api/dashboard/update-rate", async (req: Request, res: Res
       suspicious, error: suspiciousManualPricesMessage(suspicious) });
   }
   try {
-    await commitParallelRates([{ code: normalizedCode, value: numRate, time: Date.now(), source: 'تعديل يدوي' }], true);
-    return res.json({ success: true, message: "تم حفظ السعر ومزامنته بنجاح",
+    const changes = await commitParallelRates([{ code: normalizedCode, value: numRate, time: Date.now(), source: 'تعديل يدوي' }], true);
+    if (changes.length) await broadcastRateChanges(changes, false, 'all', false);
+    return res.json({ success: true, queued: changes.length > 0,
+      message: changes.length ? "تم حفظ السعر ودمجه في طابور النشر التلقائي" : "تم حفظ السعر ومزامنته بنجاح",
       code: normalizedCode, rate: numRate, lastUpdated: rates.lastUpdated });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: "تعذر حفظ السعر، لم يتم تغيير البيانات" });
@@ -824,7 +827,7 @@ dashboardRouter.post("/api/dashboard/manual-rates-batch", async (req: Request, r
   addLog(
     "info",
     "تعديل يدوي جماعي",
-    `بدء تحديث يدوي لـ ${selectedItems.length} صنف من أصناف [${catLabelAr}] ${autoBroadcast ? 'مع النشر التلقائي الذكي' : 'بدون نشر'}`
+    `بدء تحديث يدوي لـ ${selectedItems.length} صنف من أصناف [${catLabelAr}] مع الدمج في طابور النشر التلقائي`
   );
 
   const entries = selectedItems.map((item: any) => {
@@ -866,23 +869,19 @@ dashboardRouter.post("/api/dashboard/manual-rates-batch", async (req: Request, r
   let broadcastSuccess = false;
   let broadcastError: string | null = null;
 
-  if (autoBroadcast && broadcastUpdates.length > 0) {
+  // Owner policy: manual saves always merge into the automatic queue,
+  // respecting quiet hours/cooldown; never an immediate side publish.
+  void autoBroadcast; void broadcastTarget;
+  const changedUpdates = broadcastUpdates.filter(item => item.newVal !== item.oldVal);
+  if (changedUpdates.length > 0) {
     try {
-      // Sort in correct sequence according to official market hierarchy
-      broadcastUpdates.sort((a, b) => getBroadcastDisplayRank(a) - getBroadcastDisplayRank(b));
-
-      const targetPlatform = (broadcastTarget === "telegram" || broadcastTarget === "facebook") 
-        ? broadcastTarget 
-        : "all";
-
-      console.log(`[ManualBatch] 📢 Broadcasting ${broadcastUpdates.length} ${catLabelAr} items to ${targetPlatform}...`);
-      await broadcastRateChanges(broadcastUpdates, false, targetPlatform, true);
+      changedUpdates.sort((a, b) => getBroadcastDisplayRank(a) - getBroadcastDisplayRank(b));
+      await broadcastRateChanges(changedUpdates, false, 'all', false);
       broadcastSuccess = true;
-
-      addLog("success", "النشر التلقائي الذكي", `تم نشر نشرة [${catLabelAr}] بنجاح (${broadcastUpdates.length} صنف) على (${targetPlatform})`);
+      addLog("success", "طابور النشر", `دُمجت نشرة [${catLabelAr}] في طابور النشر التلقائي (${changedUpdates.length} صنف متغير)`);
     } catch (bcErr: any) {
       broadcastError = bcErr?.message || String(bcErr);
-      addLog("error", "النشر التلقائي الذكي", `فشل النشر التلقائي لنشرة [${catLabelAr}]: ${broadcastError}`);
+      addLog("error", "طابور النشر", `تعذر دمج نشرة [${catLabelAr}] في الطابور: ${broadcastError}`);
     }
   }
 
@@ -895,13 +894,13 @@ dashboardRouter.post("/api/dashboard/manual-rates-batch", async (req: Request, r
   return res.json({
     success: true,
     message: broadcastSuccess 
-      ? `تم حفظ أسعار ${updatedCodes.length} صنف ونشر النشرة بنجاح على القنوات!`
-      : `تم حفظ أسعار ${updatedCodes.length} صنف بنجاح في قاعدة البيانات${broadcastError ? ` (تعذر النشر: ${broadcastError})` : ''}`,
+      ? `تم حفظ أسعار ${updatedCodes.length} صنف ودمج المتغير منها في طابور النشر التلقائي`
+      : `تم حفظ أسعار ${updatedCodes.length} صنف بنجاح في قاعدة البيانات${broadcastError ? ` (تعذر الدمج في الطابور: ${broadcastError})` : ''}`,
     category,
     updatedCount: updatedCodes.length,
     updatedCodes,
     persisted: dbPersisted,
-    broadcasted: broadcastSuccess,
+    broadcasted: false, queued: broadcastSuccess,
     broadcastError,
     lastUpdated: rates.lastUpdated,
     rates: rates.parallel
@@ -1111,6 +1110,9 @@ dashboardRouter.post("/api/dashboard/broadcast/settings/save", async (req: Reque
     }
     candidate[key] = value;
   }
+  const quiet = normalizeQuietHours(candidate.quietHoursStart, candidate.quietHoursEnd);
+  candidate.quietHoursStart = quiet.start;
+  candidate.quietHoursEnd = quiet.end;
   if (!await saveConfigToSupabase(candidate)) {
     return res.status(503).json({ success: false, error: 'تعذر حفظ إعدادات النشر. أعد المحاولة.' });
   }

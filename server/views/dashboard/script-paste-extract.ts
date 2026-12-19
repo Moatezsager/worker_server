@@ -61,7 +61,7 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
             '<span class="paste-diff" dir="ltr" id="paste-diff-' + escapeHtml(code) + '">—</span></div>';
         }).join('');
         html += '<label style="display:flex; align-items:center; gap:8px; margin:14px 0 4px; font-size:13.5px; color:#e2e8f0; cursor:pointer; min-height:44px;">' +
-          '<input type="checkbox" id="paste-publish" style="width:20px; height:20px; accent-color:#10b981;"> نشر الأسعار المحفوظة في تلغرام وفيسبوك</label>' +
+          '<input type="checkbox" id="paste-publish" style="width:20px; height:20px; accent-color:#10b981;"> دمج الأسعار المحفوظة في طابور النشر التلقائي</label>' +
           '<div class="paste-extract-actions"><button class="btn btn-primary" id="paste-save-btn" onclick="savePasteExtractedRates()">حفظ الأسعار المحددة</button></div>';
       }
       const warnings = (data && data.warnings) || [];
@@ -106,12 +106,12 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
       if (!count) { showToast('حدد سعراً واحداً على الأقل للحفظ.', true); return; }
       const publish = document.getElementById('paste-publish').checked;
       if (!confirmSuspiciousManualPrices(updates)) return;
-      if (!confirm('حفظ ' + count + ' سعراً وتحديث شاشات الزوار' + (publish ? ' مع النشر في تلغرام وفيسبوك' : ' دون نشر اجتماعي') + '؟')) return;
+      if (!confirm('حفظ ' + count + ' سعراً وتحديث شاشات الزوار' + ' مع الدمج في طابور النشر التلقائي' + '؟')) return;
       const btn = document.getElementById('paste-save-btn');
       if (btn) btn.disabled = true;
       const sendPasteSave = confirmSuspicious => webAdminFetch('rates', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ updates, isManual: true, publishToSocial: publish, queueAfterSave: true, confirmSuspicious }),
+        body: JSON.stringify({ updates, isManual: true, publishToSocial: false, queueAfterSave: true, confirmSuspicious }),
       });
       try {
         let data;

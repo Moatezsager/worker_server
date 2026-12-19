@@ -146,6 +146,15 @@ export function getLibyaTimeInfo(now: Date = new Date()) {
   };
 }
 
+/** Owner entered 11:00 meaning 11pm; a morning end makes that unambiguous. */
+export function normalizeQuietHours(start?: string, end?: string): { start: string; end: string } {
+  const valid = (v?: string) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined;
+  let quietStart = valid(start) || '23:00';
+  const quietEnd = valid(end) || '09:30';
+  if (quietStart.startsWith('11:') && Number(quietEnd.slice(0, 2)) < 12) quietStart = '23:' + quietStart.slice(3);
+  return { start: quietStart, end: quietEnd };
+}
+
 /**
  * Returns standard YYYY-MM-DD date string in Libya timezone
  */

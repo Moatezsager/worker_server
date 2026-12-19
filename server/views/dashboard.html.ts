@@ -379,7 +379,7 @@ ${DASHBOARD_CSS}
           <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap;">
             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: #f8fafc; font-weight: 700;">
               <input type="checkbox" id="manual-table-auto-broadcast" checked style="accent-color: #10b981; width: 18px; height: 18px; cursor: pointer;">
-              <span>نشر تلقائي فوري بعد الحفظ بتسلسل احترافي</span>
+              <span>دمج في طابور النشر التلقائي بعد الحفظ</span>
             </label>
 
             <div style="display: flex; align-items: center; gap: 6px;">
@@ -1238,12 +1238,12 @@ ${DASHBOARD_CSS}
             <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
               <div class="form-group" style="margin-bottom:0;">
                 <label class="form-label" style="font-size:11px;">بداية الصمت الليلي:</label>
-                <input type="time" id="setting-quiet-hours-start" class="form-input font-num" value="01:00" oninput="this.dataset.dirty=\'true\'">
+                <input type="time" id="setting-quiet-hours-start" class="form-input font-num" value="23:00" oninput="this.dataset.dirty=\'true\'">
                 <div style="font-size:10px; color:#64748b; margin-top:2px;">بدء حظر إرسال الإشعارات التلقائية للمتابعين</div>
               </div>
               <div class="form-group" style="margin-bottom:0;">
                 <label class="form-label" style="font-size:11px;">انتهاء الصمت الليلي (استئناف النشر):</label>
-                <input type="time" id="setting-quiet-hours-end" class="form-input font-num" value="08:30" oninput="this.dataset.dirty=\'true\'">
+                <input type="time" id="setting-quiet-hours-end" class="form-input font-num" value="09:30" oninput="this.dataset.dirty=\'true\'">
                 <div style="font-size:10px; color:#64748b; margin-top:2px;">موعد استئناف النشر وإرسال النشرة الصباحية المجمعة</div>
               </div>
             </div>
@@ -1480,7 +1480,7 @@ ${DASHBOARD_CSS}
       <div style="padding:8px 18px; background:#070b14; border-bottom:1px solid #334155; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
         <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12px; color:#f1f5f9; font-weight:600;">
           <input type="checkbox" id="batch-auto-broadcast" checked style="accent-color:#10b981; width:17px; height:17px;">
-          <span>نشر تلقائي فوري بعد الحفظ على القنوات</span>
+          <span>دمج في طابور النشر التلقائي بعد الحفظ</span>
         </label>
 
         <div style="display:flex; align-items:center; gap:6px;">

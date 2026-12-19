@@ -136,7 +136,7 @@ export const SCRIPT_WEB_TOOLS = `    // ─── Weekly harvest / extraction / 
       ).join('') +
       ((data.unmatchedLines || []).length ? '<div style="color:#fbbf24; font-size:11.5px; margin-top:6px;">أسطر لم تُطابق: ' +
         data.unmatchedLines.slice(0, 10).map(line => escapeHtml(line)).join(' · ') + '</div>' : '') +
-      '<label style="display:block; margin:10px 0; font-size:12.5px; color:#cbd5e1;"><input type="checkbox" id="extract-publish"> نشر الأسعار المحفوظة في تلغرام وفيسبوك</label>' +
+      '<label style="display:block; margin:10px 0; font-size:12.5px; color:#cbd5e1;"><input type="checkbox" id="extract-publish"> دمج الأسعار المحفوظة في طابور النشر التلقائي</label>' +
       '<button class="btn btn-primary btn-sm" onclick="saveExtractedRates()">حفظ الأسعار المحددة</button>';
     }
     async function runExtract() {
@@ -168,7 +168,7 @@ export const SCRIPT_WEB_TOOLS = `    // ─── Weekly harvest / extraction / 
       if (!confirm('حفظ ' + Object.keys(updates).length + ' سعراً في قاعدة البيانات وتحديث شاشات الزوار؟')) return;
       const sendExtractSave = confirmSuspicious => webAdminFetch('rates', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ updates, isManual: true, publishToSocial: document.getElementById('extract-publish').checked, queueAfterSave: true, confirmSuspicious }),
+        body: JSON.stringify({ updates, isManual: true, publishToSocial: false, queueAfterSave: true, confirmSuspicious }),
       });
       try {
         let data;

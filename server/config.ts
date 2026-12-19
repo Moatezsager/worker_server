@@ -3,7 +3,7 @@ import { AppConfig } from './types';
 import { TelegramManager } from '../telegramClient';
 import { db, supabase, supabaseKey } from './db';
 import { encodeConfigSecrets, decodeConfigSecrets } from './services/secret-store';
-import { getFacebookPostTimes } from './utils/helpers';
+import { getFacebookPostTimes, normalizeQuietHours } from './utils/helpers';
 
 export let appConfig: AppConfig = {
   channels: ["dollarr_ly", "musheermarket", "lydollar", "suqalmushir"],
@@ -20,8 +20,8 @@ export let appConfig: AppConfig = {
   smartConsolidatedPost: true,
   hourlyPostLimit: 4,
   quietHoursEnabled: false,
-  quietHoursStart: "01:00",
-  quietHoursEnd: "08:30",
+  quietHoursStart: "23:00",
+  quietHoursEnd: "09:30",
   apiConfig: {
     enabled: true,
     rateLimitWindowMs: 60000,
@@ -208,6 +208,9 @@ export function applyLoadedConfig(loadedConfig: AppConfig, source: string) {
   if (loadedConfig.hourlyPostLimit === undefined || isNaN(loadedConfig.hourlyPostLimit)) {
     loadedConfig.hourlyPostLimit = 4;
   }
+  const quiet = normalizeQuietHours(loadedConfig.quietHoursStart, loadedConfig.quietHoursEnd);
+  loadedConfig.quietHoursStart = quiet.start;
+  loadedConfig.quietHoursEnd = quiet.end;
   if (!loadedConfig.apiConfig) {
     loadedConfig.apiConfig = {
       enabled: true,

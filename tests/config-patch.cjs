@@ -48,7 +48,7 @@ function loadService(remote, warnings) {
     require(name) {
       if (name === './db') return { db, supabase: remote.supabase, supabaseAnonKey: 'fixture', supabaseKey: 'fixture' };
       if (name === '../telegramClient') return {};
-      if (name === './utils/helpers') return { getFacebookPostTimes: v => Array.isArray(v) && v.length === 3 ? v : ['14:00', '18:00', '22:00'] };
+      if (name === './utils/helpers') return { getFacebookPostTimes: v => Array.isArray(v) && v.length === 3 ? v : ['14:00', '18:00', '22:00'], normalizeQuietHours: (s,e) => ({ start: s === '11:00' ? '23:00' : (s || '23:00'), end: e || '09:30' }) };
       if (name === 'crypto') return require('node:crypto');
       if (name === './services/secret-store') {
         const f = path.join(__dirname, '..', 'server', 'services', 'secret-store.ts');

@@ -65,6 +65,18 @@ function socialFixture(f, options = {}) {
     webReady: v => { webReady = v; } };
 }
 const update = { id: 'USD', name: 'Dollar', flag: 'us', oldVal: 9.7, newVal: 9.8 };
+test('Legacy quiet start 11:00 means 23:00 and silence ends 09:30 Tripoli', () => {
+  const f = fixture();
+  Object.assign(f.config, { quietHoursEnabled: true, quietHoursStart: '11:00', quietHoursEnd: '09:30' });
+  const social = socialFixture(f).social;
+  const normalized = f.helper.normalizeQuietHours('11:00', '09:30');
+  assert.equal(normalized.start, '23:00'); assert.equal(normalized.end, '09:30');
+  assert.equal(social.isQuietHoursActive().isActive, false, '11:22 Tripoli is outside 23:00-09:30');
+  f.advance(11 * 3600000);
+  assert.equal(social.isQuietHoursActive().isActive, true, '23:00 Tripoli starts silence');
+  f.advance(10.5 * 3600000);
+  assert.equal(social.isQuietHoursActive().isActive, false, '09:30 Tripoli ends silence');
+});
 const weeklyPng = 'data:image/png;base64,' + Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), Buffer.alloc(248)]).toString('base64');
 test('AI cache distinguishes full messages, reuses results and permits retries after transient failures', async () => {
   const f = fixture(); let calls = 0, fail = false, clients = 0;

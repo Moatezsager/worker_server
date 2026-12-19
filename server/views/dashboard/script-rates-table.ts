@@ -329,7 +329,7 @@ export const SCRIPT_RATES_TABLE = `    // ─── DEDICATED MANUAL RATES SECTI
     let isCooldownActiveState = false;
     let isAggregatingState = false;
     let isQuietHoursActiveState = false;
-    let quietHoursEndStr = '08:30';
+    let quietHoursEndStr = '09:30';
     let queueItemsCount = 0;
     let currentQueueItems = [];
     let currentPreviewText = '';
@@ -368,7 +368,7 @@ export const SCRIPT_RATES_TABLE = `    // ─── DEDICATED MANUAL RATES SECTI
       // إذا كانت ساعات الصمت الليلي نشطة
       if (isQuietHoursActiveState) {
         if (clock) {
-          clock.textContent = quietHoursEndStr || '08:30';
+          clock.textContent = quietHoursEndStr || '09:30';
           clock.style.color = '#fbbf24';
         }
         if (iconWrap) {
@@ -376,11 +376,11 @@ export const SCRIPT_RATES_TABLE = `    // ─── DEDICATED MANUAL RATES SECTI
           iconWrap.style.borderColor = 'rgba(251, 191, 36, 0.4)';
           iconWrap.style.color = '#fbbf24';
         }
-        if (statusText) statusText.textContent = '(وضع الصمت الليلي نشط حتى ' + (quietHoursEndStr || '08:30') + ' - النشر التلقائي محجوز للصباح لمنع الإزعاج)';
+        if (statusText) statusText.textContent = '(وضع الصمت الليلي نشط حتى ' + (quietHoursEndStr || '09:30') + ' - النشر التلقائي محجوز للصباح لمنع الإزعاج)';
         if (badge) {
           badge.style.background = 'rgba(251, 191, 36, 0.15)';
           badge.style.color = '#fbbf24';
-          badge.textContent = 'صمت ليلي (حتى ' + (quietHoursEndStr || '08:30') + ')';
+          badge.textContent = 'صمت ليلي (حتى ' + (quietHoursEndStr || '09:30') + ')';
         }
         return;
       }
@@ -468,7 +468,7 @@ export const SCRIPT_RATES_TABLE = `    // ─── DEDICATED MANUAL RATES SECTI
       isCooldownActiveState = Boolean(q.isCooldownActive);
       isAggregatingState = Boolean(q.isAggregating);
       isQuietHoursActiveState = Boolean(q.quietHours?.isActive);
-      quietHoursEndStr = q.quietHours?.quietEnd || '08:30';
+      quietHoursEndStr = q.quietHours?.quietEnd || '09:30';
       queueItemsCount = Number(q.queueSize || 0);
       currentQueueItems = q.items || [];
 
@@ -720,8 +720,8 @@ export const SCRIPT_RATES_TABLE = `    // ─── DEDICATED MANUAL RATES SECTI
       const hourlyPostLimit = parseInt(document.getElementById('setting-hourly-cap')?.value || '4');
       const smartConsolidatedPost = Boolean(document.getElementById('setting-smart-consolidated')?.checked);
       const quietHoursEnabled = Boolean(document.getElementById('setting-quiet-hours-enabled')?.checked);
-      const quietHoursStart = document.getElementById('setting-quiet-hours-start')?.value || '01:00';
-      const quietHoursEnd = document.getElementById('setting-quiet-hours-end')?.value || '08:30';
+      const quietHoursStart = document.getElementById('setting-quiet-hours-start')?.value || '23:00';
+      const quietHoursEnd = document.getElementById('setting-quiet-hours-end')?.value || '09:30';
       const reelsToggle = document.getElementById('setting-facebook-reels');
       const facebookPostTimes = [0, 1, 2].map(i => document.getElementById('setting-facebook-time-' + i).value);
 

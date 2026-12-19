@@ -10,7 +10,7 @@ import { db, supabase, supabaseKey } from '../db';
 import { addBroadcastLog } from './broadcastLog.service';
 import { ensureWebRatesReady, getWebRatesSyncError } from './db.service';
 import { addLog, sanitizeErrorMessage } from '../utils/logger';
-import { delay, getPublicAppUrl, getLibyaTimeInfo, getTelegramShareUrl, getFacebookPostTimes, facebookPostText } from '../utils/helpers';
+import { delay, getPublicAppUrl, getLibyaTimeInfo, getTelegramShareUrl, getFacebookPostTimes, facebookPostText, normalizeQuietHours } from '../utils/helpers';
 import { ensureAccountLease, ownsAccountLease, getAccountLeaseGeneration } from './accountLease.service';
 import { filterStaleDailyPostUpdates } from '../utils/price-sanity';
 import { buildRichPriceTableHtml, buildDynamicRichHeadline, sendRichTelegramMessage, RichTableSection } from './rich-telegram';
@@ -907,8 +907,7 @@ export let smartBroadcastAggregationTimerStartedAt: number | null = null;
 export let smartBroadcastWatchdogInterval: NodeJS.Timeout | null = null;
 
 export function isQuietHoursActive(): { isActive: boolean; reason?: string; quietStart: string; quietEnd: string } {
-  const quietStart = appConfig.quietHoursStart || "01:00";
-  const quietEnd = appConfig.quietHoursEnd || "08:30";
+  const { start: quietStart, end: quietEnd } = normalizeQuietHours(appConfig.quietHoursStart, appConfig.quietHoursEnd);
 
   if (!appConfig.quietHoursEnabled) {
     return { isActive: false, quietStart, quietEnd };
@@ -1079,8 +1078,8 @@ export function getBroadcastQueueStatus() {
     nextBroadcastWaitSeconds,
     quietHours,
     quietHoursEnabled: !!appConfig.quietHoursEnabled,
-    quietHoursStart: appConfig.quietHoursStart || "01:00",
-    quietHoursEnd: appConfig.quietHoursEnd || "08:30",
+    quietHoursStart: quietHours.quietStart,
+    quietHoursEnd: quietHours.quietEnd,
     minBroadcastIntervalMinutes: appConfig.minBroadcastIntervalMinutes ?? 20,
     minIntervalMinutes: appConfig.minBroadcastIntervalMinutes ?? 20,
     minPriceChangeThreshold: appConfig.minPriceChangeThreshold ?? 0.015,
