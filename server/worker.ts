@@ -38,7 +38,6 @@ import {
   helmetMiddleware,
   permissionsPolicyMiddleware,
   apiLimiter,
-  publicApiLimiter,
   apiStats
 } from "./middleware/security";
 
@@ -174,12 +173,20 @@ process.on("SIGINT", () => gracefulShutdown("SIGINT"));
 
 export function createWorkerApp() {
   const app = express();
+  app.disable('x-powered-by');
 
   // Core Express Middlewares
   app.use(compression());
-  const jsonBody = express.json();
+  const jsonBody = express.json({ limit: '100kb' });
   // The weekly-harvest image route parses its larger payload after admin authentication.
   app.use((req, res, next) => /^\/api\/dashboard\/web\/weekly-harvest\/send-telegram\/?$/i.test(req.path) ? next() : jsonBody(req, res, next));
+  app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err && (err.type === 'entity.parse.failed' || err.type === 'entity.too.large')) {
+      res.set('Cache-Control', 'no-store').status(err.type === 'entity.too.large' ? 413 : 400).json({ success: false, error: 'INVALID_JSON' });
+      return;
+    }
+    next(err);
+  });
   app.set('trust proxy', 1);
 
   // Security Middlewares

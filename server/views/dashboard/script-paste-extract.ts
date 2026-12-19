@@ -185,20 +185,31 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
       const data = await webAdminFetch('api-stats');
       visRequire(visIsObject(data) && visIsObject(data.public) && Array.isArray(data.public.recentRequests));
       const pub = data.public;
-      box.textContent = 'طلبات API منذ التشغيل: ' + visNum(pub.totalRequests) +
-        ' · ناجحة: ' + visNum(pub.successfulRequests) + ' · مرفوضة: ' + visNum(pub.failedRequests) +
-        ' · المسار المدفوع: ' + (data.premiumConfigured ? 'مفعّل' : 'غير مفعّل');
+      const prem = visIsObject(data.premium) ? data.premium : { totalRequests: 0, successfulRequests: 0, failedRequests: 0, recentRequests: [] };
+      const kindNames = { normal: 'عادي', quota: 'تجاوز حصة', auth_fail: 'فشل مصادقة', method: 'طريقة خاطئة', unavailable: 'غير متاح/قديم', other: 'أخرى' };
+      const kinds = stats => Object.keys(kindNames).map(k => kindNames[k] + ': ' + visNum((stats.byKind || {})[k] || 0)).join(' · ');
+      box.innerHTML =
+        '<div>منذ تشغيل خادم الزوار ' + escapeHtml(visDate(data.since)) + ' (تتصفر العدّادات عند إعادة التشغيل)</div>' +
+        '<div style="margin-top:6px;">المجاني: ' + escapeHtml(visNum(pub.totalRequests)) + ' طلباً · ناجح ' + escapeHtml(visNum(pub.successfulRequests)) + ' · مرفوض ' + escapeHtml(visNum(pub.failedRequests)) + '</div>' +
+        '<div style="color:#94a3b8;">' + escapeHtml(kinds(pub)) + '</div>' +
+        '<div style="margin-top:6px;">المميز: ' + (data.premiumConfigured ? 'مفعّل' : 'غير مفعّل') + ' · ' + escapeHtml(visNum(prem.totalRequests)) + ' طلباً · ناجح ' + escapeHtml(visNum(prem.successfulRequests)) + ' · مرفوض ' + escapeHtml(visNum(prem.failedRequests)) + '</div>' +
+        '<div style="color:#94a3b8;">' + escapeHtml(kinds(prem)) + '</div>' +
+        '<div style="margin-top:6px;">عناوين محظورة لمسح ثغرات: ' + escapeHtml(visNum(data.bannedIPsCount || 0)) + '</div>';
       const config = visIsObject(data.config) ? data.config : {};
       document.getElementById('api-enabled').checked = config.enabled !== false;
       document.getElementById('api-window-minutes').value = visIsNum(config.rateLimitWindowMs) && Number(config.rateLimitWindowMs) > 0 ? Math.round(Number(config.rateLimitWindowMs) / 60000) : '';
       document.getElementById('api-max-requests').value = visIsNum(config.rateLimitMaxRequests) ? config.rateLimitMaxRequests : '';
-      const rows = pub.recentRequests.slice(0, 20);
+      const rows = (pub.recentRequests || []).map(r => ({ ...r, bucket: 'مجاني' }))
+        .concat((Array.isArray(prem.recentRequests) ? prem.recentRequests : []).map(r => ({ ...r, bucket: 'مميز' })))
+        .sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp))).slice(0, 20);
       document.getElementById('visitors-api-requests').innerHTML = rows.length
-        ? rows.map(r => '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border-bottom:1px solid #1e293b; padding:5px 0; font-size:12px;">' +
+        ? rows.map(r => '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border-bottom:1px solid #1e293b; padding:6px 0; font-size:12px;">' +
             '<span style="color:#94a3b8;">' + escapeHtml(visDate(r.timestamp)) + '</span>' +
-            '<span style="color:#cbd5e1;" dir="ltr">' + escapeHtml(r.ip || 'غير متاح') + '</span>' +
+            '<span style="color:#cbd5e1;">' + escapeHtml(r.bucket) + ' · ' + escapeHtml(kindNames[r.kind] || r.kind || 'غير مصنف') + '</span>' +
+            '<span style="color:#cbd5e1;" dir="ltr">' + escapeHtml((r.method || 'GET') + ' ' + (r.ip || 'غير متاح')) + '</span>' +
             '<span style="color:' + (r.status >= 400 ? '#fda4af' : '#6ee7b7') + ';">' + escapeHtml(visNum(r.status)) + '</span>' +
-            '<span style="color:#94a3b8;" dir="ltr">' + escapeHtml(visNum(r.responseTime)) + ' ms</span></div>').join('')
+            '<span style="color:#94a3b8;" dir="ltr">' + escapeHtml(visNum(r.responseTime)) + ' ms</span>' +
+            '<span style="color:#64748b; flex-basis:100%; overflow-wrap:anywhere;" dir="ltr">' + escapeHtml(String(r.userAgent || '').slice(0, 120)) + '</span></div>').join('')
         : '<div style="color:#64748b; font-size:12px;">لا طلبات API بعد.</div>';
     }
     async function saveApiConfig() {

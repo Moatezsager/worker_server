@@ -252,29 +252,4 @@ export const cronCleanupLimiter = rateLimit({
   }
 });
 
-export const premiumApiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 1000,
-  handler: (req, res, next, options) => {
-    res.status(options.statusCode).json({ success: false, error: `Too many requests. Please try again later.` });
-  },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
-export const publicApiLimiter = rateLimit({
-  windowMs: appConfig.apiConfig?.rateLimitWindowMs || 60000,
-  limit: () => appConfig.apiConfig?.rateLimitMaxRequests || 20,
-  handler: (req, res, next, options) => {
-    const ip = req.ip || req.socket.remoteAddress;
-    if (ip) {
-      const banDuration = appConfig.apiConfig?.banDurationMinutes || 5;
-      banIp(ip, Date.now() + banDuration * 60 * 1000);
-      console.warn(`[Security] Banned IP ${ip} for ${banDuration} minutes due to rate limit exceeded.`);
-    }
-    apiStats.public.failedRequests++;
-    res.status(options.statusCode).json({ success: false, error: `Too many requests. Your IP is temporarily banned.` });
-  },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
+// Developer API lives in Dollar/Web; Worker only proxies its panel stats.
