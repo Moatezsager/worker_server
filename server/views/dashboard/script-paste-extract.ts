@@ -251,25 +251,46 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
       return '<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center; border-bottom:1px solid #e2e8f0; padding:6px 0;">' +
         '<span>' + left + '</span><span>' + right + '</span></div>';
     }
+    const API_SCOPE_LABELS = { parallel: 'موازي', official: 'رسمي', gold: 'ذهب', transfers: 'حوالات' };
+    function renderApiKeyScopes(available) {
+      // Dollar is the source of truth: GET api-keys returns availableScopes
+      // (parallel/official/gold/transfers); fall back to those four.
+      const scopes = (Array.isArray(available) ? available : [])
+        .filter(s => typeof s === 'string' && API_SCOPE_LABELS[s]);
+      const list = scopes.length ? scopes : Object.keys(API_SCOPE_LABELS);
+      const checked = new Set(Array.from(document.querySelectorAll('.api-key-scope:checked')).map(el => el.value));
+      if (!checked.size) checked.add('parallel');
+      document.getElementById('api-key-scopes').innerHTML = list.map(s =>
+        '<label><input type="checkbox" class="api-key-scope" value="' + escapeHtml(s) + '"' +
+        (checked.has(s) ? ' checked' : '') + '> ' + escapeHtml(API_SCOPE_LABELS[s]) + '</label>').join('');
+    }
     async function loadApiKeys() {
       const box = document.getElementById('api-keys-list');
       try {
-        const keys = apiAdminList(await webAdminFetch('api-keys'), ['keys', 'apiKeys']);
+        const data = await webAdminFetch('api-keys');
+        if (visIsObject(data)) renderApiKeyScopes(data.availableScopes);
+        const keys = apiAdminList(data, ['keys']);
         if (!keys) throw new Error('وصل رد مفاتيح غير متوقع من موقع الزوار.');
         box.innerHTML = keys.length ? keys.map(k => {
           k = visIsObject(k) ? k : {};
           const revoked = !!(k.revokedAt || k.revoked || k.status === 'revoked');
           const expired = k.expiresAt && Date.parse(k.expiresAt) < Date.now();
           const state = revoked ? 'ملغي' : expired ? 'منتهي' : 'فعّال';
-          const scopes = Array.isArray(k.scopes) ? k.scopes.join('، ') : (k.scopes || '—');
-          const meta = [state, 'حصة ' + visNum(k.quotaPerMinute) + '/دقيقة',
+          const scopes = Array.isArray(k.scopes)
+            ? k.scopes.map(s => API_SCOPE_LABELS[s] || s).join('، ') : (k.scopes || '—');
+          const meta = [state,
+            k.quotaPerMinute == null ? 'بلا حصة خاصة' : 'حصة ' + visNum(k.quotaPerMinute) + '/دقيقة',
             k.expiresAt ? 'ينتهي ' + visDate(k.expiresAt) : 'بلا انتهاء',
-            k.lastUsedAt ? 'آخر استعمال ' + visDate(k.lastUsedAt) : 'لم يُستعمل بعد'].join(' · ');
+            k.lastUsedAt ? 'آخر استعمال ' + visDate(k.lastUsedAt) : 'لم يُستعمل بعد',
+            'طلبات ' + visNum(k.requestCount)].join(' · ');
           return apiAdminRow(
             '<strong>' + escapeHtml(k.name || 'بلا اسم') + '</strong>' +
             (k.prefix ? ' <span dir="ltr" style="color:#64748b; font-family:monospace;">' + escapeHtml(k.prefix) + '…</span>' : '') +
             '<br><span style="color:#475569; font-size:11.5px;">' + escapeHtml(meta) + '<br>الصلاحيات: ' + escapeHtml(scopes) + '</span>',
-            revoked || !k.id ? '' : '<button class="btn btn-danger btn-sm" onclick="revokeApiKey(\\'' + escapeHtml(String(k.id)).replace(/'/g, '') + '\\')">إلغاء</button>');
+            // The legacy env key (id 'legacy') is managed in Render, not here.
+            revoked || !k.id || k.legacy || k.id === 'legacy'
+              ? (k.legacy || k.id === 'legacy' ? '<span style="color:#64748b; font-size:11.5px;">يُدار من Render</span>' : '')
+              : '<button class="btn btn-danger btn-sm" onclick="revokeApiKey(\\'' + escapeHtml(String(k.id)).replace(/'/g, '') + '\\')">إلغاء</button>');
         }).join('') : '<span style="color:#64748b;">لا مفاتيح عملاء بعد.</span>';
       } catch (e) { box.innerHTML = '<span style="color:#92400e;">' + escapeHtml(apiAdminUnavailable(e)) + '</span>'; }
     }
@@ -277,8 +298,7 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
       const name = document.getElementById('api-key-name').value.trim();
       const quota = Number(document.getElementById('api-key-quota').value);
       const expires = document.getElementById('api-key-expires').value;
-      const scopes = Array.from(document.querySelectorAll('.api-key-scope:checked')).map(el => el.value)
-        .concat(document.getElementById('api-key-scopes-extra').value.split(',').map(s => s.trim()).filter(Boolean));
+      const scopes = Array.from(document.querySelectorAll('.api-key-scope:checked')).map(el => el.value);
       if (!name) { showToast('أدخل اسم العميل أولاً.', true); return; }
       if (!scopes.length) { showToast('اختر صلاحية واحدة على الأقل.', true); return; }
       if (!Number.isInteger(quota) || quota < 1 || quota > 10000) { showToast('الحصة بالدقيقة بين 1 و10000.', true); return; }
@@ -289,12 +309,14 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         const data = await webAdminFetch('api-keys', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
         });
-        const key = data && (data.key || data.apiKeyValue || (visIsObject(data.apiKey) && data.apiKey.key) || (visIsObject(data.created) && data.created.key));
+        const key = data && typeof data.key === 'string' ? data.key : '';
         if (!key) { showToast('أُنشئ المفتاح لكن لم يصل نصه في الرد؛ راجع القائمة أو أنشئ غيره.', true); }
         else {
-          document.getElementById('api-key-once-value').value = String(key);
+          document.getElementById('api-key-once-value').value = key;
           document.getElementById('api-key-once').style.display = 'block';
-          showToast('أُنشئ المفتاح. انسخه الآن، لن يظهر مجدداً.');
+          showToast(data.persisted === false
+            ? 'أُنشئ المفتاح وانسخه الآن، لكن تعذّر حفظه في قاعدة البيانات؛ قد يضيع عند إعادة التشغيل.'
+            : 'أُنشئ المفتاح. انسخه الآن، لن يظهر مجدداً.', data.persisted === false);
         }
         document.getElementById('api-key-name').value = '';
         await loadApiKeys();
@@ -328,6 +350,7 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
           b = visIsObject(b) ? b : {};
           const until = b.expiresAt || b.until || b.bannedUntil;
           const meta = [b.reason || 'بلا سبب مذكور',
+            b.source === 'manual' ? 'حظر يدوي' : b.source ? 'حظر تلقائي' : '',
             until ? 'حتى ' + visDate(until) : 'بلا مدة محددة',
             b.createdAt ? 'منذ ' + visDate(b.createdAt) : ''].filter(Boolean).join(' · ');
           return apiAdminRow(
@@ -363,6 +386,13 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         await loadApiBans();
       } catch (e) { showToast(apiAdminUnavailable(e), true); }
     }
+    // Dollar alert config contract: exactly these four fields.
+    const API_ALERT_CONFIG_FIELDS = [
+      { key: 'enabled', label: 'تفعيل التنبيهات', type: 'checkbox' },
+      { key: 'authFailureThreshold', label: 'عتبة فشل المصادقة (خلال 5 دقائق)', min: 1, max: 1000 },
+      { key: 'quotaThreshold', label: 'عتبة تجاوز الحصة (خلال 5 دقائق)', min: 1, max: 1000 },
+      { key: 'expiryWarningDays', label: 'التحذير قبل انتهاء المفتاح (أيام، 0 للإيقاف)', min: 0, max: 90 },
+    ];
     let apiAlertsConfigFields = [];
     async function loadApiAlerts() {
       const box = document.getElementById('api-alerts-list');
@@ -373,25 +403,25 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
         if (!alerts) throw new Error('وصل رد تنبيهات غير متوقع من موقع الزوار.');
         box.innerHTML = alerts.length ? alerts.slice(0, 30).map(a => {
           a = visIsObject(a) ? a : {};
-          const acked = !!(a.acknowledgedAt || a.ackAt || a.acknowledged);
-          const title = a.title || a.message || a.type || a.kind || 'تنبيه API';
-          const meta = [a.severity || '', a.ip || '', a.createdAt ? visDate(a.createdAt) : '', acked ? 'مؤكد' : 'جديد'].filter(Boolean).join(' · ');
+          const acked = a.acknowledged === true;
+          const title = a.message || a.type || 'تنبيه API';
+          const typeLabel = { auth_failure_wave: 'موجة فشل مصادقة', quota_exceeded: 'تجاوز حصة', key_expiring: 'مفتاح يقترب انتهاؤه' }[a.type] || '';
+          const meta = [typeLabel, a.createdAt ? visDate(a.createdAt) : '', acked ? 'مؤكد' : 'جديد'].filter(Boolean).join(' · ');
           return apiAdminRow(
             '<span style="' + (acked ? 'color:#64748b;' : 'font-weight:600;') + '">' + escapeHtml(title) + '</span>' +
-            (a.detail && a.detail !== title ? '<br><span style="color:#475569; font-size:11.5px;">' + escapeHtml(a.detail) + '</span>' : '') +
             '<br><span style="color:#475569; font-size:11.5px;">' + escapeHtml(meta) + '</span>',
             !acked && a.id ? '<button class="btn btn-secondary btn-sm" onclick="ackApiAlert(\\'' + escapeHtml(String(a.id)).replace(/'/g, '') + '\\')">تأكيد الاطلاع</button>' : '');
         }).join('') : '<span style="color:#64748b;">لا تنبيهات إساءة.</span>';
         const config = visIsObject(data) && visIsObject(data.config) ? data.config : null;
-        apiAlertsConfigFields = config ? Object.keys(config).filter(k => ['number', 'boolean', 'string'].includes(typeof config[k])) : [];
+        apiAlertsConfigFields = config ? API_ALERT_CONFIG_FIELDS.filter(f => f.key in config) : [];
         configBox.innerHTML = apiAlertsConfigFields.length
           ? '<div style="font-weight:600; margin-bottom:6px;">إعدادات التنبيه</div>' +
-            apiAlertsConfigFields.map(k => {
-              const v = config[k];
-              const input = typeof v === 'boolean'
-                ? '<input type="checkbox" id="api-alert-cfg-' + escapeHtml(k) + '"' + (v ? ' checked' : '') + '>'
-                : '<input type="' + (typeof v === 'number' ? 'number' : 'text') + '" id="api-alert-cfg-' + escapeHtml(k) + '" value="' + escapeHtml(v) + '" style="width:130px; background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:6px 8px;">';
-              return '<label style="display:inline-flex; gap:6px; align-items:center; margin:0 0 8px 14px;"><span dir="ltr">' + escapeHtml(k) + '</span>' + input + '</label>';
+            apiAlertsConfigFields.map(f => {
+              const v = config[f.key];
+              const input = f.type === 'checkbox'
+                ? '<input type="checkbox" id="api-alert-cfg-' + f.key + '"' + (v ? ' checked' : '') + '>'
+                : '<input type="number" id="api-alert-cfg-' + f.key + '" min="' + f.min + '" max="' + f.max + '" step="1" value="' + escapeHtml(v) + '" style="width:90px; background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:6px 8px;">';
+              return '<label style="display:inline-flex; gap:6px; align-items:center; margin:0 0 8px 14px;">' + escapeHtml(f.label) + input + '</label>';
             }).join('') +
             '<div><button class="btn btn-primary btn-sm" onclick="saveApiAlertsConfig()">حفظ إعدادات التنبيه</button></div>'
           : '';
@@ -410,10 +440,16 @@ export const SCRIPT_PASTE_EXTRACT = `    // ─── Paste-to-update extraction
     }
     async function saveApiAlertsConfig() {
       const body = {};
-      for (const k of apiAlertsConfigFields) {
-        const el = document.getElementById('api-alert-cfg-' + k);
+      for (const f of apiAlertsConfigFields) {
+        const el = document.getElementById('api-alert-cfg-' + f.key);
         if (!el) continue;
-        body[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+        if (f.type === 'checkbox') { body[f.key] = el.checked; continue; }
+        const value = Number(el.value);
+        if (!Number.isInteger(value) || value < f.min || value > f.max) {
+          showToast('«' + f.label + '» يجب أن يكون عدداً صحيحاً بين ' + f.min + ' و' + f.max + '.', true);
+          return;
+        }
+        body[f.key] = value;
       }
       if (!confirm('حفظ إعدادات تنبيهات API وتطبيقها؟')) return;
       try {

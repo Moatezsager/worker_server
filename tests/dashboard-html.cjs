@@ -31,4 +31,14 @@ assert.ok(dashboard.includes('id="admin-devices"'), 'admin devices section prese
 assert.ok(dashboard.includes('/api/dashboard/cbl-status'), 'CBL section reads live Worker status');
 assert.ok(dashboard.includes("workerFetch('broadcast-log?limit=25')"), 'broadcast log reads Worker, its owner');
 assert.ok(dashboard.includes('العدد غير مؤكد'), 'degraded Push count is labelled uncertain');
+for (const scope of ['parallel', 'official', 'gold', 'transfers']) {
+  assert.ok(dashboard.includes('value="' + scope + '"'), 'real Dollar scope checkbox: ' + scope);
+}
+for (const bad of ['rates:read', 'history:read', 'official:read', 'api-key-scopes-extra']) {
+  assert.ok(!dashboard.includes(bad), 'guessed scope removed: ' + bad);
+}
+assert.ok(dashboard.includes('availableScopes'), 'panel uses Dollar availableScopes');
+for (const field of ['enabled', 'authFailureThreshold', 'quotaThreshold', 'expiryWarningDays']) {
+  assert.ok(dashboard.includes(field), 'alert config field: ' + field);
+}
 console.log('PASS dashboard-html: inline scripts parse, tabs and sections present');

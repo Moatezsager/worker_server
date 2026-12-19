@@ -167,6 +167,12 @@ async function main() {
   assert.deepEqual(parsed.map(a => a.id), ['a1'], 'acked/id-less alerts are skipped');
   assert.equal(svc.parseApiAlertsPayload({ nope: true }), null);
   assert.deepEqual(svc.parseApiAlertsPayload([{ id: 7, message: 'm' }]).map(a => a.id), ['7']);
+  // Exact Dollar shape: {alerts:[{id,type,message,createdAt,acknowledged}]}
+  const exact = svc.parseApiAlertsPayload({ success: true, alerts: [
+    { id: 'x1', type: 'auth_failure_wave', message: 'موجة فشل', createdAt: '2026-12-19T00:00:00Z', acknowledged: false },
+    { id: 'x2', type: 'quota_exceeded', message: 'حصة', createdAt: '2026-12-19T00:00:00Z', acknowledged: true },
+  ], config: { enabled: true, authFailureThreshold: 20, quotaThreshold: 10, expiryWarningDays: 7 } });
+  assert.deepEqual(exact.map(a => [a.id, a.title]), [['x1', 'موجة فشل']], 'Dollar alert shape parsed, acked skipped');
   let selection = svc.selectNewApiAlerts(parsed, [], now, 0);
   assert.equal(selection.send.length, 1);
   selection = svc.selectNewApiAlerts(parsed, ['a1'], now, 0);

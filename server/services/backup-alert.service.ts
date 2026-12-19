@@ -187,12 +187,12 @@ export function parseApiAlertsPayload(data: any): ApiAlertItem[] | null {
   const items: ApiAlertItem[] = [];
   for (const raw of list.slice(0, 100)) {
     if (!raw || typeof raw !== 'object') continue;
-    if (raw.acknowledgedAt || raw.ackAt || raw.acknowledged) continue;
+    if (raw.acknowledged === true || raw.acknowledgedAt || raw.ackAt) continue;
     const id = String(raw.id ?? '').trim();
     if (!id) continue;
     items.push({
       id,
-      title: String(raw.title || raw.message || raw.type || raw.kind || 'تنبيه API').slice(0, 200),
+      title: String(raw.message || raw.title || raw.type || 'تنبيه API').slice(0, 200),
       detail: String(raw.detail || '').slice(0, 300),
       ip: String(raw.ip || '').slice(0, 64),
       createdAt: String(raw.createdAt || raw.created_at || '').slice(0, 40)

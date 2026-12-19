@@ -1060,11 +1060,11 @@ ${DASHBOARD_CSS}
           <label style="font-size:12px;">حصة بالدقيقة<br><input type="number" id="api-key-quota" min="1" max="10000" step="1" value="60" style="width:110px; background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:8px;"></label>
           <label style="font-size:12px;">ينتهي في (اختياري)<br><input type="date" id="api-key-expires" style="background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:8px;"></label>
         </div>
-        <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; margin-bottom:8px;">
-          <label><input type="checkbox" class="api-key-scope" value="rates:read" checked> الأسعار الحالية</label>
-          <label><input type="checkbox" class="api-key-scope" value="history:read"> السجل التاريخي</label>
-          <label><input type="checkbox" class="api-key-scope" value="official:read"> الأسعار الرسمية</label>
-          <label>صلاحيات إضافية <input type="text" id="api-key-scopes-extra" dir="ltr" placeholder="scope1, scope2" style="background:#fff; color:#0f172a; border:1px solid #cbd5e1; border-radius:8px; padding:6px 8px; font-size:12px;"></label>
+        <div id="api-key-scopes" style="display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; margin-bottom:8px;">
+          <label><input type="checkbox" class="api-key-scope" value="parallel" checked> موازي</label>
+          <label><input type="checkbox" class="api-key-scope" value="official"> رسمي</label>
+          <label><input type="checkbox" class="api-key-scope" value="gold"> ذهب</label>
+          <label><input type="checkbox" class="api-key-scope" value="transfers"> حوالات</label>
         </div>
         <button class="btn btn-primary btn-sm" onclick="createApiKey()">إنشاء مفتاح</button>
 
